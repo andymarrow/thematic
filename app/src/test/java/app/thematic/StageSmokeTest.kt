@@ -354,10 +354,12 @@ class StageSmokeTest {
         // swipe to another home page: same grid, other apps. Nobody hides; the icon-sitter rides along in its cell
         val page2 = icons.mapIndexed { i, a -> a.copy(id = "app:q$i", pkg = "q$i", label = "Other $i") }
         val cellX = ginger.homeX; val cellY = ginger.homeY
+        val before = "icon=${ginger.iconId} homeId=${ginger.homeId} mode=${ginger.mode} roam=${ginger.roam} x=${ginger.x} homeX=${ginger.homeX} y=${ginger.y} homeY=${ginger.homeY} others=" +
+            pets.filter { it !== ginger }.joinToString { "${it.id}:${it.homeSurf}/${it.homeId}/${it.roam}" }
         stage.onScan(AnchorScanner.Result(status(0), true, sb.toInt(), page2, null, true, "launcher"))
         repeat(60) { run(16); assertTrue("nobody hides on a page swipe", pets.none { it.mode == Mode.HIDDEN }) }
         assertTrue(ginger.iconId!!.startsWith("app:q"))
-        assertEquals(cellX, ginger.homeX, 1f); assertEquals(cellY, ginger.homeY, 1f)
+        assertEquals("same cell after a page swipe; before: $before; after: icon=${ginger.iconId} homeX=${ginger.homeX}", cellX, ginger.homeX, 1f); assertEquals(cellY, ginger.homeY, 1f)
         // a page with fewer apps: hop to one of them, still never hidden
         // (a single partial read is not enough: icons get a few reads of grace)
         repeat(4) {
