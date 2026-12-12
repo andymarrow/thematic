@@ -11,6 +11,7 @@ import app.thematic.engine.Anchor
 import app.thematic.engine.AnchorKind
 import app.thematic.engine.AppCategory
 import app.thematic.engine.Engine
+import app.thematic.engine.InApps
 import app.thematic.engine.PhoneEvent
 import app.thematic.engine.World
 import org.junit.Test
@@ -106,9 +107,16 @@ class EngineSceneTest {
         shot("shake", e)
         repeat(400) { e.step(1f / 60f) }
         shot("after", e)
-        // inside an app
+        // inside an app, with each "When you open an app" choice
+        w.knowsForeground = true
         w.onHomeScreen = false; w.version++
         e.onEvent(PhoneEvent.AppOpened("com.anthropic.claude", "Claude", AppCategory.AI))
+        repeat(120) { e.step(1f / 60f) }
+        shot("inapp-hide", e)
+        e.config = e.config.copy(inApps = InApps.STATUS_BAR); w.version++
+        repeat(120) { e.step(1f / 60f) }
+        shot("inapp-statusbar", e)
+        e.config = e.config.copy(inApps = InApps.FOLLOW); w.version++
         repeat(120) { e.step(1f / 60f) }
         shot("inapp", e)
         e.onEvent(PhoneEvent.Battery(12, false))
