@@ -7,12 +7,12 @@ import app.thematic.engine.Together
  * Places are listed left to right, the order you meet them walking through town.
  */
 enum class Place(val label: String, val emoji: String) {
-    POND("Lily Pond", "🪷"),
+    POND("Lily Pond", "🐸"),
     WOODS("Fox Woods", "🌲"),
-    CABIN("Bear Cabin", "🛖"),
+    CABIN("Bear Cabin", "🐻"),
     COZY_STREET("Cozy Street", "🏡"),
     BAKERY("Bunny Bakery", "🥐"),
-    CAFE("Boba Café", "🧋"),
+    CAFE("Boba Café", "🥤"),
     SQUARE("Clock Square", "🕰️"),
     BUNA_HOUSE("Buna House", "☕"),
     LIBRARY("Little Library", "📚"),

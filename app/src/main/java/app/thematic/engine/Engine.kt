@@ -975,7 +975,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         for (o in pets) {
             if (o === p || o.mode != Mode.PERCH || o.travel || o.vis < 1f || o.meet != null || o.stance == Perch.HANG) continue
             val dx = abs(o.x - p.x)
-            if (abs(o.y - p.y) < 30f * dp && dx < (halfW(p) + halfW(o)) * 1.8f && dx < best) { best = dx; q = o }
+            if (abs(o.y - p.y) < 30f * dp && dx < max((halfW(p) + halfW(o)) * 2.2f, 70f * dp) && dx < best) { best = dx; q = o }
         }
         q ?: return
         lastNotice = time

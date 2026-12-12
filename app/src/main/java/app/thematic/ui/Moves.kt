@@ -33,11 +33,11 @@ val MOVES = listOf(
     Move(Act.GIGGLE, "🤭", "Giggles", "Tap a character", canDisable = false),
     Move(Act.WAVE, "👋", "Hiya!", "You unlock your phone", Prop.SIGN, text = "hi!"),
     Move(Act.STRETCH, "🌅", "Morning stretch", "First unlock of the day"),
-    Move(Act.BORED, "🥱", "So bored", "Nobody's played with them in a while"),
+    Move(Act.BORED, "😑", "So bored", "Nobody's played with them in a while"),
     Move(Act.PLAY, "🧶", "Yarn time", "Keeping themselves busy", Prop.YARN, tint = 0xFFFF8FB1.toInt()),
     Move(Act.READ, "📖", "Bookworm", "Chilling on the clock", Prop.BOOK),
     Move(Act.SIP, "☕", "Coffee break", "Chilling on the clock", Prop.COFFEE),
     Move(Act.SWAT, "🐾", "Camera swat", "Living by the camera hole"),
     Move(Act.PEEK, "👀", "Peekaboo", "Hanging off the status bar"),
-    Move(Act.YAWN, "🥱", "Big yawn", "Just because"),
+    Move(Act.YAWN, "😪", "Big yawn", "Just because"),
 )

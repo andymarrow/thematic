@@ -273,7 +273,7 @@ private fun StreakCard(p: app.thematic.core.Progress) {
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🧊", fontSize = 16.sp)
+            Text("❄️", fontSize = 16.sp)
             Spacer(Modifier.width(6.dp))
             Text(
                 when {
@@ -303,7 +303,7 @@ private fun DayToken(label: String, state: Int) {
         Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
             when (state) {
                 2 -> Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFFFF9F43)), contentAlignment = Alignment.Center) { Text("🔥", fontSize = 15.sp) }
-                1 -> Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFF7CC8FF)), contentAlignment = Alignment.Center) { Text("🧊", fontSize = 15.sp) }
+                1 -> Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFF7CC8FF)), contentAlignment = Alignment.Center) { Text("❄️", fontSize = 15.sp) }
                 3 -> {
                     val c = Ink.onStrong
                     Canvas(Modifier.fillMaxSize()) {

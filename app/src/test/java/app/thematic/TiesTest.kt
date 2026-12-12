@@ -69,6 +69,9 @@ class TiesTest {
         // keep them where they are for the test (no wandering off on their own)
         for (p in e.pets) { p.think = 600f; p.roam = null }
         repeat(150) { e.step(dt) }
+        // wait until both have actually got back to their spots (a balloon ride home can take a while)
+        var k = 0
+        while (k++ < 60 * 30 && e.pets.any { it.mode != Mode.PERCH || it.travel || it.vis < 1f || e.meet != null }) e.step(dt)
         return e
     }
 
@@ -95,11 +98,16 @@ class TiesTest {
             var story: Boolean? = null
             e.onTogether = { _, _, _, _, good -> story = good }
             val p = e.pets[0]; val q = e.pets[1]
+            val before = "p=${p.mode}/${p.act} at ${(p.x / dp).toInt()} q=${q.mode}/${q.act} at ${(q.x / dp).toInt()} meet=${e.meet?.kind}"
             p.x = (q.x + 30f * dp).coerceAtMost(1000f); p.y = q.y - 160f * dp
             e.fall(p, 0f, 0f)
             var sawSulk = false; var kind: Together? = null
+            var landed = ""
             for (i in 0 until 60 * 40) {
+                val was = p.mode
                 e.step(dt)
+                if (was == Mode.FALL && p.mode != Mode.FALL && landed.isEmpty())
+                    landed = "gap=${((p.x - q.x) / dp).toInt()}dp dy=${((p.y - q.y) / dp).toInt()}dp q=${q.mode}/${q.act} travel=${q.travel} p=${p.act}"
                 if (p.act == Act.SULK || q.act == Act.SULK) sawSulk = true
                 if (kind == null) kind = e.meet?.kind
                 if (story != null) break
@@ -107,7 +115,7 @@ class TiesTest {
             if (sawSulk) sulks++
             if (kind == Together.SCUFFLE) scuffles++
             if (story == false) bad++
-            println("TIES beef trial $trial: sulk=$sawSulk kind=$kind story=$story")
+            println("TIES beef trial $trial: sulk=$sawSulk kind=$kind story=$story landed $landed | before $before")
         }
         assertTrue("they glare at each other ($sulks/6)", sulks >= 5)
         assertTrue("it kicks off now and then ($scuffles/6)", scuffles >= 1)
@@ -162,8 +170,12 @@ class TiesTest {
         for (p in e.pets) { p.think = 600f; p.roam = null }
         val walker = e.pets[0]; val sitter = e.pets[1]
         // the sitter dozes on the floor between the walker and its app; the walker is dropped far to the left
+        // let them finish any stroll first, then sit the sitter down between the walker and its app
+        var k = 0
+        while (k++ < 60 * 30 && e.pets.any { it.mode != Mode.PERCH || it.travel }) e.step(dt)
         sitter.homeX = 165f * dp; sitter.x = sitter.homeX
         repeat(60 * 2) { e.step(dt) }
+        assertTrue("sitter is at its spot (${sitter.mode} ${sitter.x / dp})", sitter.mode == Mode.PERCH && abs(sitter.x - 165f * dp) < 6f * dp)
         sitter.setAct(Act.SLEEP, 999f)
         walker.x = 40f * dp; walker.y = 1900f
         e.fall(walker, 0f, 0f)
