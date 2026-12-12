@@ -70,6 +70,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private var morningGreeted = -1
     private var lastDrop = 0f
 
+    /** Preview mode: everyone sits on these spots instead of the real phone layout. */
+    var pins: List<Pair<Float, Float>>? = null
+    var pinSize = 0f
+    /** Preview mode: loop one move forever (the "Moves" gallery). */
+    var demo: Demo? = null
+
+    class Demo(val act: Act, val prop: Prop = Prop.NONE, val text: String? = null, val tint: Int = 0)
+
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22000000 }
     private val tmpRect = RectF()
 
@@ -106,7 +114,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     // Sizes
     // ------------------------------------------------------------------
 
-    private fun hangSize() = 54f * dp * config.scale
+    private fun hangSize() = 48f * dp * config.scale
     private fun sitSize() = 52f * dp * config.scale
     private fun clingSize() = 50f * dp * config.scale
     private fun tinySize(p: Pet): Float {
@@ -132,6 +140,16 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
         var rowCursor = Float.NaN
         val clockSide = world.clockSide()
+        pins?.let { pin ->
+            if (pin.isEmpty()) return
+            for (p in pets) {
+                val (px, py) = pin[pets.indexOf(p) % pin.size]
+                p.perch = Perch.SIT; p.targetSize = pinSize; p.iconId = null
+                if (p.mode != Mode.WALK) { p.homeX = px; p.homeY = py }
+                p.homeValid = true
+            }
+            return
+        }
         for (p in pets) {
             p.homeValid = false
             if (world.hideAll || world.landscape) continue
@@ -199,7 +217,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     if (world.onHomeScreen) {
                         p.targetSize = sitSize()
                         p.perch = Perch.SIT
-                        if (p.mode != Mode.WALK) p.homeX = p.homeX.takeIf { it > 0f && it < world.width } ?: (world.width * 0.3f)
+                        if (p.mode != Mode.WALK) p.homeX = p.homeX.takeIf { it > 0f && it < world.width }
+                            ?: (world.width * (0.15f + 0.7f * ((p.index * 0.37f + 0.2f) % 1f)))
                         p.homeY = world.floorY()
                         p.homeValid = true
                     } else if (config.insideApps) planCling(p, -1) else p.homeValid = false
@@ -221,8 +240,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (a != null) {
             used.add(a.id)
             p.anchorId = a.id
-            p.homeX = a.rect.centerX().coerceIn(halfW(p, size) + 2f * dp, world.width - halfW(p, size) - 2f * dp)
-            p.homeY = a.rect.bottom - 1.5f * dp + reach * size
+            // paws grip the bottom edge of the icon; the body dangles below the bar
+            p.homeX = a.rect.centerX().coerceIn(halfW(p, size) + 3f * dp, world.width - halfW(p, size) - 3f * dp)
+            p.homeY = max(a.rect.bottom, world.statusBarH * 0.8f) + (reach - 0.05f) * size
         } else {
             // no icon found: hang from the right side of the status bar
             p.anchorId = null
@@ -263,7 +283,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.homeValid = true
     }
 
-    private val handsUp = app.thematic.character.Pose().apply { armLenL = 0.42f; armLenR = 0.42f }
+    private val handsUp = app.thematic.character.Pose().apply { armLenL = 0.56f; armLenR = 0.56f }
 
     // ------------------------------------------------------------------
     // Simulation
@@ -320,9 +340,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
         // act expiry & thinking
         if (p.actDur > 0f && p.actT >= p.actDur) { p.setAct(moodAct(p), 0f) }
+        demo?.let { d -> if (p.act != d.act && p.mode == Mode.PERCH && p.recover <= 0f) p.setAct(d.act, 5f, d.prop, null, d.text, d.tint) }
         if (p.recover > 0f) p.recover -= dt
         p.think -= dt
-        if (p.think <= 0f && p.mode == Mode.PERCH && p.recover <= 0f) {
+        if (demo == null && p.think <= 0f && p.mode == Mode.PERCH && p.recover <= 0f) {
             if (p.actDur <= 0f || p.act == Act.IDLE) think(p)
             p.think = thinkDelay(p)
         }
@@ -513,7 +534,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (p.hunger < 45f) { feed(p); return }
         if (p.act == Act.SLEEP) {
             p.setAct(Act.SURPRISED, 1.2f)
-            fx.spawn(FxKind.EXCLAIM, p.headX(), p.headY() - 14f * dp, 22f * dp) { max = 1f }
+            fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p, 14f * dp), 22f * dp) { max = 1f }
             return
         }
         if (tapCount >= 3) {
@@ -725,7 +746,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 battery = e.level; charging = e.charging
                 if (!wasLow && battery <= 20 && !charging) pick(Spot.BATTERY)?.let { p ->
                     p.setAct(Act.TIRED, 3f, Prop.BATTERY, tint = 0xFFFF5A6E.toInt())
-                    fx.spawn(FxKind.EXCLAIM, p.headX(), p.headY() - 14f * dp, 22f * dp) { max = 1.4f }
+                    fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p, 14f * dp), 22f * dp) { max = 1.4f }
                 }
                 if (battery >= 100 && charging) pick(Spot.BATTERY)?.let { it.setAct(Act.CELEBRATE, 3f); confetti(it) }
             }
@@ -748,7 +769,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val p = pick(Spot.SIGNAL)
                 if (was && !connected && p != null) {
                     p.setAct(Act.SEARCH, 6f, Prop.BINOCULARS)
-                    fx.spawn(FxKind.QUESTION, p.headX(), p.headY() - 16f * dp, 22f * dp) { max = 2f }
+                    fx.spawn(FxKind.QUESTION, p.headX(), overHead(p), 22f * dp) { max = 2f }
                 } else if (!was && connected && p != null) {
                     p.setAct(Act.CELEBRATE, 2f)
                     fx.burst(FxKind.SPARK, p.headX(), p.headY(), 12f * dp, 8, 200f * dp)
@@ -761,7 +782,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val prop = if (e.category == AppCategory.SOCIAL || e.category == AppCategory.PHOTO_SOCIAL) Prop.HEART else Prop.LETTER
                 p.setAct(Act.DELIVER, 4.5f, if (prop == Prop.HEART && icon != null) Prop.LETTER else prop, icon, tint = e.category.tint)
                 p.kick(3f)
-                fx.spawn(FxKind.EXCLAIM, p.headX(), p.headY() - 16f * dp, 22f * dp) { max = 1.2f }
+                fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p), 22f * dp) { max = 1.2f }
                 pets.forEach { if (it !== p) { it.lookTX = sign(p.x - it.x); it.lookTY = 0.3f } }
             }
             is PhoneEvent.AppOpened -> {
@@ -822,6 +843,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             PhoneEvent.Bored -> pets.randomOrNull()?.let { if (it.perch == Perch.HANG) it.setAct(Act.BORED, 4f) else it.setAct(Act.PLAY, 5f, Prop.YARN, tint = it.look.accent) }
             PhoneEvent.Feed -> feedAll()
         }
+    }
+
+    /** A y just above the head that stays on screen (status-bar pets get it below the bar). */
+    private fun overHead(p: Pet, off: Float = 16f * dp): Float {
+        val y = p.headY() - off
+        return if (y < 14f * dp) world.statusBarH + 20f * dp else y
     }
 
     private fun lookAtBattery(p: Pet) {
@@ -893,7 +920,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Mode.PERCH, Mode.ENTER -> when (p.perch) {
                 Perch.HANG -> {
                     po.armL = 174f; po.armR = 168f
-                    po.armLenL = 0.42f + sin(t * 1.3f) * 0.02f; po.armLenR = 0.42f + cos(t * 1.3f) * 0.02f
+                    po.armLenL = 0.56f + sin(t * 1.3f) * 0.02f; po.armLenR = 0.56f + cos(t * 1.3f) * 0.02f
                     po.walk = t * 3f; po.walkAmt = 0.35f
                     po.tilt = -Math.toDegrees(p.swing.toDouble()).toFloat()
                     po.pivotY = renderer.hangReach(p.look, po)
@@ -996,7 +1023,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             }
             Act.EXHAUSTED -> {
                 po.eyes = if (sin(t * 0.8f) > 0f) Eyes.X else Eyes.TIRED; po.mouth = Mouth.WAVY; po.sweat = 1f; po.earDroop = 1f
-                if (p.perch == Perch.HANG) { po.armR = 10f; po.armLenR = 0f; po.walkAmt = 0f; po.armLenL = 0.48f }
+                if (p.perch == Perch.HANG) { po.armR = 10f; po.armLenR = 0f; po.walkAmt = 0f; po.armLenL = 0.6f }
                 else po.squash += 0.25f
             }
             Act.ALERT, Act.SURPRISED -> { po.eyes = Eyes.WIDE; po.mouth = Mouth.OPEN; if (p.perch != Perch.HANG && p.mode == Mode.PERCH) { po.armL = 120f; po.armR = 120f } }

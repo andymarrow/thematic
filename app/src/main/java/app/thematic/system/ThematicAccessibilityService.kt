@@ -1,0 +1,138 @@
+package app.thematic.system
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import app.thematic.core.Store
+
+/**
+ * The main host. Accessibility lets the characters:
+ *  - draw *above* the status bar (TYPE_ACCESSIBILITY_OVERLAY),
+ *  - read where the battery / clock / signal / app icons actually are,
+ *  - know which app is open, when notifications land, when you type or scroll.
+ */
+class ThematicAccessibilityService : AccessibilityService() {
+
+    private var stage: Stage? = null
+    private var scanner: AnchorScanner? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var lastScan = 0L
+    private var scanQueued = false
+    private var homePkgs: Set<String> = emptySet()
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        Store.init(this)
+        instance = this
+        // the accessibility host wins over the fallback overlay service
+        stopService(Intent(this, OverlayService::class.java))
+        val s = Stage(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, this)
+        stage = s
+        scanner = AnchorScanner(s.apps)
+        homePkgs = s.apps.homePackages
+        s.requestScan = { scheduleScan(0) }
+        s.start()
+        Store.overlayMode.value = "accessibility"
+        scheduleScan(300)
+    }
+
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        e ?: return
+        val s = stage ?: return
+        val pkg = e.packageName?.toString() ?: return
+        when (e.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (pkg != "com.android.systemui") s.onForeground(pkg)
+                scheduleScan(120)
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> scheduleScan(150)
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                // the status bar ticks every second; only re-read it now and then
+                val now = SystemClock.uptimeMillis()
+                if (pkg == "com.android.systemui" && now - lastScan > 2500) scheduleScan(400)
+                else if (pkg in homePkgs && now - lastScan > 700) scheduleScan(350)
+            }
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                if (pkg in homePkgs) scheduleScan(220)
+                else s.onScroll(pkg, (e.scrollDeltaY.takeIf { it != 0 } ?: 1).toFloat())
+            }
+            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
+                val n = e.parcelableData as? Notification
+                if (n != null) {
+                    val ongoing = n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
+                        n.category == Notification.CATEGORY_PROGRESS || n.category == Notification.CATEGORY_TRANSPORT
+                    s.onNotification(pkg, ongoing)
+                } else s.onNotification(pkg, false)
+            }
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> s.onTyping()
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> if (pkg in homePkgs) {
+                val label = e.text?.firstOrNull()?.toString() ?: e.contentDescription?.toString()
+                s.onAppTapped(label)
+            }
+        }
+    }
+
+    private fun scheduleScan(delay: Long) {
+        if (scanQueued) return
+        scanQueued = true
+        val since = SystemClock.uptimeMillis() - lastScan
+        val wait = maxOf(delay, 280L - since).coerceAtLeast(0L)
+        main.postDelayed({ scanQueued = false; scan() }, wait)
+    }
+
+    private fun scan() {
+        val s = stage ?: return
+        val sc = scanner ?: return
+        lastScan = SystemClock.uptimeMillis()
+        val w = s.world
+        val res = try {
+            sc.scan(this, w.width.toInt(), w.height.toInt(), s.profile.statusBarPx, w.dp)
+        } catch (_: Throwable) { return }
+        s.onScan(res)
+        res.activePkg?.let { if (it != "com.android.systemui") s.onForeground(it) }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        stage?.onConfigurationChanged()
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        teardown()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        teardown()
+        super.onDestroy()
+    }
+
+    private fun teardown() {
+        stage?.stop(); stage = null
+        main.removeCallbacksAndMessages(null)
+        if (instance === this) instance = null
+        if (Store.overlayMode.value == "accessibility") Store.overlayMode.value = null
+    }
+
+    companion object {
+        @Volatile var instance: ThematicAccessibilityService? = null
+
+        fun isEnabled(ctx: Context): Boolean {
+            val enabled = android.provider.Settings.Secure.getString(
+                ctx.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ) ?: return false
+            val me = "${ctx.packageName}/${ThematicAccessibilityService::class.java.name}"
+            val short = "${ctx.packageName}/.system.ThematicAccessibilityService"
+            return enabled.split(':').any { it.equals(me, true) || it.equals(short, true) }
+        }
+    }
+}

@@ -1,0 +1,108 @@
+package app.thematic
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import app.thematic.core.Store
+import app.thematic.ui.App
+import app.thematic.ui.ThematicTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w392dp-h850dp-xxhdpi")
+class UiShotsTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val dir = File(System.getProperty("shots.dir") ?: "build/shots").also { it.mkdirs() }
+
+    private fun shot(name: String) {
+        rule.mainClock.advanceTimeByFrame()
+        val v = rule.activity.window.decorView
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(bmp))
+        val small = Bitmap.createScaledBitmap(bmp, bmp.width / 3, bmp.height / 3, true)
+        FileOutputStream(File(dir, "ui-$name.png")).use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun advance(ms: Long) {
+        var left = ms
+        while (left > 0) { rule.mainClock.advanceTimeBy(16); left -= 16 }
+    }
+
+    private fun click(text: String) {
+        rule.onAllNodesWithText(text, substring = true).onFirst().performClick()
+    }
+
+    @Test
+    fun screens() {
+        Store.init(rule.activity)
+        Store.update { it.copy(onboarded = false, squad = emptyList(), packId = null, live = false) }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { ThematicTheme { App() } }
+        advance(3000)
+        shot("01-welcome")
+        click("Let's set it up")
+        advance(4500)
+        shot("02-scan")
+        click("Looks right")
+        advance(1500)
+        shot("03-perms")
+        click("Pick my first pack")
+        advance(2500)
+        shot("04-gallery")
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(5)
+        advance(1500)
+        shot("05-gallery-scrolled")
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(0)
+        advance(600)
+        click("Midnight Mews")
+        advance(2500)
+        shot("06-detail")
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(2)
+        advance(600)
+        click("Plug in")
+        advance(900)
+        click("Notification")
+        advance(700)
+        shot("08-detail-sim")
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(1)
+        advance(300)
+        shot("07-detail-events")
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(4)
+        advance(1500)
+        shot("09-detail-moves")
+        click("Wear this pack")
+        advance(500)
+        shot("10-wear")
+        advance(2500)
+        shot("11-setup")
+        rule.activity.onBackPressedDispatcher.onBackPressed()
+        advance(1000)
+        rule.activity.onBackPressedDispatcher.onBackPressed()
+        advance(1500)
+        click("My squad")
+        advance(2000)
+        shot("12-squad")
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(6)
+        advance(1200)
+        shot("13-squad-settings")
+        click("Care")
+        advance(2000)
+        shot("14-care")
+    }
+}
