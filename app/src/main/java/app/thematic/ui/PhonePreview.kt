@@ -106,6 +106,7 @@ fun PhonePreview(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 270
         EngineView(
             rig.engine,
             Modifier.fillMaxSize().clip(RoundedCornerShape(40.dp)),
+            maxFps = 60,
             onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
             background = {
                 val e = rig.engine

@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import app.thematic.core.Diag
 import app.thematic.core.Store
 
 /**
@@ -34,6 +35,9 @@ class ThematicAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         Store.init(this)
         instance = this
+        // remember it was on: if a later launch finds it off, the phone switched it off (and we can say how to stop that)
+        if (!Store.settings.value.a11yWanted) Store.update { it.copy(a11yWanted = true) }
+        KeepOn.applyRecents(this)
         // the accessibility host wins over the fallback overlay service
         stopService(Intent(this, OverlayService::class.java))
         val s = Stage(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, this)
@@ -46,7 +50,10 @@ class ThematicAccessibilityService : AccessibilityService() {
         scheduleScan(300)
     }
 
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+    // a crash in here would take the whole service down, and some phones then switch it off for good
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) { Diag.guard("event") { handle(e) } }
+
+    private fun handle(e: AccessibilityEvent?) {
         e ?: return
         val s = stage ?: return
         // window add/remove events usually carry no package: the shade opening is one of them
@@ -109,7 +116,7 @@ class ThematicAccessibilityService : AccessibilityService() {
         val res = try {
             sc.scan(this, w.width.toInt(), w.height.toInt(), s.profile.statusBarPx, w.dp)
         } catch (_: Throwable) { return }
-        s.onScan(res)
+        Diag.guard("scan") { s.onScan(res) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

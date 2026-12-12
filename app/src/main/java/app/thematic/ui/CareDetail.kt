@@ -386,6 +386,7 @@ private fun Stage(
                 } else Modifier,
             ),
             interactive = !bathing,
+            maxFps = 60,
             onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 112f, sz.height * 0.84f) },
             background = { room(wallTop, wallBot, floor, rug, dot) },
             foreground = { foam(foam, foamAlpha, density) },

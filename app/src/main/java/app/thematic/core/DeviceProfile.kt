@@ -48,6 +48,8 @@ data class DeviceProfile(
     /** -1 clock on the left, 1 on the right, 0 centre */
     val clockSide: Int,
     val tips: List<String>,
+    /** Swiping the app away force-stops it here, which also switches its Accessibility service off. */
+    val killsOnSwipe: Boolean = false,
 ) {
     val prettyName: String
         get() {
@@ -95,6 +97,9 @@ data class DeviceProfile(
         @Volatile private var cached: DeviceProfile? = null
 
         fun get(ctx: Context): DeviceProfile = cached ?: detect(ctx).also { cached = it }
+
+        /** Tests pretend to be another phone. */
+        fun resetForTests() { cached = null }
 
         fun detect(ctx: Context): DeviceProfile {
             val res = ctx.resources
@@ -148,6 +153,7 @@ data class DeviceProfile(
                 statusBarPx = if (sb > 0) sb else (24 * dm.density).toInt(),
                 navBarPx = nav, cutout = cut, cutoutShape = shape, cornerRadiusPx = corner,
                 refreshRate = refresh, clockSide = side, tips = tips,
+                killsOnSwipe = skin in SWIPE_KILLERS || skin.contains("Funtouch") || skin.contains("Origin"),
             )
         }
 
@@ -209,6 +215,33 @@ data class DeviceProfile(
                 else -> "Android" to null
             }
         }
+
+        private val SWIPE_KILLERS = setOf("ColorOS", "OxygenOS", "realme UI", "HyperOS", "MIUI", "EMUI", "MagicOS", "HiOS", "XOS", "itel OS")
+
+        /** Where to stop the system from switching Thematic off, in this phone's own words. */
+        fun keepAliveSteps(skin: String, hiddenFromRecents: Boolean = false): List<String> = when {
+            skin == "ColorOS" || skin == "OxygenOS" || skin == "realme UI" -> listOf(
+                "Open Recents, pull Thematic's card down (or tap ⋮) and choose Lock.",
+                "Settings → Apps → App management → Thematic → Battery usage: turn on Allow background activity and Allow auto launch.",
+            )
+            skin == "HyperOS" || skin == "MIUI" -> listOf(
+                "Open Recents, long-press Thematic's card and tap the lock.",
+                "Settings → Apps → Thematic: turn on Autostart, and set Battery saver to No restrictions.",
+            )
+            skin.contains("Funtouch") || skin.contains("Origin") -> listOf(
+                "Open Recents and pull Thematic's card down to lock it.",
+                "Settings → Battery → Background power consumption: allow Thematic.",
+            )
+            skin == "EMUI" || skin == "MagicOS" -> listOf(
+                "Open Recents and pull Thematic's card down to lock it.",
+                "Settings → Battery → App launch → Thematic → Manage manually: turn on all three switches.",
+            )
+            skin == "HiOS" || skin == "XOS" || skin == "itel OS" -> listOf(
+                "Open Recents and lock Thematic's card.",
+                "Phone Master → App management → Auto-start: allow Thematic, and add it to the whitelist.",
+            )
+            else -> listOf("Settings → Apps → Thematic → Battery: choose Unrestricted.")
+        }.filter { !hiddenFromRecents || !it.contains("Recents") } // nothing to lock when it isn't in Recents
 
         private fun tipsFor(skin: String, sdk: Int): List<String> {
             val t = ArrayList<String>()

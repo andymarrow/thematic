@@ -53,6 +53,7 @@ import app.thematic.core.Store
 import app.thematic.engine.AppCategory
 import app.thematic.engine.PhoneEvent
 import app.thematic.system.Bridge
+import app.thematic.system.KeepOn
 import app.thematic.system.OverlayService
 
 @Composable
@@ -101,7 +102,10 @@ fun SquadScreen(onBrowse: () -> Unit) {
                     if (on) startHost(ctx) { nav.navigate("setup") } else OverlayService.stop(ctx)
                 }
             }
-            if (!perms.a11y) {
+            if (!perms.a11y && settings.a11yWanted) {
+                SpacerH(10.dp)
+                SwitchedOffCard()
+            } else if (!perms.a11y) {
                 SpacerH(10.dp)
                 Row(
                     Modifier.fillMaxWidth().clip(Shapes.r(20)).background(Ink.accent.copy(alpha = 0.12f)).squishy { nav.navigate("setup") }.padding(14.dp),
@@ -175,6 +179,7 @@ private fun SquadStrip(settings: Settings) {
             EngineView(
                 rig.engine,
                 Modifier.fillMaxSize().clip(Shapes.r(26)),
+                maxFps = 60,
                 onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
                 background = {
                     val e = rig.engine
@@ -294,6 +299,47 @@ internal fun BehaviourCard(s: Settings) {
         ToggleRow("🌙", "Sleepy at night", s.nightMode) { v -> Store.update { it.copy(nightMode = v) } }
         ToggleRow("⏳", "Doomscroll nudges", s.doomscrollNudge) { v -> Store.update { it.copy(doomscrollNudge = v) } }
         ToggleRow("🔋", "Battery saver (calmer animations)", s.batterySaver) { v -> Store.update { it.copy(batterySaver = v) } }
+    }
+}
+
+/** Accessibility was on and the phone switched it off (usually: Thematic was swiped out of Recents). */
+@Composable
+internal fun SwitchedOffCard() {
+    val ctx = LocalContext.current
+    val profile = remember { DeviceProfile.get(ctx) }
+    fun go(i: android.content.Intent) = try { ctx.startActivity(i) } catch (_: Throwable) {}
+    Column(
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(22)).clip(Shapes.r(22)).background(Ink.sun.copy(alpha = if (Ink.dark) 0.16f else 0.42f))
+            .border(2.dp, Ink.sun, Shapes.r(22)).padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🧚", style = Type.h2); SpacerW(10.dp)
+            Column(Modifier.weight(1f)) {
+                Text("Accessibility got switched off", style = Type.h3, color = Ink.ink)
+                Text(
+                    if (profile.killsOnSwipe) "${profile.skin} does this when Thematic is closed from Recents. Turn it back on once: we now keep Thematic out of Recents so it stays on."
+                    else "Android switched it off, so they've lost track of your icons. Turn it back on and they'll find them again.",
+                    style = Type.small, color = Ink.soft,
+                )
+            }
+        }
+        SpacerH(12.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ToyButton("Turn it back on", Modifier.weight(1f), leading = "↩") { go(KeepOn.settingsIntent(ctx)) }
+            SpacerW(10.dp)
+            Box(Modifier.clip(Shapes.pill).squishy { KeepOn.forget() }.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text("I did it", style = Type.small, color = Ink.soft)
+            }
+        }
+        if (profile.killsOnSwipe) {
+            SpacerH(10.dp)
+            Text("So it never happens again", style = Type.small, color = Ink.ink)
+            for (t in DeviceProfile.keepAliveSteps(profile.skin, KeepOn.hidesFromRecents(ctx))) Text("• $t", style = Type.tiny, color = Ink.ink, modifier = Modifier.padding(top = 3.dp))
+            SpacerH(6.dp)
+            Box(Modifier.clip(Shapes.pill).background(Ink.card).squishy { go(KeepOn.appInfoIntent(ctx)) }.padding(horizontal = 12.dp, vertical = 7.dp)) {
+                Text("Open Thematic's app info", style = Type.tiny, color = Ink.ink)
+            }
+        }
     }
 }
 

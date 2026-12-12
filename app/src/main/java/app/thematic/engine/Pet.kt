@@ -41,6 +41,9 @@ enum class Act(val label: String) {
     SIGN("Holding a sign"), DELIVER("Delivering"), SURPRISED("Surprised"), SAD("Sad"), SPIN("Spinning"),
     SWAT("Batting the camera"), PEEK("Peeking"), READ("Reading"), SIP("Coffee break"), STUCK("Help, I fell!"),
     BATH("Bath time"), WORKOUT("Working out"), STUFFED("Too full"),
+    // together with a friend
+    KICK("Playing football"), STIR("Cooking"), TASTE("Tasting"), HUG("Hugging"), CHASE("Playing tag"),
+    HIGHFIVE("High five"), CHAT("Chatting"), SULK("Sulking"), POUR("Making coffee"),
 }
 
 class Pet(var member: Member, val index: Int) {
@@ -157,6 +160,11 @@ class Pet(var member: Member, val index: Int) {
     var roam: Goal? = null
     var roamPerch = Perch.SIT
     var roamT = 0f
+    // doing something with a friend (see Together.kt)
+    var meet: Meet? = null
+    var meetHidden = false           // inside the play-fight cloud
+    var meetLean = 0f                // lean towards the friend (degrees, +right)
+    var meetLift = 0f                // a little hop (units)
 
     // tumbling (falls)
     var ang = 0f; var angV = 0f      // body rotation (rad)

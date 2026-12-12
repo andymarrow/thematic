@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import app.thematic.core.Store
+import app.thematic.system.KeepOn
 import app.thematic.ui.App
 import app.thematic.ui.ThematicTheme
 import app.thematic.ui.Themes
@@ -47,6 +48,14 @@ class MainActivity : ComponentActivity() {
 
     // the overlay steps aside while you're in here (the app has its own live previews)
     override fun onStart() { super.onStart(); Store.appInFront.value = true }
+
+    override fun onResume() {
+        super.onResume()
+        // put Accessibility back if the phone switched it off (only possible after an adb grant),
+        // and keep out of Recents on phones where swiping us away would switch it off again
+        KeepOn.restore(this)
+        KeepOn.applyRecents(this)
+    }
     override fun onStop() { Store.appInFront.value = false; super.onStop() }
 
     private fun applyBars() {

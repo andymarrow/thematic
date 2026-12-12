@@ -49,6 +49,10 @@ data class Settings(
     val outfits: Map<String, String> = emptyMap(),
     /** During Christmas, Halloween… everyone without a pick wears something seasonal. */
     val seasonal: Boolean = true,
+    /** Accessibility was on at least once: if it's off now, the phone switched it off (show how to fix). */
+    val a11yWanted: Boolean = false,
+    /** Keep Thematic out of Recents so swiping it away can't switch Accessibility off. null = automatic. */
+    val hideFromRecents: Boolean? = null,
 ) {
     fun engineConfig() = Engine.Config(
         scale = scale, inApps = inApps, atHome = atHome,
@@ -133,6 +137,8 @@ object Store {
             val i = e.indexOf('='); if (i <= 0) null else e.substring(0, i) to e.substring(i + 1)
         }.toMap(),
         seasonal = sp.getBoolean("seasonal", true),
+        a11yWanted = sp.getBoolean("a11yWanted", false),
+        hideFromRecents = if (sp.contains("hideRecents")) sp.getBoolean("hideRecents", true) else null,
     )
 
     fun update(f: (Settings) -> Settings) {
@@ -168,6 +174,8 @@ object Store {
             .putBoolean("themePicked", n.themePicked)
             .putString("outfits", n.outfits.entries.joinToString("|") { "${it.key}=${it.value}" })
             .putBoolean("seasonal", n.seasonal)
+            .putBoolean("a11yWanted", n.a11yWanted)
+            .apply { if (n.hideFromRecents == null) remove("hideRecents") else putBoolean("hideRecents", n.hideFromRecents) }
             .apply()
     }
 

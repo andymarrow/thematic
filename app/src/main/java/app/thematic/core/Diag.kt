@@ -8,6 +8,9 @@ import java.util.Locale
  * when characters hid or hopped. Lets a tester copy one report instead of describing a glitch.
  * Nothing leaves the phone unless the user copies it.
  */
+/** Tests flip this so a caught bug still fails them. */
+object BuildFlags { @Volatile var strict = false }
+
 object Diag {
     private const val MAX = 180
     private val lines = ArrayDeque<String>()
@@ -24,6 +27,27 @@ object Diag {
     }
 
     @Synchronized fun count(key: String) { counts[key] = (counts[key] ?: 0) + 1 }
+
+    /** How many times [guard] caught something (tests check it stays at 0). */
+    @Volatile var caught = 0
+        private set
+
+    /**
+     * Runs one piece of the overlay. A bug in it gets written down instead of crashing the app:
+     * the overlay shares a process with the Accessibility service, and a crash there makes
+     * Android flag the service or switch it off.
+     */
+    inline fun guard(tag: String, block: () -> Unit) {
+        try { block() } catch (e: Exception) { caught(tag, e) } catch (e: StackOverflowError) { caught(tag, e) }
+    }
+
+    fun caught(tag: String, e: Throwable) {
+        caught++
+        count("caught:$tag")
+        val n = synchronized(this) { counts["caught:$tag"] ?: 0 }
+        if (n <= 3) log("caught in $tag: ${e.javaClass.simpleName}: ${e.message} @ ${e.stackTrace.firstOrNull()}")
+        if (BuildFlags.strict) throw e
+    }
 
     @Synchronized fun report(header: String): String = buildString {
         appendLine(header)

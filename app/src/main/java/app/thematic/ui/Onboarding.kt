@@ -291,10 +291,10 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
                 }
                 SpacerH(6.dp)
                 StepRow("2", "Accessibility → Downloaded apps → Thematic → turn it on", "Open Accessibility") {
-                    go(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    go(app.thematic.system.KeepOn.settingsIntent(ctx))
                 }
             } else {
-                StepRow("→", "Accessibility → Thematic → turn it on", "Open Accessibility") { go(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                StepRow("→", "Accessibility → Thematic → turn it on", "Open Accessibility") { go(app.thematic.system.KeepOn.settingsIntent(ctx)) }
             }
         }
         PermCard(

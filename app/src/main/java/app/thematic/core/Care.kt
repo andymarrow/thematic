@@ -167,6 +167,8 @@ object Care {
         Memory("shake", "🌀", "Shaken up", "You shook the phone. {name} saw stars for a while.", "Shake your phone", app.thematic.engine.Act.DIZZY),
         Memory("pats", "🤗", "Pat pat pat", "Twenty pats on the home screen. {name} keeps count.", "Pat them on your home screen", app.thematic.engine.Act.LOVE),
         Memory("best_friends", "💖", "Best friends", "Level 5. {name} now waits for you when you unlock the phone.", "Reach level 5", app.thematic.engine.Act.LOVE, Prop.HEART),
+        Memory("playdate", "🤝", "First playdate", "{name} met a friend down on the home screen and they didn't stop playing.", "Turn on Free roam and wait…", app.thematic.engine.Act.HUG),
+        Memory("champion", "🏆", "Champion", "{name} won at football and did a little lap of honour.", "Win a football game", app.thematic.engine.Act.CELEBRATE),
     )
     fun memory(id: String) = MEMORIES.firstOrNull { it.id == id }
 
@@ -503,6 +505,78 @@ object Care {
         )
     } catch (_: Throwable) { null }
 
+    // ------------------------------------------------------------------ friends
+
+    /** How two friends get on: closeness 0..100, how often they've played, how many play fights. */
+    data class Bond(val value: Int, val times: Int = 0, val fights: Int = 0, val last: Long = 0L)
+    /** One line of the "lately" log: something two friends did together. */
+    data class StoryLine(val time: Long, val a: String, val b: String, val emoji: String, val text: String)
+
+    private val bonds = HashMap<String, Bond>()
+    private val stories = ArrayList<StoryLine>()
+    private var friendsLoaded = false
+    private fun pairKey(a: String, b: String) = if (a < b) "$a|$b" else "$b|$a"
+
+    @Synchronized private fun loadFriends() {
+        if (friendsLoaded || !ready) return
+        friendsLoaded = true
+        try {
+            sp.getString("bonds", null)?.let { s ->
+                val o = JSONObject(s)
+                for (k in o.keys()) { val j = o.getJSONObject(k); bonds[k] = Bond(j.getInt("v"), j.optInt("n"), j.optInt("f"), j.optLong("t")) }
+            }
+            sp.getString("story", null)?.let { s ->
+                val a = JSONArray(s)
+                for (i in 0 until a.length()) { val j = a.getJSONObject(i); stories += StoryLine(j.getLong("t"), j.getString("a"), j.getString("b"), j.getString("e"), j.getString("x")) }
+            }
+        } catch (_: Throwable) { bonds.clear(); stories.clear() }
+    }
+
+    /** How close [a] and [b] are; [start] is used until they've done something together. */
+    @Synchronized fun bond(a: String, b: String, start: Int = 40): Bond {
+        loadFriends()
+        return bonds[pairKey(a, b)] ?: Bond(start)
+    }
+
+    /** The story log, newest first, optionally only lines about one friend. */
+    @Synchronized fun story(memberId: String? = null, max: Int = 30): List<StoryLine> {
+        loadFriends()
+        return stories.asReversed().asSequence().filter { memberId == null || it.a == memberId || it.b == memberId }.take(max).toList()
+    }
+
+    /** Two friends did something together on the phone: closer bond, a line in the story, a bit of fun. */
+    fun together(a: Member, b: Member, kind: app.thematic.engine.Together, text: String, good: Boolean, start: Int, now: Long = clock()) {
+        synchronized(this) {
+            loadFriends()
+            val k = pairKey(a.id, b.id)
+            val old = bonds[k] ?: Bond(start)
+            val gainBy = when {
+                kind == app.thematic.engine.Together.SCUFFLE -> if (good) 2 else -3
+                kind == app.thematic.engine.Together.HUG -> 7
+                !good -> 2
+                else -> 4
+            }
+            bonds[k] = Bond((old.value + gainBy).coerceIn(0, 100), old.times + 1, old.fights + if (kind == app.thematic.engine.Together.SCUFFLE) 1 else 0, now)
+            stories += StoryLine(now, a.id, b.id, kind.emoji, text)
+            while (stories.size > 60) stories.removeAt(0)
+            if (ready) {
+                val bo = JSONObject()
+                for ((key, v) in bonds) bo.put(key, JSONObject().put("v", v.value).put("n", v.times).put("f", v.fights).put("t", v.last))
+                val so = JSONArray()
+                for (l in stories) so.put(JSONObject().put("t", l.time).put("a", l.a).put("b", l.b).put("e", l.emoji).put("x", l.text))
+                sp.edit().putString("bonds", bo.toString()).putString("story", so.toString()).apply()
+            }
+        }
+        for (m in listOf(a, b)) {
+            val before = get(m.id, now)
+            val c = bump(before.copy(fun_ = (before.fun_ + 6f).coerceAtMost(100f)), "together")
+            val mem = ArrayList<String>()
+            mem += "playdate"
+            if (kind == app.thematic.engine.Together.FOOTBALL && text.startsWith(m.name + " beat")) mem += "champion"
+            finishById(m.id, before, c, 0, mem, now, careDay = false)
+        }
+    }
+
     /** Tests and screenshots: set a state directly. */
     fun setForTests(id: String, c: CareState) = put(id, c)
 
@@ -512,6 +586,7 @@ object Care {
     /** Tests only. */
     fun resetForTests() {
         cache.clear()
+        synchronized(this) { bonds.clear(); stories.clear(); friendsLoaded = false }
         if (ready) sp.edit().clear().commit()
         _progress.value = Progress()
     }

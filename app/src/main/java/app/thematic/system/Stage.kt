@@ -70,7 +70,6 @@ class Stage(
     private var running = false
     private var screenOn = true
     private var lastFrame = 0L
-    private var frameSkip = 0
     private var frameNo = 0L
     private var saveT = 0f
     private var careT = 0f
@@ -133,6 +132,11 @@ class Stage(
         engine.note = { Diag.log(it); Diag.count(it.substringBefore(' ')) }
         Care.init(ctx)
         engine.onCare = ::onCare
+        engine.bondOf = { a, b -> bondStart(a, b).let { st -> Care.bond(a, b, st).value } }
+        engine.onTogether = { a, b, kind, text, good ->
+            Diag.log("together: $text")
+            try { Care.together(a.member, b.member, kind, text, good, bondStart(a.id, b.id)) } catch (_: Throwable) {}
+        }
         Diag.state = ::describe
         hub.start()
         restoreNeeds()
@@ -512,34 +516,43 @@ class Stage(
         }
     }
 
+    private fun bondStart(a: String, b: String): Int {
+        val pa = engine.pets.firstOrNull { it.id == a }?.member?.personality ?: return 40
+        val pb = engine.pets.firstOrNull { it.id == b }?.member?.personality ?: return 40
+        return app.thematic.engine.Social.spark(pa, pb)
+    }
+
     // ---------------------------------------------------------------- frame loop
 
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
             if (!running) return
             if (!manualFrames) Choreographer.getInstance().postFrameCallback(this)
-            // battery saver: ~30 fps, idle: ~40 fps, busy: full rate, nobody on screen: 20 fps of bookkeeping, no drawing
+            // Frame budget by time, not by display frames, so a 90/120 Hz screen costs the same as 60 Hz:
+            // moving 60 fps (30 on battery saver), just breathing 24 fps (20), nobody on screen 8 fps of
+            // bookkeeping and no drawing. Our own app in front: 4 fps until someone needs to come back.
             val busy = engine.isBusy()
             val dormant = engine.isDormant()
-            val skip = when {
-                dormant -> 2
-                settings.batterySaver -> if (busy) 1 else 2
-                !busy -> 1
-                else -> 0
+            val fps = when {
+                dormant -> if (ownApp) 4f else 8f
+                settings.batterySaver -> if (busy) 30f else 20f
+                !busy -> 24f
+                else -> 60f
             }
-            if (frameSkip < skip) { frameSkip++; return }
-            frameSkip = 0
+            if (lastFrame != 0L && nanos - lastFrame < (1e9f / fps).toLong() - 3_000_000L) return
             val dt = if (lastFrame == 0L) 1f / 60f else (nanos - lastFrame) / 1e9f
             lastFrame = nanos
             if (!screenOn) return
-            engine.step(dt)
-            if (!dormant || !drewEmpty) { view.invalidate(); drewEmpty = dormant }
-            frameNo++
-            if (solo || frameNo % 3 == 0L) syncPads()
-            saveT += dt
-            if (saveT > 30f) { saveT = 0f; saveNeeds() }
-            careT += dt
-            if (careT > 5f) { careT = 0f; syncCare() }
+            Diag.guard("frame") {
+                engine.step(dt)
+                if (!dormant || !drewEmpty) { view.invalidate(); drewEmpty = dormant }
+                frameNo++
+                if (solo || frameNo % 3 == 0L) syncPads()
+                saveT += dt
+                if (saveT > 30f) { saveT = 0f; saveNeeds() }
+                careT += dt
+                if (careT > 5f) { careT = 0f; syncCare() }
+            }
         }
     }
 
@@ -556,7 +569,9 @@ class Stage(
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (solo) engine.drawOverlays(canvas) else engine.draw(canvas)
+            val sc = canvas.save()
+            Diag.guard("draw") { if (solo) engine.drawOverlays(canvas) else engine.draw(canvas) }
+            canvas.restoreToCount(sc)
         }
     }
 
@@ -598,8 +613,10 @@ class Stage(
         val v = object : View(ctx) {
             override fun onDraw(c: Canvas) {
                 if (!solo) return
+                val sc = c.save()
                 c.translate((ox - lp.x).toFloat(), (oy - lp.y).toFloat())
-                engine.drawPet(c, pet)
+                Diag.guard("pad") { engine.drawPet(c, pet) }
+                c.restoreToCount(sc)
             }
         }
         var added = false

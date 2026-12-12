@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.thematic.core.DeviceProfile
 import app.thematic.core.Settings
 import app.thematic.core.Store
+import app.thematic.system.KeepOn
 import app.thematic.system.OverlayService
 
 /**
@@ -109,6 +110,8 @@ fun SettingsScreen() {
 
         section("Fix-its", "For phones that put things in unusual places.")
         item {
+            StayOnCard(s)
+            SpacerH(12.dp)
             CalibrateCard(s)
             SpacerH(12.dp)
             DeviceCard()
@@ -154,7 +157,7 @@ private fun PermissionsCard() {
     fun go(i: Intent) = try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {}
     Card {
         PermRow("🧚", "Accessibility", if (st.a11y) "Full mode: real icons, above the status bar" else "Needed to sit on your real battery, clock & icons", st.a11y) {
-            go(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            go(KeepOn.settingsIntent(ctx))
         }
         PermRow("🎈", "Display over other apps", "Backup mode when Accessibility is off", st.overlay) {
             go(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
@@ -177,6 +180,52 @@ private fun PermissionsCard() {
             Column(Modifier.fillMaxWidth().clip(Shapes.r(16)).background(Ink.sun.copy(alpha = if (Ink.dark) 0.12f else 0.3f)).padding(12.dp)) {
                 Text("On your ${profile.prettyName}", style = Type.small, color = Ink.ink)
                 for (t in profile.tips) Text("• $t", style = Type.tiny, color = Ink.ink, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+    }
+}
+
+/** Keeping Accessibility on: some phones switch it off whenever the app is closed from Recents. */
+@Composable
+private fun StayOnCard(s: app.thematic.core.Settings) {
+    val ctx = LocalContext.current
+    val profile = remember { DeviceProfile.get(ctx) }
+    var canRestore by remember { mutableStateOf(KeepOn.canRestore(ctx)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canRestore = KeepOn.canRestore(ctx) }
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    Card {
+        Text("Keep Accessibility on", style = Type.h3, color = Ink.ink)
+        Text(
+            if (profile.killsOnSwipe) "${profile.skin} switches Accessibility off for any app you close from Recents. These stop that."
+            else "Android only switches it off if Thematic is force-stopped. If it keeps happening, these help.",
+            style = Type.small, color = Ink.soft,
+        )
+        SpacerH(6.dp)
+        val hidden = s.hideFromRecents ?: profile.killsOnSwipe
+        ToggleRow("🗂️", "Keep Thematic out of Recents", hidden) { v ->
+            Store.update { it.copy(hideFromRecents = v) }
+            KeepOn.applyRecents(ctx)
+        }
+        Text(
+            "Nothing to swipe away, so nothing switches off. Open Thematic from its icon as usual.",
+            style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(start = 30.dp),
+        )
+        SpacerH(10.dp)
+        for (t in DeviceProfile.keepAliveSteps(profile.skin, hidden)) Text("• $t", style = Type.tiny, color = Ink.ink, modifier = Modifier.padding(top = 3.dp))
+        SpacerH(12.dp)
+        Column(Modifier.fillMaxWidth().clip(Shapes.r(16)).background(Ink.cream).padding(12.dp)) {
+            Text(if (canRestore) "✓ Auto switch-back is on" else "For good: auto switch-back (needs a computer, once)", style = Type.small, color = Ink.ink)
+            Text(
+                if (canRestore) "If your phone switches Accessibility off, Thematic turns it back on the next time it starts."
+                else "Turn on USB debugging, plug in, and run this once. Then Thematic can turn Accessibility back on by itself. It only ever touches its own switch.",
+                style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(top = 2.dp),
+            )
+            if (!canRestore) {
+                SpacerH(8.dp)
+                Box(
+                    Modifier.fillMaxWidth().clip(Shapes.r(12)).background(Ink.card).squishy { clip.setText(androidx.compose.ui.text.AnnotatedString(KeepOn.ADB_GRANT)) }
+                        .padding(10.dp),
+                ) { Text(KeepOn.ADB_GRANT + "   ⧉", style = Type.tiny, color = Ink.ink) }
             }
         }
     }
