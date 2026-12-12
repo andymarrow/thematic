@@ -1,0 +1,49 @@
+package app.thematic.engine
+
+import android.graphics.RectF
+
+enum class AnchorKind { CLOCK, BATTERY, WIFI, SIGNAL, NOTIFS, CAMERA, STATUS_ICON, APP_ICON }
+
+/** Something on screen a character can hang from, sit on or point at. Screen pixels. */
+data class Anchor(
+    val id: String,
+    val kind: AnchorKind,
+    val rect: RectF,
+    val pkg: String? = null,
+    val label: String? = null,
+)
+
+/**
+ * Everything the engine knows about the screen it lives on. The overlay fills this
+ * from the accessibility scanner, the in-app preview fills it from a mock phone.
+ */
+class World {
+    var width = 1080f
+    var height = 2400f
+    var dp = 3f
+    var statusBarH = 72f
+    var navBarH = 0f
+    var cutout: RectF? = null
+    var statusAnchors: List<Anchor> = emptyList()
+    var appIcons: List<Anchor> = emptyList()
+    var keyboardTop: Float? = null
+    var onHomeScreen = false
+    var landscape = false
+    var foregroundPkg: String? = null
+    var foregroundCategory: AppCategory = AppCategory.OTHER
+    var hideAll = false
+    /** Monotonic counter bumped when anchors change so pets can re-plan. */
+    var version = 0
+
+    fun status(kind: AnchorKind): Anchor? = statusAnchors.firstOrNull { it.kind == kind }
+    fun anchor(id: String?): Anchor? {
+        if (id == null) return null
+        return statusAnchors.firstOrNull { it.id == id } ?: appIcons.firstOrNull { it.id == id }
+    }
+    fun floorY() = height - navBarH - 2f * dp
+    fun clockSide(): Int { // -1 clock is on the left, 1 on the right, 0 centre
+        val c = status(AnchorKind.CLOCK) ?: return -1
+        val cx = c.rect.centerX() / width
+        return when { cx < 0.38f -> -1; cx > 0.62f -> 1; else -> 0 }
+    }
+}
