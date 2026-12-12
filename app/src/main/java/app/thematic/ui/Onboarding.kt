@@ -282,7 +282,7 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
         Text("Android keeps apps in their box. Two switches let your characters climb out onto the rest of the phone.", style = Type.body, color = Ink.soft)
         SpacerH(18.dp)
         PermCard(
-            "🧚", "Accessibility", "The magic one. Lets them sit on the real battery, clock & app icons, and see notifications arrive. Nothing is stored or sent anywhere.",
+            "🔑", "Accessibility", "The magic one. Lets them sit on the real battery, clock & app icons, and see notifications arrive. Nothing is stored or sent anywhere.",
             done = st.a11y, required = true,
         ) {
             if (Build.VERSION.SDK_INT >= 33) {

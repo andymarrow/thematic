@@ -292,6 +292,23 @@ fun EngineView(
     }
 }
 
+/** A plain on/off switch, drawn: says "this got switched off" without any mascot. */
+@Composable
+fun SwitchGlyph(on: Boolean, modifier: Modifier = Modifier) {
+    val track = if (on) Ink.mint else Ink.faint
+    val ink = Ink.ink
+    androidx.compose.foundation.Canvas(modifier) {
+        val h = size.height; val w = size.width
+        val r = androidx.compose.ui.geometry.CornerRadius(h / 2f)
+        drawRoundRect(track.copy(alpha = if (on) 1f else 0.55f), cornerRadius = r)
+        drawRoundRect(ink, cornerRadius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+        val k = h / 2f - 4.dp.toPx()
+        val cx = if (on) w - h / 2f else h / 2f
+        drawCircle(Color.White, k, androidx.compose.ui.geometry.Offset(cx, h / 2f))
+        drawCircle(ink, k, androidx.compose.ui.geometry.Offset(cx, h / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+    }
+}
+
 /** The shared beat of every in-app preview (see [EngineView]). */
 object PreviewClock {
     /** 60, 30 or 15: rates that divide each other, so slower views step on frames the faster ones use. */

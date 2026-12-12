@@ -230,6 +230,50 @@ class StageSmokeTest {
      */
     /** Free roam, two friends in the middle of a game: opening an app still clears the screen at once. */
     @Test
+    fun pokesFromTheAppPlayOnTheHomeScreen() {
+        val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+        Store.init(ctx)
+        Store.wearPack("midnight")
+        Store.update { it.copy(atHome = app.thematic.engine.AtHome.SPOTS, live = true, reactNotifications = true, hideOnLockScreen = false) }
+        val stage = Stage(ctx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+        stage.manualFrames = true
+        stage.isLaunchable = { true }
+        stage.isHome = { it == "launcher" }
+        this.stage = stage
+        stage.start()
+        stage.world.knowsForeground = true
+        val dp = stage.world.dp
+        val sb = stage.profile.statusBarPx.toFloat()
+        val W = stage.world.width
+        val status = listOf(
+            Anchor("sb:clock", AnchorKind.CLOCK, RectF(16 * dp, sb * 0.25f, 52 * dp, sb * 0.75f)),
+            Anchor("sb:battery", AnchorKind.BATTERY, RectF(W - 40 * dp, sb * 0.3f, W - 18 * dp, sb * 0.7f)),
+        )
+        val icons = (0 until 8).map { i ->
+            val x = 30 * dp + (i % 4) * 90 * dp; val y = 480 * dp + (i / 4) * 110 * dp
+            Anchor("app:p$i", AnchorKind.APP_ICON, RectF(x, y, x + 56 * dp, y + 56 * dp), "p$i", "App $i")
+        }
+        // the squad page is open: our own app is in front and everyone is hiding
+        Store.appInFront.value = true
+        run(1500)
+        val before = Store.stats.value.notifications
+        Bridge.poke { it.event(PhoneEvent.Notification("com.whatsapp", "WhatsApp", AppCategory.MESSAGING)) }
+        Bridge.poke { it.event(PhoneEvent.PowerConnected) }
+        run(2000)
+        assertEquals("pokes wait while the app is open", 2, Bridge.pendingPokes())
+        // home screen: they come out, settle, then react
+        Store.appInFront.value = false
+        stage.onForeground("launcher")
+        stage.onScan(AnchorScanner.Result(status, true, sb.toInt(), icons, null, true, "launcher"))
+        run(500)
+        assertEquals("nothing plays before they've settled in", 2, Bridge.pendingPokes())
+        run(4000)
+        assertEquals("both pokes played", 0, Bridge.pendingPokes())
+        assertTrue("the message was delivered", Store.stats.value.notifications > before)
+        stage.stop()
+    }
+
+    @Test
     fun freeRoamersHideInsideAppsToo() {
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         Store.init(ctx)

@@ -156,7 +156,7 @@ private fun PermissionsCard() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { st = permState(ctx) }
     fun go(i: Intent) = try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {}
     Card {
-        PermRow("🧚", "Accessibility", if (st.a11y) "Full mode: real icons, above the status bar" else "Needed to sit on your real battery, clock & icons", st.a11y) {
+        PermRow("🔑", "Accessibility", if (st.a11y) "Full mode: real icons, above the status bar" else "Needed to sit on your real battery, clock & icons", st.a11y) {
             go(KeepOn.settingsIntent(ctx))
         }
         PermRow("🎈", "Display over other apps", "Backup mode when Accessibility is off", st.overlay) {

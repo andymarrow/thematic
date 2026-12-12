@@ -522,6 +522,25 @@ class Stage(
         return app.thematic.engine.Social.spark(pa, pb)
     }
 
+    // ---------------------------------------------------------------- pokes from the app
+
+    private var outFor = 0f
+    private var pokeGap = 0f
+
+    /**
+     * "Poke the real ones" asks for a reaction while our own app is in front, where everyone hides.
+     * The pokes wait here and play once the squad is out on the home screen and has settled in.
+     */
+    private fun playPokes(dt: Float) {
+        val out = !ownApp && !world.hideAll && engine.pets.any { it.mode == Mode.PERCH && it.vis >= 0.99f }
+        outFor = if (out) outFor + dt else 0f
+        pokeGap -= dt
+        if (outFor < 0.8f || pokeGap > 0f) return
+        val poke = Bridge.nextPoke() ?: return
+        poke(this)
+        pokeGap = 1.6f
+    }
+
     // ---------------------------------------------------------------- frame loop
 
     private val frame = object : Choreographer.FrameCallback {
@@ -552,6 +571,7 @@ class Stage(
                 if (saveT > 30f) { saveT = 0f; saveNeeds() }
                 careT += dt
                 if (careT > 5f) { careT = 0f; syncCare() }
+                playPokes(dt)
             }
         }
     }
@@ -729,5 +749,16 @@ object Bridge {
     @Volatile var stage: Stage? = null
     fun send(e: PhoneEvent) { stage?.event(e) }
     fun feedAll() { stage?.engine?.feedAll(); app.thematic.core.Store.bump { it.copy(feeds = it.feeds + 1) } }
+
+    private val pokes = ArrayDeque<(Stage) -> Unit>()
+
+    /** Play [action] on the real characters as soon as they're out on the home screen (see Stage.playPokes). */
+    fun poke(action: (Stage) -> Unit) = synchronized(pokes) {
+        while (pokes.size >= 4) pokes.removeFirst()
+        pokes.addLast(action)
+    }
+
+    fun nextPoke(): ((Stage) -> Unit)? = synchronized(pokes) { pokes.removeFirstOrNull() }
+    fun pendingPokes(): Int = synchronized(pokes) { pokes.size }
     fun pets(): List<Pet> = stage?.engine?.pets?.toList() ?: emptyList()
 }

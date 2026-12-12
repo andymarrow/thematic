@@ -111,7 +111,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
                     Modifier.fillMaxWidth().clip(Shapes.r(20)).background(Ink.accent.copy(alpha = 0.12f)).squishy { nav.navigate("setup") }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("🧚", style = Type.h3); SpacerW(10.dp)
+                    Text("🔑", style = Type.h3); SpacerW(10.dp)
                     Text("Turn on Accessibility so they can find your battery, clock & app icons", style = Type.small, color = Ink.ink, modifier = Modifier.weight(1f))
                     Text("→", style = Type.h3, color = Ink.accent)
                 }
@@ -313,7 +313,7 @@ internal fun SwitchedOffCard() {
             .border(2.dp, Ink.sun, Shapes.r(22)).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🧚", style = Type.h2); SpacerW(10.dp)
+            SwitchGlyph(on = false, Modifier.size(width = 46.dp, height = 28.dp)); SpacerW(12.dp)
             Column(Modifier.weight(1f)) {
                 Text("Accessibility got switched off", style = Type.h3, color = Ink.ink)
                 Text(
@@ -354,20 +354,38 @@ internal fun ToggleRow(emoji: String, label: String, on: Boolean, onChange: (Boo
 
 @Composable
 private fun TestCard(running: Boolean) {
+    val ctx = LocalContext.current
+    val live by Store.settings.collectAsState()
+    var nudge by remember { mutableStateOf(false) }
+    // inside the app everyone hides, so a poke waits and plays out on the home screen: take them there
+    fun poke(action: (app.thematic.system.Stage) -> Unit) {
+        if (!running || !live.live) { nudge = true; return }
+        Bridge.poke(action)
+        try {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) {}
+    }
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.sky.copy(alpha = if (Ink.dark) 0.14f else 0.35f)).padding(18.dp)) {
         Text("Poke the real ones", style = Type.h3, color = Ink.ink)
-        Text(if (running) "Sends a pretend event to the characters on your phone. Go home to watch." else "Start your squad first, then try these.", style = Type.small, color = Ink.soft)
+        Text(
+            when {
+                nudge -> "Let them out first: flip the switch at the top of this page."
+                running && live.live -> "Tap one and we'll pop to your home screen so you can watch them react."
+                else -> "Let your squad out first, then try these."
+            },
+            style = Type.small, color = if (nudge) Ink.accent else Ink.soft,
+        )
         SpacerH(10.dp)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val tests = listOf(
-                "💌 Notification" to { Bridge.send(PhoneEvent.Notification("com.whatsapp", "WhatsApp", AppCategory.MESSAGING)) },
-                "🔌 Charge" to { Bridge.send(PhoneEvent.PowerConnected) },
-                "📳 Shake" to { Bridge.send(PhoneEvent.Shake) },
-                "🍪 Feed" to { Bridge.feedAll() },
-                "⏰ Chime" to { Bridge.send(PhoneEvent.Hour(12)) },
-                "👋 Hi" to { Bridge.send(PhoneEvent.Unlocked) },
+            val tests = listOf<Pair<String, (app.thematic.system.Stage) -> Unit>>(
+                "💌 Message" to { it.event(PhoneEvent.Notification("com.whatsapp", "WhatsApp", AppCategory.MESSAGING)) },
+                "🔌 Charge" to { it.event(PhoneEvent.PowerConnected) },
+                "📳 Shake" to { it.event(PhoneEvent.Shake) },
+                "🍪 Snack" to { Bridge.feedAll() },
+                "⏰ Chime" to { it.event(PhoneEvent.Hour(12)) },
+                "👋 Hi" to { it.event(PhoneEvent.Unlocked) },
             )
-            items(tests) { (label, f) -> Chip(label, false) { f() } }
+            items(tests) { (label, f) -> Chip(label, false) { poke(f) } }
         }
     }
 }
