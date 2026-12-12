@@ -27,7 +27,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowBuild
@@ -58,7 +57,7 @@ class KeepOnTest {
     }
 
     @Test
-    fun noticesItGotSwitchedOffAndPutsItBack() {
+    fun noticesItGotSwitchedOff() {
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         Store.init(ctx)
         Store.update { it.copy(a11yWanted = false, hideFromRecents = null) }
@@ -71,21 +70,13 @@ class KeepOnTest {
 
         setEnabled(false)                              // the phone force-stopped us
         assertTrue(KeepOn.switchedOff(ctx))
-        assertFalse("can't without the adb grant", KeepOn.restore(ctx))
 
-        shadowOf(ctx).grantPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS)
-        assertTrue(KeepOn.restore(ctx))
-        assertTrue(ThematicAccessibilityService.isEnabled(ctx))
-        val list = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-        assertTrue("other services are kept: $list", list.contains("com.other/.Svc"))
-        assertEquals(1, Settings.Secure.getInt(ctx.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED))
+        setEnabled(true)                               // they turned it back on
         assertFalse(KeepOn.switchedOff(ctx))
-        assertFalse("already on: nothing to do", KeepOn.restore(ctx))
 
         setEnabled(false)
         KeepOn.forget()                                 // "I turned it off myself"
         assertFalse(KeepOn.switchedOff(ctx))
-        assertFalse(KeepOn.restore(ctx))
     }
 
     @Test
@@ -101,8 +92,8 @@ class KeepOnTest {
         Store.update { it.copy(hideFromRecents = false) }
         assertFalse("their choice wins", KeepOn.hidesFromRecents(ctx))
         // nothing to lock in Recents once it isn't there
-        assertTrue(DeviceProfile.keepAliveSteps("ColorOS", false).any { "Recents" in it })
-        assertFalse(DeviceProfile.keepAliveSteps("ColorOS", true).any { "Recents" in it })
+        assertTrue(DeviceProfile.keepAliveSteps("ColorOS", false).any { "recent apps" in it })
+        assertFalse(DeviceProfile.keepAliveSteps("ColorOS", true).any { "recent apps" in it })
 
         ShadowBuild.setManufacturer("Google"); ShadowBuild.setBrand("google"); ShadowBuild.setModel("Pixel 8")
         DeviceProfile.resetForTests()

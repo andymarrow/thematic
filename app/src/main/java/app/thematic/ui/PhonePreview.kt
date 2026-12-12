@@ -165,6 +165,11 @@ fun EventSimulator(rig: PreviewRig, modifier: Modifier = Modifier) {
             if (!nightOn) it.engine.onEvent(PhoneEvent.Unlocked)
         },
         Sim("🍪", "Feed") { it.engine.feedAll() },
+        // two of them get together: football, cooking, coffee, a hug... picked by their personalities
+        Sim("🤝", "Play together") {
+            if (!m.home || m.keyboard) { m.keyboard = false; open(null); delay(400) }
+            it.engine.startTogether()
+        },
         Sim("🎧", if (phonesOn) "Unplug buds" else "Headphones") { phonesOn = !phonesOn; it.engine.onEvent(PhoneEvent.Headphones(phonesOn)) },
         Sim("✈️", if (planeOn) "Land" else "Airplane") { planeOn = !planeOn; it.engine.onEvent(PhoneEvent.Airplane(planeOn)) },
         Sim("⏰", "On the hour") { it.engine.onEvent(PhoneEvent.Hour(10)) },

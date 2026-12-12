@@ -10,10 +10,6 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- never granted by installing: only if you run "adb shell pm grant" yourself. Then, if your phone
-         switches Accessibility off, Thematic switches it back on instead of asking you to. -->
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
-        tools:ignore="ProtectedPermissions" />
 
     <!-- see the apps on the phone so characters can sit on their icons -->
     <queries>

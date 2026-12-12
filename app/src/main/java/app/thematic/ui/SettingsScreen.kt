@@ -185,49 +185,30 @@ private fun PermissionsCard() {
     }
 }
 
-/** Keeping Accessibility on: some phones switch it off whenever the app is closed from Recents. */
+/** Keeping Accessibility on: some phones switch it off whenever the app is swiped away. */
 @Composable
 private fun StayOnCard(s: app.thematic.core.Settings) {
     val ctx = LocalContext.current
     val profile = remember { DeviceProfile.get(ctx) }
-    var canRestore by remember { mutableStateOf(KeepOn.canRestore(ctx)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canRestore = KeepOn.canRestore(ctx) }
-    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
     Card {
         Text("Keep Accessibility on", style = Type.h3, color = Ink.ink)
         Text(
-            if (profile.killsOnSwipe) "${profile.skin} switches Accessibility off for any app you close from Recents. These stop that."
-            else "Android only switches it off if Thematic is force-stopped. If it keeps happening, these help.",
+            if (profile.killsOnSwipe) "Your phone turns Accessibility off when you swipe Thematic away from your recent apps. These stop that."
+            else "If Accessibility keeps turning itself off, these help.",
             style = Type.small, color = Ink.soft,
         )
         SpacerH(6.dp)
         val hidden = s.hideFromRecents ?: profile.killsOnSwipe
-        ToggleRow("🗂️", "Keep Thematic out of Recents", hidden) { v ->
+        ToggleRow("🗂️", "Hide Thematic from recent apps", hidden) { v ->
             Store.update { it.copy(hideFromRecents = v) }
             KeepOn.applyRecents(ctx)
         }
         Text(
-            "Nothing to swipe away, so nothing switches off. Open Thematic from its icon as usual.",
+            "Then there's nothing to swipe away. Open Thematic from its icon like normal.",
             style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(start = 30.dp),
         )
         SpacerH(10.dp)
         for (t in DeviceProfile.keepAliveSteps(profile.skin, hidden)) Text("• $t", style = Type.tiny, color = Ink.ink, modifier = Modifier.padding(top = 3.dp))
-        SpacerH(12.dp)
-        Column(Modifier.fillMaxWidth().clip(Shapes.r(16)).background(Ink.cream).padding(12.dp)) {
-            Text(if (canRestore) "✓ Auto switch-back is on" else "For good: auto switch-back (needs a computer, once)", style = Type.small, color = Ink.ink)
-            Text(
-                if (canRestore) "If your phone switches Accessibility off, Thematic turns it back on the next time it starts."
-                else "Turn on USB debugging, plug in, and run this once. Then Thematic can turn Accessibility back on by itself. It only ever touches its own switch.",
-                style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(top = 2.dp),
-            )
-            if (!canRestore) {
-                SpacerH(8.dp)
-                Box(
-                    Modifier.fillMaxWidth().clip(Shapes.r(12)).background(Ink.card).squishy { clip.setText(androidx.compose.ui.text.AnnotatedString(KeepOn.ADB_GRANT)) }
-                        .padding(10.dp),
-                ) { Text(KeepOn.ADB_GRANT + "   ⧉", style = Type.tiny, color = Ink.ink) }
-            }
-        }
     }
 }
 

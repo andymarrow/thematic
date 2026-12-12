@@ -60,6 +60,18 @@ class CareShotsTest {
         rule.onAllNodesWithText(text, substring = false, ignoreCase = true).onFirst().performClick()
     }
 
+    /** Scroll by touch (an animated scroll never settles while the clock is paused) until [text] is near the top. */
+    private fun bringUp(text: String) {
+        for (i in 0 until 14) {
+            // positionInRoot isn't clipped: bounds of something off-screen read as 0
+            val top = rule.onAllNodesWithText(text).fetchSemanticsNodes().firstOrNull()?.positionInRoot?.y
+            if (top != null && top < rule.activity.window.decorView.height * 0.22f) break
+            rule.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp(startY = bottom * 0.75f, endY = bottom * 0.35f, durationMillis = 400) }
+            advance(900)
+        }
+        advance(800)
+    }
+
     private fun member(name: String) = Packs.all.flatMap { it.members }.first { it.name == name }
 
     /** A squad with a story: one hungry, one grubby and round, one bored, one doing great. */
@@ -151,6 +163,32 @@ class CareShotsTest {
         rule.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp(startY = bottom - 40f, endY = top + 40f, durationMillis = 300) }
         advance(1500)
         shot("13-about")
+    }
+
+    /** A character's personality, their friends in the squad and what they got up to together. */
+    @Test
+    fun friends() {
+        seed()
+        Store.update { it.copy(theme = "sweet", atHome = app.thematic.engine.AtHome.FREE) }
+        val (mochi, peachy, puff, cocoa) = listOf("Mochi", "Peachy", "Puff", "Cocoa").map(::member)
+        val now = System.currentTimeMillis()
+        val start = { a: app.thematic.character.Member, b: app.thematic.character.Member -> app.thematic.engine.Social.spark(a.personality, b.personality) }
+        fun did(a: app.thematic.character.Member, b: app.thematic.character.Member, k: app.thematic.engine.Together, text: String, ago: Long, good: Boolean = true) =
+            Care.together(a, b, k, text, good, start(a, b), now - ago)
+        repeat(6) { did(mochi, peachy, app.thematic.engine.Together.HUG, "Mochi and Peachy had a big hug", (40 - it) * 3_600_000L) }
+        did(mochi, peachy, app.thematic.engine.Together.COOK, "Peachy cooked soup for Mochi. Mochi loved it!", 26 * 60_000L)
+        repeat(3) { did(mochi, puff, app.thematic.engine.Together.SCUFFLE, "Mochi and Puff had a play fight… then made up", (30 - it) * 3_600_000L) }
+        did(mochi, puff, app.thematic.engine.Together.FOOTBALL, "Mochi beat Puff 2–1 at football", 2 * 3_600_000L)
+        did(cocoa, mochi, app.thematic.engine.Together.COFFEE, "Cocoa made coffee for Mochi ☕", 4 * 60_000L)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { ThematicTheme { App() } }
+        advance(1500)
+        Store.openRoute.value = "care/${mochi.id}"
+        advance(2500)
+        bringUp("Personality & friends")
+        shot("14-friends")
+        bringUp("Lately")
+        shot("15-lately")
     }
 
     /** The care tab and a care page in every theme. */

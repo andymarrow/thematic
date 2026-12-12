@@ -51,9 +51,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // put Accessibility back if the phone switched it off (only possible after an adb grant),
-        // and keep out of Recents on phones where swiping us away would switch it off again
-        KeepOn.restore(this)
+        // keep out of Recents on phones where swiping us away would switch Accessibility off
         KeepOn.applyRecents(this)
     }
     override fun onStop() { Store.appInFront.value = false; super.onStop() }

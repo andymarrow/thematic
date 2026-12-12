@@ -317,8 +317,8 @@ internal fun SwitchedOffCard() {
             Column(Modifier.weight(1f)) {
                 Text("Accessibility got switched off", style = Type.h3, color = Ink.ink)
                 Text(
-                    if (profile.killsOnSwipe) "${profile.skin} does this when Thematic is closed from Recents. Turn it back on once: we now keep Thematic out of Recents so it stays on."
-                    else "Android switched it off, so they've lost track of your icons. Turn it back on and they'll find them again.",
+                    if (profile.killsOnSwipe) "Your phone does this when Thematic is swiped away. Turn it back on once and it'll stay on from now on."
+                    else "Your phone switched it off, so they've lost track of your icons. Turn it back on and they'll find them again.",
                     style = Type.small, color = Ink.soft,
                 )
             }

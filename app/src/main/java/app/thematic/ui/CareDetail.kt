@@ -295,6 +295,8 @@ fun CareDetail(id: String, start: String? = null) {
             SpacerH(26.dp)
             Wardrobe(member, tint)
             SpacerH(26.dp)
+            PersonalityAndFriends(member, tint)
+            SpacerH(26.dp)
             Memories(member, c, tint) { m -> shownMemory = m to false }
             SpacerH(22.dp)
             About(member, c)
