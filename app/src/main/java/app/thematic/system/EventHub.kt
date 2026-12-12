@@ -183,7 +183,8 @@ class EventHub(
         val want = started && screenOn && motionEnabled
         if (want && !sensorOn) {
             sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-                sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, main)
+                // 25 readings a second is plenty for tilt and shakes (GAME rate is ~50, twice the wake-ups)
+                sensors.registerListener(this, it, 40_000, main)
                 sensorOn = true
             }
         } else if (!want && sensorOn) {

@@ -283,7 +283,8 @@ internal fun WardrobeCard(s: Settings) {
             val order = buildList {
                 season?.let { addAll(app.thematic.character.Outfits.of(it)) }
                 addAll(app.thematic.character.Outfits.of(app.thematic.character.Season.EVERYDAY))
-                for (se in app.thematic.character.Season.entries) if (se != season && se != app.thematic.character.Season.EVERYDAY) addAll(app.thematic.character.Outfits.of(se))
+            addAll(app.thematic.character.Outfits.of(app.thematic.character.Season.WORLD))
+                for (se in app.thematic.character.Season.entries) if (se != season && se != app.thematic.character.Season.EVERYDAY && se != app.thematic.character.Season.WORLD) addAll(app.thematic.character.Outfits.of(se))
             }
             val ids = s.squad.map { it.memberId }
             val common = ids.map { s.outfits[it] }.distinct().singleOrNull()

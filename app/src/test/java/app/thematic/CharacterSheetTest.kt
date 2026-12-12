@@ -69,4 +69,32 @@ class CharacterSheetTest {
             FileOutputStream(File(dir, "characters-$sheetIdx.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+
+    /** The v0.5 outfits on a few different bodies, big enough to judge the details. */
+    @Test
+    fun renderOutfits() {
+        val r = CharacterRenderer()
+        val ids = setOf("kit", "hoops", "chef", "boss", "cool", "astronaut", "builder") +
+            app.thematic.character.Outfits.all.filter { it.season.ordinal >= app.thematic.character.Season.GENNA.ordinal }.map { it.id }
+        val outfits = app.thematic.character.Outfits.all.filter { it.id in ids }
+        val bodies = listOf("court.lumi", "habesha.abel", "midnight.mochi", "bears.cocoa", "blocks.brick", "pixeltown.gran")
+            .mapNotNull { Packs.member(it) }
+            .map { m -> m.look.copy(hat = app.thematic.character.Hat.NONE, wear = emptyList()) }
+        val cell = 190
+        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 20f; color = 0xFF2B2235.toInt() }
+        val bmp = Bitmap.createBitmap(cell * bodies.size + 160, cell * outfits.size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(0xFFFFF6EC.toInt())
+        outfits.forEachIndexed { row, o ->
+            if (row % 2 == 1) c.drawRect(0f, row * cell.toFloat(), bmp.width.toFloat(), (row + 1) * cell.toFloat(), Paint().apply { color = 0x14000000 })
+            c.drawText(o.name, 8f, row * cell + cell / 2f, label)
+            bodies.forEachIndexed { i, look ->
+                val p = Pose()
+                if (i == 1) { p.walk = 1.2f; p.walkAmt = 1f }
+                if (i == 3) { p.armL = 150f; p.armR = 150f; p.eyes = Eyes.HAPPY; p.mouth = Mouth.BIG }
+                r.draw(c, app.thematic.character.Outfits.dress(look, o), p, 160 + i * cell + cell / 2f, row * cell + cell * 0.84f, cell * 0.6f, 1.3f)
+            }
+        }
+        FileOutputStream(File(dir, "outfits-world.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

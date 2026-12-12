@@ -7,6 +7,8 @@ enum class Species(val label: String) {
     DINO("Dino"), PENGUIN("Penguin"), FOX("Fox"), AXOLOTL("Axolotl"), CHICK("Chick"),
     // v0.4: little people (heroes, royals, knights), bubble cars, cottages and café cups
     PERSON("Tiny human"), CAR("Car"), HOUSE("House"), CUP("Cup"),
+    // v0.5: a snap-together toy: one glossy cube for head and body, noodle legs
+    BLOCK("Block toy"),
 }
 
 /** Hair for the little people: a cap over the top of the head, sometimes with more behind. */
@@ -28,9 +30,30 @@ enum class Wear {
     SWORD,       // over the shoulder, behind
     BOWTIE,
     APRON,       // café / bakery
+    // v0.5: sports
+    KIT,         // football kit: shirt (color) + shorts and collar (color2), a star roundel on the chest
+    TANK,        // basketball tank: vest (color), trim and long shorts (color2)
+    GLOVES,      // big keeper gloves
+    // v0.5: everyday people
+    SUIT,        // jacket (color), white shirt, tie (color2)
+    MEDALS,      // dress uniform (color): gold buttons, epaulettes, ribbons
+    SHADES,      // sunglasses
+    GLASSES,     // round specs (color = frames)
+    CHAIN,       // a chunky gold chain
+    // v0.5: clothes from around the world. color = cloth, color2 = border/sash, color3 = pattern
+    KEMIS,       // Ethiopian habesha kemis: white dress, tibeb strip down the front and round the hem
+    NETELA,      // Ethiopian netela: light white shawl over head and shoulders, tibeb edge
+    SHAMMA,      // Ethiopian shamma/netela worn over the shoulders, tibeb edge
+    GABI,        // Ethiopian gabi: thick, warm cream wrap
+    YUKATA,      // Japanese summer robe: crossed collar, obi
+    HANBOK,      // Korean: short jacket, long ribbon bow, high full skirt
+    LEHENGA,     // South Asian: full skirt with a gold hem, dupatta across the chest
+    AGBADA,      // West African: wide flowing robe with an embroidered chest panel
+    KILT,        // Scottish: tartan kilt and a sporran
+    FIESTA,      // Mexican: tiered ribbon skirt
 }
 
-data class Worn(val wear: Wear, val color: Int, val color2: Int = color)
+data class Worn(val wear: Wear, val color: Int, val color2: Int = color, val color3: Int = color2)
 
 enum class ArtStyle(val label: String, val blurb: String) {
     STICKER("Sticker", "Bold outline, die-cut border"),
@@ -45,6 +68,8 @@ enum class Hat {
     NONE, BOW, NIGHTCAP, CROWN, PARTY, HEADPHONES, LEAF, FLOWER, GOGGLES, BEANIE,
     // v0.4 wardrobe
     SANTA, ELF, ANTLERS, WITCH, PUMPKIN, TIARA, ROSES, HELMET, WHIP, EARMUFFS,
+    // v0.5
+    HEADBAND, CHEF, CAP, HARDHAT, SPACE, KUFI, GELE, FLOWER_CROWN,
 }
 
 enum class Eyes { OPEN, SPARKLE, HAPPY, CLOSED, WIDE, DIZZY, X, HEART, STAR, SAD, TIRED, WINK, ANGRY, DOT }
@@ -56,6 +81,8 @@ enum class Prop {
     NONE, CAMERA, LETTER, HEART, POPCORN, PLUG, BATTERY, BINOCULARS, PHONE, CONTROLLER, BAG,
     COFFEE, BOOK, MAGNIFIER, PENCIL, FISH, CARROT, COOKIE, ONIGIRI, STRAWBERRY, ICECREAM,
     YARN, SIGN, SPARKLE, MUSIC, MAP, CALENDAR, WRENCH, COIN, PAINT, ALARM, UMBRELLA, FLAG,
+    // v0.5
+    BALL, HOOPBALL, MIC, BRIEFCASE,
 }
 
 /** Static appearance of one character. Colors are ARGB ints. */

@@ -50,9 +50,9 @@ private fun mascot(p: Palette) = when (p.id) {
 
 /** Packs that suit a theme float to the top of the gallery. */
 fun featuredPacks(p: Palette): List<String> = when (p.id) {
-    "arcade" -> listOf("bits", "spooky", "arctic", "dino")
-    "street" -> listOf("midnight", "dino", "foxden", "bits")
-    "paper" -> listOf("dino", "pond", "foxden", "midnight")
+    "arcade" -> listOf("pixelstars", "pixeltown", "bits", "blocks")
+    "street" -> listOf("kickabout", "hoops", "midnight", "pixelstars")
+    "paper" -> listOf("habesha", "blocks", "dino", "pond")
     else -> emptyList()
 }
 

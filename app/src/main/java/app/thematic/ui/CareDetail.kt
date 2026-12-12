@@ -837,7 +837,8 @@ private fun Wardrobe(member: Member, tint: Color) {
         buildList {
             season?.let { addAll(app.thematic.character.Outfits.of(it)) }
             addAll(app.thematic.character.Outfits.of(app.thematic.character.Season.EVERYDAY))
-            for (se in app.thematic.character.Season.entries) if (se != season && se != app.thematic.character.Season.EVERYDAY) addAll(app.thematic.character.Outfits.of(se))
+            addAll(app.thematic.character.Outfits.of(app.thematic.character.Season.WORLD))
+            for (se in app.thematic.character.Season.entries) if (se != season && se != app.thematic.character.Season.EVERYDAY && se != app.thematic.character.Season.WORLD) addAll(app.thematic.character.Outfits.of(se))
         }
     }
     SectionTitle("Wardrobe", sub = if (season != null && s.seasonal) "${season.emoji} ${season.label} clothes go on by themselves, or pick something" else "Dress ${member.name} up")

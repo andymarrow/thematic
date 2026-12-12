@@ -83,7 +83,7 @@ fun TiltIntoEngine(engine: Engine) {
             }
             override fun onAccuracyChanged(s: Sensor?, a: Int) {}
         }
-        sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sm.registerListener(l, it, SensorManager.SENSOR_DELAY_GAME) }
+        sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sm.registerListener(l, it, 40_000) }
         onDispose { sm.unregisterListener(l) }
     }
 }

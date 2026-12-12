@@ -48,6 +48,8 @@ class CharacterRenderer {
         Species.HOUSE -> Geo(0.8f, 0.98f, 0.6f, 0.9f, 0.4f, 0.61f, 0.15f, 1.0f)
         // a café cup: the face is on the sleeve
         Species.CUP -> Geo(0.8f, 0.94f, 0.6f, 0.9f, 0.4f, 0.53f, 0.14f, 1.0f)
+        // a toy block: the cube is head and body, raised on short noodle legs
+        Species.BLOCK -> Geo(0.86f, 0.96f, 0.6f, 0.9f, 0.4f, 0.43f, 0.17f, 1.02f)
     }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -64,6 +66,22 @@ class CharacterRenderer {
     private fun path(): Path {
         if (poolIdx >= pool.size) pool.add(Path())
         return pool[poolIdx++].also { it.reset() }
+    }
+
+    // Path.op (boolean shape maths) is the priciest thing in a frame and its inputs barely ever
+    // change, so keep the results: hair caps, helmets and car bodies are built once per shape.
+    private val opCache = HashMap<Long, Path>()
+    private fun opKey(vararg f: Float, tag: Int): Long {
+        var h = 1125899906842597L + tag
+        for (v in f) h = 31 * h + v.toRawBits()
+        return h
+    }
+    private inline fun cachedOp(key: Long, out: Path, build: (Path) -> Unit) {
+        val hit = opCache[key]
+        if (hit != null) { out.set(hit); return }
+        build(out)
+        if (opCache.size > 96) opCache.clear()
+        opCache[key] = Path(out)
     }
 
     /** A silhouette piece: fill colour + whether it gets the ink outline. */
@@ -156,6 +174,7 @@ class CharacterRenderer {
         val aa = !pixel
         fill.isAntiAlias = aa; line.isAntiAlias = aa
         val g = geo(look.species)
+        blockBottom = if (pose.legsHidden) -0.01f else -0.17f
         val style = look.style
         val inked = true
         val soft = style == ArtStyle.SOFT && !pixel
@@ -193,6 +212,7 @@ class CharacterRenderer {
             Species.CAR -> carBody(body)
             Species.HOUSE -> houseBody(body)
             Species.CUP -> cupBody(body)
+            Species.BLOCK -> blockBody(body, g)
             else -> blob(body, 0f, 0f, g.w, g.h, g.kTop, g.kBot, g.sideY)
         }
         if (pose.chub > 0.01f) {
@@ -272,6 +292,9 @@ class CharacterRenderer {
     }
 
     private val chubM = android.graphics.Matrix()
+
+    /** Clothes whose sleeves colour the arms of the little people. */
+    private val SLEEVED = setOf(Wear.KIT, Wear.SUIT, Wear.MEDALS, Wear.KEMIS, Wear.YUKATA, Wear.HANBOK, Wear.AGBADA, Wear.LEHENGA, Wear.SWEATER)
 
     // smudge spots: x (fraction of width), y (fraction of height above the feet), radius
     private val smudges = arrayOf(
@@ -560,6 +583,14 @@ class CharacterRenderer {
             val s = side.toFloat()
             val phase = if (side == -1) pose.walk else pose.walk + PI.toFloat()
             val lift = pose.walkAmt * 0.07f * max(0f, sin(phase))
+            if (look.species == Species.BLOCK) {
+                // noodle legs from under the cube down to the feet, tucked behind the body
+                val fx = s * hw * 0.42f + pose.walkAmt * 0.03f * cos(phase) + if (pose.dangle > 0.01f) pose.legSwing else 0f
+                val leg = path()
+                rect.set(fx - 0.045f, blockBottom - 0.06f, fx + 0.045f, -0.02f - lift + 0.05f * pose.dangle)
+                leg.addRoundRect(rect, 0.045f, 0.045f, Path.Direction.CW)
+                back.add(bodyIdx++, piece(leg, Colors.darken(look.body, 0.18f)))
+            }
             val f = path()
             if (pose.dangle > 0.01f) {
                 // hanging loose: toes point down, feet drift a little behind the swing and kick softly
@@ -608,8 +639,14 @@ class CharacterRenderer {
             look.marking == Marking.PANDA || look.marking == Marking.SOCKS -> look.mark
             else -> look.body
         }
-        val armCol = if (look.species == Species.PERSON) look.accent else look.body
-        val r = when (look.species) {
+        val dressed = look.species == Species.PERSON || look.species == Species.BLOCK
+        val armCol = when {
+            !dressed -> look.body
+            look.wears(Wear.TANK) -> look.body
+            else -> look.wear.firstOrNull { it.wear in SLEEVED }?.color ?: if (look.species == Species.PERSON) look.accent else look.body
+        }
+        val gloves = look.worn(Wear.GLOVES)
+        val r0 = when (look.species) {
             Species.CAR, Species.HOUSE, Species.CUP -> 0.05f
             Species.BEAR -> 0.068f
             Species.CHICK, Species.PENGUIN -> 0.058f
@@ -641,7 +678,7 @@ class CharacterRenderer {
             if ((grip && l > 0.06f) || (!grip && extra > 0.03f)) {
                 val arm = path()
                 // a touch thinner when stretched long, so it reads as stretch, not a fat tube
-                val aw = r * (if (l > 0.35f) 0.68f else 0.78f)
+                val aw = r0 * (if (l > 0.35f) 0.68f else 0.78f)
                 rect.set(-aw, 0f, aw, l)
                 arm.addRoundRect(rect, aw, aw, Path.Direction.CW)
                 val a = Math.toDegrees(kotlin.math.atan2(-dx.toDouble(), dy.toDouble())).toFloat()
@@ -656,9 +693,14 @@ class CharacterRenderer {
                 m.setRotate(-s * (ang * 0.8f) - s * 8f); m.postTranslate(px, py - 0.06f)
                 paw.transform(m)
             } else {
-                paw.addCircle(px, py, r, Path.Direction.CW)
+                paw.addCircle(px, py, r0, Path.Direction.CW)
             }
-            val pc = piece(paw, if (look.species == Species.PENGUIN) look.body else pawCol)
+            if (gloves != null) { paw.reset(); paw.addCircle(px, py, r0 * 1.5f, Path.Direction.CW) }
+            val pc = piece(paw, when {
+                gloves != null -> gloves.color
+                look.species == Species.PENGUIN -> look.body
+                else -> pawCol
+            })
             // a paw holding on above the head stays visible (it's in front of the ears, behind nothing)
             if (behind && py > -g.h * 0.9f) back.add(bodyIdx++, pc) else into.add(pc)
         }
@@ -777,6 +819,32 @@ class CharacterRenderer {
                 line.color = 0xFFFFFFFF.toInt(); line.strokeWidth = 0.025f
                 c.drawLine(-0.08f, top - 0.04f, 0.1f, top - 0.04f, line)
                 c.drawLine(-0.02f, top - 0.16f, 0.07f, top - 0.16f, line)
+            }
+            Hat.GELE -> {
+                line.color = Colors.darken(look.hatColor, 0.22f); line.strokeWidth = 0.016f
+                for (k in -3..3) {
+                    val x = k * hw * 0.26f
+                    val p = path(); p.moveTo(x * 0.5f, top + 0.06f); p.quadTo(x * 1.05f, top - 0.14f, x * 1.18f, top - 0.33f + abs(k) * 0.03f)
+                    c.drawPath(p, line)
+                }
+            }
+            Hat.KUFI -> {
+                fill.color = Colors.lighten(look.hatColor, 0.45f)
+                for (k in -2..2) c.drawCircle(k * hw * 0.24f, top - 0.005f, 0.018f, fill)
+                line.color = Colors.lighten(look.hatColor, 0.45f); line.strokeWidth = 0.012f
+                c.drawLine(-hw * 0.6f, top + 0.05f, hw * 0.6f, top + 0.05f, line)
+            }
+            Hat.HEADBAND -> {
+                line.color = 0xFFFFFFFF.toInt(); line.strokeWidth = 0.012f
+                val y = top + (if (look.species == Species.BLOCK) 0.17f else 0.142f)
+                c.drawLine(-hw * 0.6f, y, hw * 0.6f, y, line)
+            }
+            Hat.SPACE -> {
+                // the visor glint
+                line.color = 0xCCFFFFFF.toInt(); line.strokeWidth = 0.022f
+                val eyeY = top + g.h * g.eyeY
+                rect.set(-hw * 0.7f, eyeY - 0.2f, hw * 0.7f, eyeY + 0.26f)
+                c.drawArc(rect, 200f, 50f, false, line)
             }
             else -> {}
         }
@@ -1175,7 +1243,9 @@ class CharacterRenderer {
     }
 
     /** A bubble car seen from the front: a rounded body with a domed cabin on top. */
-    private fun carBody(p: Path) {
+    private fun carBody(p: Path) = cachedOp(opKey(tag = 1), p) { carBodyOp(it) }
+
+    private fun carBodyOp(p: Path) {
         opA.reset(); opB.reset()
         rect.set(-0.5f, -0.48f, 0.5f, -0.05f)
         opA.addRoundRect(rect, 0.16f, 0.16f, Path.Direction.CW)
@@ -1187,6 +1257,15 @@ class CharacterRenderer {
         opB.lineTo(0.37f, -0.42f)
         opB.close()
         p.op(opA, opB, Path.Op.UNION)
+    }
+
+    /** Bottom of the toy block's cube: its legs show below (it sits right down when they're tucked away). */
+    private var blockBottom = -0.17f
+
+    /** A toy block: one rounded cube for head and body. */
+    private fun blockBody(p: Path, g: Geo) {
+        rect.set(-g.w / 2f, -g.h, g.w / 2f, blockBottom)
+        p.addRoundRect(rect, 0.11f, 0.11f, Path.Direction.CW)
     }
 
     /** A cottage: walls and a gable; the roof band goes on top as its own piece. */
@@ -1400,40 +1479,42 @@ class CharacterRenderer {
         }
         if (look.hair != Hair.NONE && !look.wears(Wear.SHEET)) {
             // the hair cap: the head's own outline, a touch bigger, above a hairline with bangs
-            opA.reset(); opB.reset()
-            blob(opA, 0f, 0.02f, g.w * 1.07f, g.h * 1.06f, g.kTop, g.kBot, g.sideY)
-            // the fringe stops well above the eyes: the face is the star
-            val fringe = eyeY - 0.17f
-            val side = when (look.hair) {
-                Hair.BOB, Hair.LONG, Hair.CURLY -> eyeY + 0.06f
-                Hair.PIGTAILS -> eyeY - 0.04f
-                else -> eyeY - 0.08f
-            }
-            opB.moveTo(-1f, top - 0.6f); opB.lineTo(1f, top - 0.6f); opB.lineTo(1f, side)
-            opB.lineTo(hw * 0.78f, side)
-            opB.quadTo(hw * 0.76f, fringe + 0.02f, hw * 0.6f, fringe)
-            if (look.hair == Hair.SPIKY) {
-                for (i in 0 until 4) {
-                    val x0 = hw * 0.6f - i * hw * 0.3f
-                    opB.lineTo(x0 - hw * 0.15f, fringe + 0.055f)
-                    opB.lineTo(x0 - hw * 0.3f, fringe)
-                }
-            } else {
-                for (i in 0 until 3) {
-                    val x0 = hw * 0.6f - i * hw * 0.4f
-                    opB.quadTo(x0 - hw * 0.2f, fringe + 0.075f, x0 - hw * 0.4f, fringe)
-                }
-            }
-            opB.quadTo(-hw * 0.76f, fringe + 0.02f, -hw * 0.78f, side)
-            opB.lineTo(-1f, side); opB.close()
             val hp = path()
-            hp.op(opA, opB, Path.Op.INTERSECT)
-            if (look.hair == Hair.SPIKY) {
-                // a few spikes on top
-                for (i in -1..1) {
-                    val sp = path()
-                    sp.moveTo(i * 0.16f - 0.09f, top + 0.05f); sp.lineTo(i * 0.2f, top - 0.13f + abs(i) * 0.04f); sp.lineTo(i * 0.16f + 0.09f, top + 0.05f); sp.close()
-                    hp.op(sp, Path.Op.UNION)
+            cachedOp(opKey(g.w, g.h, g.kTop, g.kBot, g.sideY, eyeY, top, hw, tag = 100 + look.hair.ordinal), hp) { hp ->
+                opA.reset(); opB.reset()
+                blob(opA, 0f, 0.02f, g.w * 1.07f, g.h * 1.06f, g.kTop, g.kBot, g.sideY)
+                // the fringe stops well above the eyes: the face is the star
+                val fringe = eyeY - 0.17f
+                val side = when (look.hair) {
+                    Hair.BOB, Hair.LONG, Hair.CURLY -> eyeY + 0.06f
+                    Hair.PIGTAILS -> eyeY - 0.04f
+                    else -> eyeY - 0.08f
+                }
+                opB.moveTo(-1f, top - 0.6f); opB.lineTo(1f, top - 0.6f); opB.lineTo(1f, side)
+                opB.lineTo(hw * 0.78f, side)
+                opB.quadTo(hw * 0.76f, fringe + 0.02f, hw * 0.6f, fringe)
+                if (look.hair == Hair.SPIKY) {
+                    for (i in 0 until 4) {
+                        val x0 = hw * 0.6f - i * hw * 0.3f
+                        opB.lineTo(x0 - hw * 0.15f, fringe + 0.055f)
+                        opB.lineTo(x0 - hw * 0.3f, fringe)
+                    }
+                } else {
+                    for (i in 0 until 3) {
+                        val x0 = hw * 0.6f - i * hw * 0.4f
+                        opB.quadTo(x0 - hw * 0.2f, fringe + 0.075f, x0 - hw * 0.4f, fringe)
+                    }
+                }
+                opB.quadTo(-hw * 0.76f, fringe + 0.02f, -hw * 0.78f, side)
+                opB.lineTo(-1f, side); opB.close()
+                hp.op(opA, opB, Path.Op.INTERSECT)
+                if (look.hair == Hair.SPIKY) {
+                    // a few spikes on top
+                    for (i in -1..1) {
+                        val sp = path()
+                        sp.moveTo(i * 0.16f - 0.09f, top + 0.05f); sp.lineTo(i * 0.2f, top - 0.13f + abs(i) * 0.04f); sp.lineTo(i * 0.16f + 0.09f, top + 0.05f); sp.close()
+                        hp.op(sp, Path.Op.UNION)
+                    }
                 }
             }
             back.add(piece(hp, look.hairColor))
@@ -1486,7 +1567,185 @@ class CharacterRenderer {
                 }
             }
             Wear.BOWTIE -> bow(0f, ny + 0.03f, 0.1f, w.color, back)
+            Wear.KEMIS -> {
+                // the skirt falls to the ankles with a broad tibeb hem
+                val waist = -g.h * 0.2f
+                val sk = path()
+                sk.moveTo(-hw * 0.96f, waist); sk.quadTo(0f, waist + 0.02f, hw * 0.96f, waist)
+                sk.lineTo(hw * 1.1f, 0.03f); sk.quadTo(0f, 0.065f, -hw * 1.1f, 0.03f); sk.close()
+                back.add(piece(sk, w.color))
+                val hem = path()
+                hem.moveTo(-hw * 1.07f, -0.03f); hem.quadTo(0f, 0.0f, hw * 1.07f, -0.03f)
+                hem.lineTo(hw * 1.1f, 0.03f); hem.quadTo(0f, 0.065f, -hw * 1.1f, 0.03f); hem.close()
+                back.add(piece(hem, w.color2, ink = false))
+                for (k in -3..3) back.add(piece(diamond(k * hw * 0.3f, 0.012f + 0.006f * (1f - abs(k) / 3f), 0.02f), w.color3, ink = false))
+                val strip = path(); rect.set(-0.055f, waist, 0.055f, -0.028f); strip.addRect(rect, Path.Direction.CW)
+                back.add(piece(strip, w.color2, ink = false))
+                for (k in 0 until 3) back.add(piece(diamond(0f, waist + 0.035f + k * 0.045f, 0.018f), w.color3, ink = false))
+            }
+            Wear.NETELA -> buildHood(look, g, w.color, w.color2, w.color3, front, shoulders = true)
+            Wear.SHAMMA -> buildDrape(look, g, w.color, w.color2, w.color3, thick = 0.15f, border = true)
+            Wear.GABI -> buildDrape(look, g, w.color, w.color2, w.color3, thick = 0.22f, border = false)
+            Wear.YUKATA -> bow(hw * 0.62f, ny + 0.19f, 0.075f, w.color2, back)
+            Wear.HANBOK -> {
+                // chima: a full skirt from high under the arms
+                val hi = ny + 0.09f
+                val sk = path()
+                sk.moveTo(-hw * 0.9f, hi); sk.quadTo(0f, hi - 0.03f, hw * 0.9f, hi)
+                sk.quadTo(hw * 1.2f, hi * 0.4f, hw * 1.26f, 0.04f); sk.quadTo(0f, 0.08f, -hw * 1.26f, 0.04f)
+                sk.quadTo(-hw * 1.2f, hi * 0.4f, -hw * 0.9f, hi); sk.close()
+                back.add(piece(sk, w.color2))
+                // otgoreum: the long ribbon bow
+                val sway = sin(time * 2.2f) * 2f + pose.wind * 10f
+                for ((k, len) in floatArrayOf(0.2f, 0.26f).withIndex()) {
+                    val rb = path(); rect.set(-0.025f, 0f, 0.025f, len); rb.addRoundRect(rect, 0.02f, 0.02f, Path.Direction.CW)
+                    m.setRotate(6f + k * 10f + sway); m.postTranslate(0.07f, ny + 0.08f); rb.transform(m)
+                    back.add(piece(rb, w.color3))
+                }
+                val knot = path(); knot.addCircle(0.07f, ny + 0.08f, 0.032f, Path.Direction.CW)
+                back.add(piece(knot, w.color3))
+            }
+            Wear.LEHENGA -> {
+                val waist = -g.h * 0.2f
+                val sk = path()
+                sk.moveTo(-hw * 0.95f, waist); sk.quadTo(0f, waist + 0.03f, hw * 0.95f, waist)
+                sk.quadTo(hw * 1.2f, waist * 0.4f, hw * 1.28f, 0.04f); sk.quadTo(0f, 0.08f, -hw * 1.28f, 0.04f)
+                sk.quadTo(-hw * 1.2f, waist * 0.4f, -hw * 0.95f, waist); sk.close()
+                back.add(piece(sk, w.color))
+                val hem = path()
+                hem.moveTo(-hw * 1.22f, -0.01f); hem.quadTo(0f, 0.03f, hw * 1.22f, -0.01f)
+                hem.lineTo(hw * 1.28f, 0.04f); hem.quadTo(0f, 0.08f, -hw * 1.28f, 0.04f); hem.close()
+                back.add(piece(hem, w.color3, ink = false))
+                for (k in -2..2) back.add(piece(dot(k * hw * 0.38f, waist * 0.45f, 0.018f), w.color3, ink = false))
+            }
+            Wear.AGBADA -> {
+                // the wide robe falls from the shoulders past the hands
+                val r = path()
+                r.moveTo(-hw * 0.72f, ny - 0.01f); r.quadTo(0f, ny + 0.04f, hw * 0.72f, ny - 0.01f)
+                r.quadTo(hw * 1.32f, ny + 0.02f, hw * 1.42f, -0.02f); r.quadTo(0f, 0.04f, -hw * 1.42f, -0.02f)
+                r.quadTo(-hw * 1.32f, ny + 0.02f, -hw * 0.72f, ny - 0.01f); r.close()
+                back.add(piece(r, w.color))
+                // the embroidered chest panel
+                val pnl = path()
+                pnl.moveTo(-0.13f, ny + 0.0f); pnl.lineTo(0.13f, ny + 0.0f); pnl.lineTo(0.09f, ny + 0.2f); pnl.quadTo(0f, ny + 0.26f, -0.09f, ny + 0.2f); pnl.close()
+                back.add(piece(pnl, w.color2))
+                for (k in 0 until 3) back.add(piece(diamond(0f, ny + 0.05f + k * 0.055f, 0.022f), w.color3, ink = false))
+            }
+            Wear.KILT -> {
+                val waist = -g.h * 0.17f
+                val k = path()
+                k.moveTo(-hw * 0.98f, waist); k.lineTo(hw * 0.98f, waist); k.lineTo(hw * 1.06f, -0.03f); k.lineTo(-hw * 1.06f, -0.03f); k.close()
+                back.add(piece(k, w.color))
+                // tartan: a few crossing stripes
+                for (x in floatArrayOf(-0.26f, -0.08f, 0.1f, 0.28f)) {
+                    val st = path(); rect.set(x - 0.018f, waist + 0.005f, x + 0.018f, -0.035f); st.addRect(rect, Path.Direction.CW)
+                    back.add(piece(st, w.color2, ink = false))
+                }
+                val hs = path(); rect.set(-hw * 1.0f, (waist - 0.03f) / 2f - 0.015f, hw * 1.0f, (waist - 0.03f) / 2f + 0.015f); hs.addRect(rect, Path.Direction.CW)
+                back.add(piece(hs, w.color2, ink = false))
+                val th = path(); rect.set(-hw * 1.0f, (waist - 0.03f) / 2f - 0.004f, hw * 1.0f, (waist - 0.03f) / 2f + 0.004f); th.addRect(rect, Path.Direction.CW)
+                back.add(piece(th, w.color3, ink = false))
+                // the sporran
+                val sp = path(); rect.set(-0.07f, waist + 0.01f, 0.07f, waist + 0.12f); sp.addRoundRect(rect, 0.04f, 0.04f, Path.Direction.CW)
+                back.add(piece(sp, 0xFF6B4A3A.toInt()))
+                val flap = path(); rect.set(-0.07f, waist + 0.01f, 0.07f, waist + 0.045f); flap.addRoundRect(rect, 0.02f, 0.02f, Path.Direction.CW)
+                back.add(piece(flap, 0xFFE9E4DA.toInt()))
+            }
+            Wear.FIESTA -> {
+                // three ruffled tiers, each a ribbon colour
+                val waist = -g.h * 0.2f
+                val cols = intArrayOf(w.color, w.color2, w.color3)
+                for (t in 2 downTo 0) {
+                    val y0 = waist + (0.04f - waist) * t / 3f
+                    val y1 = waist + (0.04f - waist) * (t + 1) / 3f + 0.01f
+                    val wd = hw * (1.0f + 0.12f * (t + 1))
+                    val tier = path()
+                    tier.moveTo(-wd + 0.05f, y0); tier.lineTo(wd - 0.05f, y0); tier.lineTo(wd, y1)
+                    val n = 5
+                    for (i in 0 until n) {
+                        val x0 = wd - i * 2f * wd / n
+                        tier.quadTo(x0 - wd / n, y1 + 0.03f, x0 - 2f * wd / n, y1)
+                    }
+                    tier.close()
+                    back.add(piece(tier, cols[t]))
+                }
+            }
+            Wear.MEDALS -> for (side in intArrayOf(-1, 1)) {
+                val ep = path(); rect.set(-0.08f, -0.028f, 0.08f, 0.028f); ep.addRoundRect(rect, 0.025f, 0.025f, Path.Direction.CW)
+                m.setRotate(side * 22f); m.postTranslate(side * hw * 0.78f, -g.h * 0.4f); ep.transform(m)
+                back.add(piece(ep, 0xFFFFC93C.toInt()))
+            }
             else -> {}
+        }
+    }
+
+    private fun diamond(cx: Float, cy: Float, d: Float): Path {
+        val p = path(); p.moveTo(cx, cy - d); p.lineTo(cx + d, cy); p.lineTo(cx, cy + d); p.lineTo(cx - d, cy); p.close(); return p
+    }
+
+    private fun dot(cx: Float, cy: Float, r: Float): Path = path().also { it.addCircle(cx, cy, r, Path.Direction.CW) }
+
+    /**
+     * A hood over the head and (with [shoulders]) down over them, open for the face, with a
+     * woven border round the opening: the netela, or a space suit's hood.
+     */
+    private fun buildHood(look: Look, g: Geo, col: Int, rimCol: Int, rimCol2: Int, into: ArrayList<Piece>, shoulders: Boolean) {
+        val top = -g.h
+        val hw = g.w / 2f
+        val eyeY = top + g.h * g.eyeY
+        val ny = neckY(look, g)
+        val fcy = eyeY + 0.03f; val frx = hw * 0.8f; val fry = 0.25f
+        val bottom = if (shoulders) ny + 0.12f else ny + 0.02f
+        val shell = path()
+        cachedOp(opKey(g.w, g.h, g.kTop, g.kBot, g.sideY, eyeY, bottom, tag = 300), shell) { sh ->
+            opA.reset(); opB.reset()
+            blob(opA, 0f, 0.03f, g.w * 1.1f, g.h * 1.08f, g.kTop, g.kBot, g.sideY)
+            rect.set(-2f, top - 2f, 2f, bottom); opB.addRect(rect, Path.Direction.CW)
+            sh.op(opA, opB, Path.Op.INTERSECT)
+            opB.reset(); rect.set(-frx, fcy - fry, frx, fcy + fry); opB.addOval(rect, Path.Direction.CW)
+            sh.op(opB, Path.Op.DIFFERENCE)
+        }
+        into.add(piece(shell, col))
+        for ((k, rw) in floatArrayOf(0.055f, 0.02f).withIndex()) {
+            val rim = path()
+            cachedOp(opKey(g.w, g.h, g.kTop, g.kBot, g.sideY, eyeY, bottom, rw, tag = 301), rim) { r ->
+                opA.reset(); opB.reset()
+                rect.set(-frx - rw, fcy - fry - rw, frx + rw, fcy + fry + rw); opA.addOval(rect, Path.Direction.CW)
+                rect.set(-frx, fcy - fry, frx, fcy + fry); opB.addOval(rect, Path.Direction.CW)
+                r.op(opA, opB, Path.Op.DIFFERENCE)
+                opB.reset(); rect.set(-2f, top - 2f, 2f, bottom); opB.addRect(rect, Path.Direction.CW)
+                r.op(opB, Path.Op.INTERSECT)
+            }
+            into.add(piece(rim, if (k == 0) rimCol else rimCol2, ink = false))
+        }
+    }
+
+    /** A shawl round the shoulders (shamma, gabi), dipping at the neck, maybe with a woven border. */
+    private fun buildDrape(look: Look, g: Geo, col: Int, borderCol: Int, motif: Int, thick: Float, border: Boolean) {
+        val ny = neckY(look, g)
+        val y0 = ny - 0.035f; val y1 = ny + thick
+        val shell = path()
+        cachedOp(opKey(g.w, g.h, g.kTop, g.kBot, g.sideY, ny, thick, tag = 310), shell) { sh ->
+            opA.reset(); opB.reset()
+            blob(opA, 0f, 0.02f, g.w * 1.1f, g.h * 1.05f, g.kTop, g.kBot, g.sideY)
+            rect.set(-2f, y0, 2f, y1); opB.addRect(rect, Path.Direction.CW)
+            sh.op(opA, opB, Path.Op.INTERSECT)
+            // the neckline
+            opB.reset(); rect.set(-0.15f, y0 - 0.06f, 0.15f, ny + 0.06f); opB.addOval(rect, Path.Direction.CW)
+            sh.op(opB, Path.Op.DIFFERENCE)
+        }
+        back.add(piece(shell, col))
+        if (border) {
+            val band = path()
+            cachedOp(opKey(g.w, g.h, g.kTop, g.kBot, g.sideY, ny, thick, tag = 311), band) { b ->
+                opA.reset(); opB.reset()
+                blob(opA, 0f, 0.02f, g.w * 1.1f, g.h * 1.05f, g.kTop, g.kBot, g.sideY)
+                rect.set(-2f, y1 - 0.05f, 2f, y1); opB.addRect(rect, Path.Direction.CW)
+                b.op(opA, opB, Path.Op.INTERSECT)
+            }
+            back.add(piece(band, borderCol, ink = false))
+            val hw = g.w / 2f
+            for (k in -3..3) back.add(piece(diamond(k * hw * 0.28f, y1 - 0.025f, 0.016f), motif, ink = false))
         }
     }
 
@@ -1593,6 +1852,21 @@ class CharacterRenderer {
                 line.color = Colors.darken(fill.color, 0.2f); line.strokeWidth = 0.018f
                 c.drawLine(-0.5f, -0.6f, 0.5f, -0.6f, line); c.drawLine(-0.5f, -0.25f, 0.5f, -0.25f, line)
             }
+            Species.BLOCK -> {
+                // three-tone plastic: a lighter top face, a darker right side, one shiny highlight
+                fill.color = Colors.lighten(look.body, 0.3f)
+                rect.set(-hw, top, hw, top + 0.1f); c.drawRect(rect, fill)
+                fill.color = Colors.darken(look.body, 0.14f)
+                rect.set(hw - 0.09f, top + 0.1f, hw, blockBottom); c.drawRect(rect, fill)
+                fill.color = Colors.darken(look.body, 0.08f)
+                rect.set(-hw, blockBottom - 0.07f, hw - 0.09f, blockBottom); c.drawRect(rect, fill)
+                fill.color = 0x99FFFFFF.toInt()
+                rect.set(-hw + 0.07f, top + 0.15f, -hw + 0.12f, top + 0.36f); c.drawRoundRect(rect, 0.025f, 0.025f, fill)
+                c.drawCircle(-hw + 0.095f, top + 0.41f, 0.022f, fill)
+                // a stud-free top edge line, so it reads as a cube and not a box of tissues
+                line.color = Colors.darken(look.body, 0.2f); line.strokeWidth = 0.014f
+                c.drawLine(-hw, top + 0.1f, hw, top + 0.1f, line)
+            }
             Species.PERSON -> {
                 // the outfit: a top in the accent colour with a soft neckline
                 val suit = path()
@@ -1661,6 +1935,121 @@ class CharacterRenderer {
                     c.drawOval(rect, fill)
                 }
             }
+            Wear.KIT, Wear.TANK -> {
+                val tank = w.wear == Wear.TANK
+                val bottom = if (look.species == Species.BLOCK) blockBottom else 0f
+                val waist = bottom - (if (tank) 0.42f else 0.3f) * (bottom - ny)
+                // shirt
+                fill.color = w.color
+                rect.set(-1f, ny, 1f, waist); c.drawRect(rect, fill)
+                if (tank) {
+                    // arm holes show the shoulders
+                    fill.color = look.body
+                    for (sd in intArrayOf(-1, 1)) { rect.set(sd * hw * 0.9f - 0.12f, ny - 0.04f, sd * hw * 0.9f + 0.12f, ny + 0.12f); c.drawOval(rect, fill) }
+                    line.color = w.color2; line.strokeWidth = 0.028f
+                    val nl = path(); nl.moveTo(-hw * 0.45f, ny - 0.01f); nl.quadTo(0f, ny + 0.16f, hw * 0.45f, ny - 0.01f); c.drawPath(nl, line)
+                } else {
+                    // a V collar in the trim colour
+                    fill.color = w.color2
+                    val v = path(); v.moveTo(-0.09f, ny - 0.01f); v.lineTo(0f, ny + 0.07f); v.lineTo(0.09f, ny - 0.01f); v.close(); c.drawPath(v, fill)
+                    fill.color = look.body
+                    val v2 = path(); v2.moveTo(-0.06f, ny - 0.02f); v2.lineTo(0f, ny + 0.04f); v2.lineTo(0.06f, ny - 0.02f); v2.close(); c.drawPath(v2, fill)
+                }
+                // shorts
+                fill.color = w.color2
+                rect.set(-1f, waist, 1f, 1f); c.drawRect(rect, fill)
+                line.color = Colors.darken(w.color2, 0.25f); line.strokeWidth = 0.016f
+                c.drawLine(-1f, waist, 1f, waist, line)
+                c.drawLine(0f, waist + 0.02f, 0f, bottom, line)
+                // a star roundel, never a number or a real club's crest
+                val bx = if (tank) 0f else hw * 0.36f
+                val by = (ny + waist) / 2f + 0.01f
+                fill.color = if (tank) w.color2 else 0xFFFFFFFF.toInt(); c.drawCircle(bx, by, 0.045f, fill)
+                fill.color = if (tank) w.color else w.color2
+                val st = path(); star(st, bx, by + 0.003f, 0.032f); c.drawPath(st, fill)
+            }
+            Wear.SUIT -> {
+                fill.color = w.color
+                rect.set(-1f, ny - 0.01f, 1f, 1f); c.drawRect(rect, fill)
+                // white shirt in the V, the tie down the middle
+                fill.color = 0xFFFAFAF7.toInt()
+                val v = path(); v.moveTo(-0.13f, ny - 0.02f); v.lineTo(0f, ny + 0.17f); v.lineTo(0.13f, ny - 0.02f); v.close(); c.drawPath(v, fill)
+                fill.color = w.color2
+                val t = path(); t.moveTo(-0.025f, ny); t.lineTo(0.025f, ny); t.lineTo(0.035f, ny + 0.12f); t.lineTo(0f, ny + 0.16f); t.lineTo(-0.035f, ny + 0.12f); t.close(); c.drawPath(t, fill)
+                line.color = Colors.darken(w.color, 0.35f); line.strokeWidth = 0.016f
+                c.drawLine(-0.13f, ny - 0.02f, -0.02f, ny + 0.19f, line); c.drawLine(0.13f, ny - 0.02f, 0.02f, ny + 0.19f, line)
+                fill.color = Colors.darken(w.color, 0.35f); c.drawCircle(0f, ny + 0.22f, 0.014f, fill)
+            }
+            Wear.MEDALS -> {
+                fill.color = w.color
+                rect.set(-1f, ny - 0.01f, 1f, 1f); c.drawRect(rect, fill)
+                // stand collar, gold buttons, a belt and a row of ribbons
+                fill.color = Colors.darken(w.color, 0.18f)
+                rect.set(-0.12f, ny - 0.02f, 0.12f, ny + 0.03f); c.drawRoundRect(rect, 0.02f, 0.02f, fill)
+                fill.color = 0xFFFFC93C.toInt()
+                for (k in 0 until 3) c.drawCircle(0f, ny + 0.07f + k * 0.06f, 0.014f, fill)
+                fill.color = Colors.darken(w.color, 0.4f); rect.set(-1f, -0.08f, 1f, -0.045f); c.drawRect(rect, fill)
+                fill.color = 0xFFFFC93C.toInt(); rect.set(-0.03f, -0.085f, 0.03f, -0.04f); c.drawRect(rect, fill)
+                val ribbons = intArrayOf(0xFFD7263D.toInt(), 0xFF2E6FB0.toInt(), 0xFFFFC93C.toInt(), 0xFF3F9E5A.toInt())
+                for ((k, col) in ribbons.withIndex()) {
+                    fill.color = col
+                    rect.set(-hw * 0.62f + (k % 2) * 0.065f, ny + 0.06f + (k / 2) * 0.035f, -hw * 0.62f + (k % 2) * 0.065f + 0.06f, ny + 0.088f + (k / 2) * 0.035f)
+                    c.drawRect(rect, fill)
+                }
+                fill.color = 0xFFFFC93C.toInt(); c.drawCircle(-hw * 0.55f, ny + 0.16f, 0.026f, fill)
+            }
+            Wear.KEMIS -> {
+                // white cotton, colour only in the tibeb: a strip down the front and round the neck
+                fill.color = w.color
+                rect.set(-1f, ny - 0.01f, 1f, 1f); c.drawRect(rect, fill)
+                tibeb(c, -0.055f, ny + 0.03f, 0.055f, 1f, w.color2, w.color3, vertical = true)
+                line.color = w.color2; line.strokeWidth = 0.022f
+                val nl = path(); nl.moveTo(-0.11f, ny - 0.005f); nl.quadTo(0f, ny + 0.06f, 0.11f, ny - 0.005f); c.drawPath(nl, line)
+            }
+            Wear.YUKATA -> {
+                fill.color = w.color
+                rect.set(-1f, ny - 0.01f, 1f, 1f); c.drawRect(rect, fill)
+                // a soft print, the crossed collar (left over right) and the obi
+                fill.color = Colors.alpha(Colors.lighten(w.color, 0.55f), 0.8f)
+                for ((dx, dy) in listOf(-0.22f to 0.05f, 0.18f to 0.1f, -0.05f to 0.2f, 0.28f to 0.24f, -0.3f to 0.22f)) c.drawCircle(dx, ny + dy, 0.022f, fill)
+                fill.color = Colors.lighten(w.color, 0.7f)
+                val col = path(); col.moveTo(-0.16f, ny - 0.02f); col.lineTo(0.1f, ny + 0.17f); col.lineTo(0.16f, ny + 0.13f); col.lineTo(-0.08f, ny - 0.02f); col.close(); c.drawPath(col, fill)
+                val col2 = path(); col2.moveTo(0.16f, ny - 0.02f); col2.lineTo(0.04f, ny + 0.08f); col2.lineTo(0.0f, ny + 0.05f); col2.lineTo(0.08f, ny - 0.02f); col2.close(); c.drawPath(col2, fill)
+                val obiTop = ny + 0.15f
+                fill.color = w.color2; rect.set(-1f, obiTop, 1f, obiTop + 0.085f); c.drawRect(rect, fill)
+                fill.color = w.color3; rect.set(-1f, obiTop + 0.035f, 1f, obiTop + 0.05f); c.drawRect(rect, fill)
+            }
+            Wear.HANBOK -> {
+                // jeogori: a short jacket with a white collar band; the skirt is its own piece
+                fill.color = w.color
+                rect.set(-1f, ny - 0.01f, 1f, 1f); c.drawRect(rect, fill)
+                fill.color = 0xFFFFFFFF.toInt()
+                val col = path(); col.moveTo(-0.12f, ny - 0.02f); col.lineTo(0.06f, ny + 0.1f); col.lineTo(0.1f, ny + 0.07f); col.lineTo(-0.06f, ny - 0.02f); col.close(); c.drawPath(col, fill)
+            }
+            Wear.LEHENGA -> {
+                fill.color = w.color
+                rect.set(-1f, ny - 0.01f, 1f, 1f); c.drawRect(rect, fill)
+                // the dupatta across the chest, gold edged
+                val d = path()
+                d.moveTo(-hw * 1.1f, ny + 0.02f); d.lineTo(-hw * 1.1f, ny + 0.12f); d.lineTo(hw * 1.1f, ny + 0.26f); d.lineTo(hw * 1.1f, ny + 0.16f); d.close()
+                fill.color = w.color2; c.drawPath(d, fill)
+                line.color = w.color3; line.strokeWidth = 0.02f
+                c.drawLine(-hw * 1.1f, ny + 0.12f, hw * 1.1f, ny + 0.26f, line)
+                fill.color = w.color3
+                for (k in 0 until 4) c.drawCircle(-hw * 0.7f + k * hw * 0.48f, ny + 0.085f + k * 0.034f, 0.014f, fill)
+            }
+            Wear.KILT, Wear.FIESTA -> {
+                // a white shirt above the skirt
+                fill.color = if (w.wear == Wear.KILT) 0xFFF6F3EC.toInt() else 0xFFFFFBF2.toInt()
+                rect.set(-1f, ny - 0.01f, 1f, 1f); c.drawRect(rect, fill)
+                if (w.wear == Wear.FIESTA) {
+                    // embroidered flowers round the neckline
+                    for ((k, x) in floatArrayOf(-0.12f, -0.04f, 0.04f, 0.12f).withIndex()) {
+                        fill.color = if (k % 2 == 0) w.color else w.color3
+                        c.drawCircle(x, ny + 0.035f + abs(x) * 0.15f, 0.018f, fill)
+                    }
+                }
+            }
             Wear.EMBLEM_BOLT, Wear.EMBLEM_STAR, Wear.EMBLEM_HEART -> {
                 // on a little human it's a chest badge on the suit; on animals it sits on the tummy
                 val cy = if (look.species == Species.PERSON) -g.h * 0.12f else -g.h * 0.16f
@@ -1679,6 +2068,35 @@ class CharacterRenderer {
             else -> {}
         }
         @Suppress("UNUSED_VARIABLE") val unused = pose
+    }
+
+    /**
+     * Tibeb, the woven border of Ethiopian cotton: a band in [band] with a chain of little
+     * diamonds in [motif] down (or along) it.
+     */
+    private fun tibeb(c: Canvas, l: Float, t: Float, r: Float, b: Float, band: Int, motif: Int, vertical: Boolean) {
+        fill.color = band
+        rect.set(l, t, r, b); c.drawRect(rect, fill)
+        fill.color = motif
+        if (vertical) {
+            val cx = (l + r) / 2f; val d = (r - l) * 0.34f
+            var y = t + d * 1.3f
+            while (y < b) {
+                val dp = path(); dp.moveTo(cx, y - d); dp.lineTo(cx + d, y); dp.lineTo(cx, y + d); dp.lineTo(cx - d, y); dp.close()
+                c.drawPath(dp, fill)
+                y += d * 2.6f
+            }
+            line.color = motif; line.strokeWidth = 0.008f
+            c.drawLine(l + 0.008f, t, l + 0.008f, b, line); c.drawLine(r - 0.008f, t, r - 0.008f, b, line)
+        } else {
+            val cy = (t + b) / 2f; val d = (b - t) * 0.34f
+            var x = l + d * 1.3f
+            while (x < r) {
+                val dp = path(); dp.moveTo(x, cy - d); dp.lineTo(x + d, cy); dp.lineTo(x, cy + d); dp.lineTo(x - d, cy); dp.close()
+                c.drawPath(dp, fill)
+                x += d * 2.6f
+            }
+        }
     }
 
     /** The bedsheet ghost: drawn over the body (not clipped), the face then goes on top. */
@@ -1824,12 +2242,15 @@ class CharacterRenderer {
                 }
             }
             Hat.HELMET -> {
-                opA.reset(); opB.reset()
-                blob(opA, 0f, 0.02f, g.w * 1.09f, g.h * 1.07f, g.kTop, g.kBot, g.sideY)
                 val eyeY = top + g.h * g.eyeY
-                rect.set(-1f, top - 0.6f, 1f, eyeY - 0.1f)
-                opB.addRect(rect, Path.Direction.CW)
-                val hp = path(); hp.op(opA, opB, Path.Op.INTERSECT)
+                val hp = path()
+                cachedOp(opKey(g.w, g.h, g.kTop, g.kBot, g.sideY, eyeY, top, tag = 2), hp) { hp ->
+                opA.reset(); opB.reset()
+                    blob(opA, 0f, 0.02f, g.w * 1.09f, g.h * 1.07f, g.kTop, g.kBot, g.sideY)
+                    rect.set(-1f, top - 0.6f, 1f, eyeY - 0.1f)
+                    opB.addRect(rect, Path.Direction.CW)
+                    hp.op(opA, opB, Path.Op.INTERSECT)
+                }
                 front.add(piece(hp, look.hatColor))
                 // a ridge and a plume
                 val ridge = path(); rect.set(-0.03f, top - 0.04f, 0.03f, eyeY - 0.1f)
@@ -1863,6 +2284,104 @@ class CharacterRenderer {
                     front.add(piece(cup, look.hatColor))
                 }
             }
+            Hat.HEADBAND -> {
+                val y0 = top + (if (look.species == Species.BLOCK) 0.13f else 0.1f)
+                val hb = path()
+                if (look.species == Species.BLOCK) {
+                    rect.set(-hw - 0.01f, y0, hw + 0.01f, y0 + 0.08f); hb.addRect(rect, Path.Direction.CW)
+                } else cachedOp(opKey(g.w, g.h, g.kTop, g.kBot, g.sideY, y0, tag = 320), hb) { h ->
+                    opA.reset(); opB.reset()
+                    blob(opA, 0f, 0.015f, g.w * 1.04f, g.h * 1.03f, g.kTop, g.kBot, g.sideY)
+                    rect.set(-2f, y0, 2f, y0 + 0.085f); opB.addRect(rect, Path.Direction.CW)
+                    h.op(opA, opB, Path.Op.INTERSECT)
+                }
+                front.add(piece(hb, look.hatColor))
+            }
+            Hat.CHEF -> {
+                for ((x, y, r) in listOf(Triple(-0.13f, top - 0.14f, 0.13f), Triple(0.13f, top - 0.14f, 0.13f), Triple(0f, top - 0.22f, 0.15f))) {
+                    val puff = path(); puff.addCircle(x, y, r, Path.Direction.CW)
+                    front.add(piece(puff, look.hatColor))
+                }
+                val band = path(); rect.set(-hw * 0.62f, top - 0.08f, hw * 0.62f, top + 0.08f)
+                band.addRoundRect(rect, 0.04f, 0.04f, Path.Direction.CW)
+                front.add(piece(band, look.hatColor))
+            }
+            Hat.CAP -> {
+                // a peaked dress cap: wide crown, dark band, shiny visor, gold badge
+                val crown = path(); rect.set(-hw * 0.88f, top - 0.15f, hw * 0.88f, top + 0.04f)
+                crown.addOval(rect, Path.Direction.CW)
+                front.add(piece(crown, look.hatColor))
+                val band = path(); rect.set(-hw * 0.66f, top - 0.04f, hw * 0.66f, top + 0.09f)
+                band.addRoundRect(rect, 0.03f, 0.03f, Path.Direction.CW)
+                front.add(piece(band, Colors.darken(look.hatColor, 0.45f)))
+                val visor = path(); rect.set(-hw * 0.62f, top + 0.04f, hw * 0.62f, top + 0.15f)
+                visor.addArc(rect, 0f, 180f); visor.close()
+                front.add(piece(visor, 0xFF2B2235.toInt()))
+                val badge = path(); star(badge, 0f, top - 0.04f, 0.05f)
+                front.add(piece(badge, 0xFFFFC93C.toInt()))
+            }
+            Hat.HARDHAT -> {
+                val dome = path(); rect.set(-hw * 0.8f, top - 0.16f, hw * 0.8f, top + 0.2f)
+                dome.addArc(rect, 180f, 180f); dome.close()
+                front.add(piece(dome, look.hatColor))
+                val brim = path(); rect.set(-hw * 0.98f, top - 0.0f, hw * 0.98f, top + 0.065f)
+                brim.addRoundRect(rect, 0.03f, 0.03f, Path.Direction.CW)
+                front.add(piece(brim, look.hatColor))
+                val ridge = path(); rect.set(-0.035f, top - 0.16f, 0.035f, top + 0.0f)
+                ridge.addRoundRect(rect, 0.03f, 0.03f, Path.Direction.CW)
+                front.add(piece(ridge, Colors.darken(look.hatColor, 0.12f)))
+            }
+            Hat.SPACE -> {
+                // a space suit hood with a ring round the face, and a little antenna light
+                buildHood(look, g, look.hatColor, 0xFFB9C3D3.toInt(), 0xFFFF8A3D.toInt(), front, shoulders = true)
+                val stalk = path(); rect.set(-0.015f, top - 0.2f, 0.015f, top - 0.02f)
+                stalk.addRect(rect, Path.Direction.CW)
+                front.add(piece(stalk, 0xFFB9C3D3.toInt()))
+                val bulb = path(); bulb.addCircle(0f, top - 0.22f, 0.04f, Path.Direction.CW)
+                front.add(piece(bulb, if (sin(time * 4f) > 0f) 0xFFFF5A6E.toInt() else 0xFFFFB3BE.toInt()))
+            }
+            Hat.KUFI -> {
+                val k = path(); rect.set(-hw * 0.64f, top - 0.1f, hw * 0.64f, top + 0.1f)
+                k.addRoundRect(rect, 0.06f, 0.06f, Path.Direction.CW)
+                front.add(piece(k, look.hatColor))
+            }
+            Hat.GELE -> {
+                // a tall pleated wrap that fans out above the head
+                val gw = path()
+                gw.moveTo(-hw * 0.86f, top + 0.12f)
+                gw.quadTo(-hw * 1.2f, top - 0.12f, -hw * 0.95f, top - 0.3f)
+                gw.quadTo(-hw * 0.5f, top - 0.42f, 0f, top - 0.36f)
+                gw.quadTo(hw * 0.5f, top - 0.46f, hw * 1.02f, top - 0.32f)
+                gw.quadTo(hw * 1.24f, top - 0.1f, hw * 0.86f, top + 0.12f)
+                gw.quadTo(0f, top + 0.02f, -hw * 0.86f, top + 0.12f)
+                gw.close()
+                front.add(piece(gw, look.hatColor))
+            }
+            Hat.FLOWER_CROWN -> {
+                // a ring of flowers over the top of the head (Adey Abeba, if yellow)
+                val n = 5
+                for (i in 0 until n) {
+                    val a = PI.toFloat() * (1.12f + 0.76f * i / (n - 1))
+                    val cx = cos(a) * hw * 0.86f
+                    val cy = top + 0.24f + sin(a) * 0.27f
+                    if (i % 2 == 0) {
+                        val lf = path(); rect.set(cx - 0.02f, cy - 0.11f, cx + 0.04f, cy - 0.02f); lf.addOval(rect, Path.Direction.CW)
+                        front.add(piece(lf, 0xFF5EA35A.toInt()))
+                    }
+                    // one merged flower shape, so it gets one clean outline instead of a knot of circles
+                    val pt = path()
+                    cachedOp(opKey(cx, cy, tag = 330), pt) { fl ->
+                        for (k in 0 until 5) {
+                            val b = k * 2f * PI.toFloat() / 5f - PI.toFloat() / 2f
+                            opA.reset(); opA.addCircle(cx + cos(b) * 0.04f, cy + sin(b) * 0.04f, 0.036f, Path.Direction.CW)
+                            if (k == 0) fl.set(opA) else fl.op(opA, Path.Op.UNION)
+                        }
+                    }
+                    front.add(piece(pt, look.hatColor))
+                    val ctr = path(); ctr.addCircle(cx, cy, 0.022f, Path.Direction.CW)
+                    front.add(piece(ctr, 0xFFC2701E.toInt(), ink = false))
+                }
+            }
             else -> return false
         }
         return true
@@ -1894,6 +2413,42 @@ class CharacterRenderer {
                 fill.color = Colors.alpha(0xFFE7E3EC.toInt(), 0.7f * (1f - t))
                 c.drawCircle(0.24f + sin(t * 5f + k) * 0.04f, -1.08f - t * 0.32f, 0.035f + t * 0.05f, fill)
             }
+        }
+        val eyeY = top + g.h * g.eyeY
+        look.worn(Wear.SHADES)?.let { w ->
+            fill.color = w.color
+            for (side in intArrayOf(-1, 1)) {
+                rect.set(side * g.eyeX - 0.085f, eyeY - 0.06f, side * g.eyeX + 0.085f, eyeY + 0.05f)
+                c.drawRoundRect(rect, 0.035f, 0.035f, fill)
+                line.color = ink; line.strokeWidth = 0.014f; c.drawRoundRect(rect, 0.035f, 0.035f, line)
+            }
+            line.color = ink; line.strokeWidth = 0.018f
+            c.drawLine(-g.eyeX + 0.08f, eyeY - 0.03f, g.eyeX - 0.08f, eyeY - 0.03f, line)
+            fill.color = 0x88FFFFFF.toInt()
+            for (side in intArrayOf(-1, 1)) c.drawCircle(side * g.eyeX - 0.035f, eyeY - 0.025f, 0.016f, fill)
+        }
+        look.worn(Wear.GLASSES)?.let { w ->
+            line.color = w.color; line.strokeWidth = 0.016f
+            for (side in intArrayOf(-1, 1)) c.drawCircle(side * g.eyeX, eyeY, 0.075f, line)
+            c.drawLine(-g.eyeX + 0.072f, eyeY - 0.01f, g.eyeX - 0.072f, eyeY - 0.01f, line)
+        }
+        look.worn(Wear.CHAIN)?.let { w ->
+            val ny = neckY(look, g)
+            fill.color = w.color
+            for (k in 0..8) {
+                val t = k / 8f
+                val x = (t - 0.5f) * g.w * 0.62f
+                val y = ny + 0.01f + (1f - (2f * t - 1f) * (2f * t - 1f)) * 0.1f
+                c.drawCircle(x, y, 0.017f, fill)
+            }
+            c.drawCircle(0f, ny + 0.14f, 0.038f, fill)
+            line.color = Colors.darken(w.color, 0.3f); line.strokeWidth = 0.01f; c.drawCircle(0f, ny + 0.14f, 0.038f, line)
+            fill.color = 0xAAFFFFFF.toInt(); c.drawCircle(-0.012f, ny + 0.128f, 0.01f, fill)
+        }
+        look.worn(Wear.GABI)?.let { w ->
+            val ny = neckY(look, g)
+            line.color = Colors.darken(w.color, 0.12f); line.strokeWidth = 0.014f
+            for (x in floatArrayOf(-0.28f, -0.17f, 0.2f, 0.3f)) c.drawLine(x, ny + 0.02f, x * 1.12f, ny + 0.19f, line)
         }
         look.worn(Wear.SCARF)?.let { w ->
             // fringe on the scarf's tail

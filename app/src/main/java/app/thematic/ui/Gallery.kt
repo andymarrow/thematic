@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
@@ -84,9 +85,13 @@ fun Gallery(scope: AnimatedVisibilityScope) {
     val settings by Store.settings.collectAsState()
     val featured = featuredPacks(Themes.current)
     val packs = Packs.all.filter { filter == null || it.style.name == filter }
-        .sortedBy { p -> featured.indexOf(p.id).let { if (it < 0) 99 else it } }
+        .sortedBy { p -> featured.indexOf(p.id).let { if (it >= 0) it else if (p.isNew) 50 else 99 } }
+    val grid = rememberLazyStaggeredGridState()
+    // a dozen little scenes at once: hold them still while the list moves, so scrolling stays smooth
+    val scrolling = grid.isScrollInProgress
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(2),
+        state = grid,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 120.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -114,7 +119,7 @@ fun Gallery(scope: AnimatedVisibilityScope) {
             }
         }
         itemsIndexed(packs, key = { _, p -> p.id }) { i, pack ->
-            PackCard(pack, i, scope)
+            PackCard(pack, i, scope, running = !scrolling)
         }
         item(span = StaggeredGridItemSpan.FullLine) {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -156,7 +161,7 @@ private fun LiveCard(packId: String) {
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope) {
+private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope, running: Boolean = true) {
     val nav = LocalNav.current
     val shared = LocalShared.current
     val density = LocalDensity.current.density
@@ -201,6 +206,7 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope) {
         EngineView(
             engine,
             Modifier.fillMaxWidth().height(96.dp),
+            running = running, maxFps = 24, idleFps = 12,
             onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 34f, sz.height - 32f * density, 0.86f) },
         )
         if (Store.settings.value.packId == pack.id) {

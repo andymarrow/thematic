@@ -8,6 +8,13 @@ enum class Season(val label: String, val emoji: String, val blurb: String, val a
     CHRISTMAS("Christmas", "🎄", "Dec 1 – Jan 6", "festive"),
     HALLOWEEN("Halloween", "🎃", "Oct 1 – Nov 2", "spooky"),
     VALENTINE("Valentine's", "💘", "Feb 7 – Feb 15", "sweet"),
+    // Ethiopian holidays
+    GENNA("Genna", "🕯️", "Jan 7", "festive"),
+    TIMKAT("Timkat", "💧", "Jan 18 – Jan 20", "joyful"),
+    ENKUTATASH("Enkutatash", "🌼", "Sep 10 – Sep 13", "fresh"),
+    MESKEL("Meskel", "🔥", "Sep 26 – Sep 28", "bright"),
+    /** Clothes from around the world: any time. */
+    WORLD("Around the world", "🌍", "Wear any time", "cultural"),
 }
 
 /** A set of clothes: an optional hat plus pieces worn on the body. */
@@ -34,6 +41,13 @@ object Outfits {
     private const val SKY = 0xFF7FB8FF.toInt()
     private const val NAVY = 0xFF27315C.toInt()
     private const val PINK = 0xFFFF7AA8.toInt()
+    private const val WHITE = 0xFFFFFFFF.toInt()
+    private const val COTTON = 0xFFFBF8F1.toInt()
+    private const val T_GREEN = 0xFF3F6E4D.toInt()
+    private const val T_GOLD = 0xFFD1A43F.toInt()
+    private const val T_RED = 0xFFA5372C.toInt()
+    private const val T_PURPLE = 0xFF2C295D.toInt()
+    private const val ADEY = 0xFFFEE503.toInt()
 
     /** "none" means: plain, no clothes (even during an event). */
     const val NONE = "none"
@@ -58,6 +72,30 @@ object Outfits {
         Outfit("party", "Party animal", "🥳", Season.EVERYDAY, Hat.PARTY, PINK, listOf(Worn(Wear.BOWTIE, SKY))),
         Outfit("barista", "Barista", "☕", Season.EVERYDAY, Hat.BEANIE, BROWN, listOf(Worn(Wear.APRON, 0xFF3E6B5A.toInt(), CREAM))),
         Outfit("knight", "Brave knight", "🛡️", Season.EVERYDAY, Hat.HELMET, 0xFFC9D1DB.toInt(), listOf(Worn(Wear.CLOAK, 0xFF4A6061.toInt(), 0xFF4A6061.toInt()), Worn(Wear.SWORD, 0xFFDDE3EA.toInt(), GOLD))),
+        Outfit("kit", "Football kit", "⚽", Season.EVERYDAY, null, 0, listOf(Worn(Wear.KIT, 0xFFE63946.toInt(), WHITE))),
+        Outfit("hoops", "Basketball", "🏀", Season.EVERYDAY, Hat.HEADBAND, WHITE, listOf(Worn(Wear.TANK, 0xFFFF6B35.toInt(), NAVY))),
+        Outfit("chef", "Little chef", "🍳", Season.EVERYDAY, Hat.CHEF, WHITE, listOf(Worn(Wear.SCARF, RED, RED))),
+        Outfit("boss", "Big boss", "💼", Season.EVERYDAY, null, 0, listOf(Worn(Wear.SUIT, 0xFF33364A.toInt(), 0xFF14B8A6.toInt()))),
+        Outfit("cool", "Too cool", "😎", Season.EVERYDAY, Hat.BEANIE, NIGHT, listOf(Worn(Wear.SHADES, 0xFF1E1A1A.toInt()), Worn(Wear.CHAIN, GOLD))),
+        Outfit("astronaut", "Astronaut", "🚀", Season.EVERYDAY, Hat.SPACE, 0xFFF2F4F8.toInt(), listOf(Worn(Wear.EMBLEM_STAR, ORANGE, NAVY))),
+        Outfit("builder", "Builder", "🦺", Season.EVERYDAY, Hat.HARDHAT, 0xFFFFD23F.toInt()),
+        // around the world: real clothes, worn with love (no flags, no costumes of costumes)
+        Outfit("habesha", "Habesha kemis", "🤍", Season.WORLD, null, 0, listOf(Worn(Wear.KEMIS, COTTON, T_GREEN, T_GOLD), Worn(Wear.NETELA, WHITE, T_GREEN, T_GOLD))),
+        Outfit("shamma", "Kuta & shamma", "🤍", Season.WORLD, null, 0, listOf(Worn(Wear.SHAMMA, WHITE, T_RED, T_GOLD))),
+        Outfit("gabi", "Warm gabi", "🧣", Season.WORLD, null, 0, listOf(Worn(Wear.GABI, 0xFFEADAB7.toInt()))),
+        Outfit("adey", "Adey Abeba", "🌼", Season.WORLD, Hat.FLOWER_CROWN, ADEY, listOf(Worn(Wear.KEMIS, COTTON, T_PURPLE, T_GOLD))),
+        Outfit("yukata", "Yukata", "👘", Season.WORLD, null, 0, listOf(Worn(Wear.YUKATA, 0xFF3D4E8C.toInt(), RED, GOLD))),
+        Outfit("hanbok", "Hanbok", "🎀", Season.WORLD, null, 0, listOf(Worn(Wear.HANBOK, 0xFFFFD86B.toInt(), PINK, RED))),
+        Outfit("lehenga", "Lehenga", "✨", Season.WORLD, null, 0, listOf(Worn(Wear.LEHENGA, 0xFFC81D3A.toInt(), 0xFFF5A623.toInt(), GOLD))),
+        Outfit("agbada", "Agbada & fila", "🪡", Season.WORLD, Hat.KUFI, 0xFF2F6FB0.toInt(), listOf(Worn(Wear.AGBADA, 0xFF2F6FB0.toInt(), GOLD, WHITE))),
+        Outfit("gele", "Gele", "💛", Season.WORLD, Hat.GELE, ORANGE, listOf(Worn(Wear.SKIRT, ORANGE, GOLD))),
+        Outfit("kilt", "Kilt", "🎶", Season.WORLD, null, 0, listOf(Worn(Wear.KILT, 0xFF2E6B4A.toInt(), 0xFFC81D3A.toInt(), 0xFFFFD23F.toInt()))),
+        Outfit("fiesta", "Fiesta", "🌺", Season.WORLD, Hat.FLOWER_CROWN, 0xFFFF5C8A.toInt(), listOf(Worn(Wear.FIESTA, 0xFFFF5C8A.toInt(), 0xFFFFC93C.toInt(), 0xFF1FB5A6.toInt()))),
+        // Ethiopian holidays
+        Outfit("genna", "Genna whites", "🕯️", Season.GENNA, null, 0, listOf(Worn(Wear.KEMIS, COTTON, T_GOLD, T_RED), Worn(Wear.NETELA, WHITE, T_GOLD, T_RED))),
+        Outfit("timkat", "Timkat best", "💧", Season.TIMKAT, null, 0, listOf(Worn(Wear.KEMIS, COTTON, 0xFF2F6FB0.toInt(), T_GOLD), Worn(Wear.NETELA, WHITE, 0xFF2F6FB0.toInt(), T_GOLD))),
+        Outfit("enkutatash", "New Year flowers", "🌼", Season.ENKUTATASH, Hat.FLOWER_CROWN, ADEY, listOf(Worn(Wear.KEMIS, COTTON, T_GREEN, T_GOLD))),
+        Outfit("meskel", "Meskel", "🔥", Season.MESKEL, Hat.FLOWER_CROWN, ADEY, listOf(Worn(Wear.SHAMMA, WHITE, T_RED, T_GOLD))),
     )
 
     fun byId(id: String?): Outfit? = all.firstOrNull { it.id == id }
@@ -67,6 +105,10 @@ object Outfits {
         val m = cal.get(Calendar.MONTH); val d = cal.get(Calendar.DAY_OF_MONTH)
         return when {
             m == Calendar.DECEMBER || (m == Calendar.JANUARY && d <= 6) -> Season.CHRISTMAS
+            m == Calendar.JANUARY && d == 7 -> Season.GENNA
+            m == Calendar.JANUARY && d in 18..20 -> Season.TIMKAT
+            m == Calendar.SEPTEMBER && d in 10..13 -> Season.ENKUTATASH
+            m == Calendar.SEPTEMBER && d in 26..28 -> Season.MESKEL
             m == Calendar.OCTOBER || (m == Calendar.NOVEMBER && d <= 2) -> Season.HALLOWEEN
             m == Calendar.FEBRUARY && d in 7..15 -> Season.VALENTINE
             else -> null

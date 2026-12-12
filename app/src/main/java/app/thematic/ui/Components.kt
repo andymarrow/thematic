@@ -214,6 +214,7 @@ fun EngineView(
     interactive: Boolean = true,
     running: Boolean = true,
     maxFps: Int = 30,
+    idleFps: Int = 20,
     onSize: (IntSize) -> Unit = {},
     background: DrawScope.() -> Unit = {},
     foreground: DrawScope.() -> Unit = {},
@@ -223,10 +224,10 @@ fun EngineView(
     LaunchedEffect(engine) {
         engine.setTypeface(ResourcesCompat.getFont(ctx, R.font.fredoka_semibold))
     }
-    LaunchedEffect(engine, running, maxFps) {
+    LaunchedEffect(engine, running, maxFps, idleFps) {
         if (!running) return@LaunchedEffect
         // Previews don't need the display's full rate (120 Hz on many phones): step and redraw at
-        // [maxFps] while something moves and ~20 fps while everyone just breathes and blinks.
+        // [maxFps] while something moves and [idleFps] while everyone just breathes and blinks.
         var last = 0L
         var acc = 0f
         while (true) {
@@ -234,7 +235,7 @@ fun EngineView(
                 val dt = if (last == 0L) 1f / 60f else ((n - last) / 1e9f).coerceIn(0f, 0.25f)
                 last = n
                 acc += dt
-                val fps = if (engine.isBusy()) maxFps else minOf(maxFps, 20)
+                val fps = if (engine.isBusy()) maxFps else minOf(maxFps, idleFps)
                 if (acc >= 1f / fps - 0.003f) {
                     engine.step(acc)
                     acc = 0f

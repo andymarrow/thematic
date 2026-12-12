@@ -73,6 +73,10 @@ object PropPainter {
             Prop.ALARM -> alarm(c, time)
             Prop.UMBRELLA -> umbrella(c, tint)
             Prop.FLAG -> flag(c, tint, time)
+            Prop.BALL -> football(c, time)
+            Prop.HOOPBALL -> hoopball(c, time)
+            Prop.MIC -> mic(c)
+            Prop.BRIEFCASE -> briefcase(c)
         }
         if (prop != Prop.NONE && prop != Prop.SIGN && prop != Prop.HEART && prop != Prop.SPARKLE) {
             // outline the main silhouette for sticker / line styles
@@ -384,6 +388,54 @@ object PropPainter {
         circ(c, 0f, -0.32f, 0.18f, 0xFFB8C2D6.toInt())
         fill.color = 0xFFFFFFFF.toInt(); r.set(-0.06f, -0.52f, 0.06f, -0.3f); c.drawRect(r, fill)
         c.restore()
+    }
+
+    private fun football(c: Canvas, time: Float) {
+        c.save(); c.rotate(time * 40f % 360f)
+        circ(c, 0f, 0f, 0.42f, 0xFFFFFFFF.toInt())
+        // a pentagon in the middle and five patches peeking round the edge
+        fill.color = 0xFF2B2235.toInt()
+        p.reset()
+        for (i in 0 until 5) {
+            val a = (-PI / 2 + i * 2 * PI / 5).toFloat()
+            val x = cos(a) * 0.15f; val y = sin(a) * 0.15f
+            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+        }
+        p.close(); c.drawPath(p, fill)
+        for (i in 0 until 5) {
+            val a = (PI / 2 + i * 2 * PI / 5).toFloat()
+            c.drawCircle(cos(a) * 0.37f, sin(a) * 0.37f, 0.085f, fill)
+        }
+        c.restore()
+    }
+
+    private fun hoopball(c: Canvas, time: Float) {
+        c.save(); c.rotate(time * 60f % 360f)
+        circ(c, 0f, 0f, 0.42f, 0xFFF08A2B.toInt())
+        val old = line.strokeWidth
+        line.strokeWidth = old * 0.7f
+        c.drawLine(-0.42f, 0f, 0.42f, 0f, line); c.drawLine(0f, -0.42f, 0f, 0.42f, line)
+        r.set(-0.62f, -0.36f, -0.12f, 0.36f); c.drawArc(r, -60f, 120f, false, line)
+        r.set(0.12f, -0.36f, 0.62f, 0.36f); c.drawArc(r, 120f, 120f, false, line)
+        line.strokeWidth = old
+        c.restore()
+    }
+
+    private fun mic(c: Canvas) {
+        c.save(); c.rotate(-20f)
+        rr(c, -0.08f, -0.05f, 0.08f, 0.5f, 0.07f, 0xFF2B2235.toInt())
+        circ(c, 0f, -0.2f, 0.2f, 0xFFC9CED8.toInt())
+        line.strokeWidth *= 0.6f
+        c.drawLine(-0.13f, -0.24f, 0.13f, -0.24f, line); c.drawLine(-0.11f, -0.14f, 0.11f, -0.14f, line)
+        line.strokeWidth /= 0.6f
+        c.restore()
+    }
+
+    private fun briefcase(c: Canvas) {
+        fill.color = 0x00000000
+        r.set(-0.14f, -0.38f, 0.14f, -0.18f); c.drawRoundRect(r, 0.06f, 0.06f, line)
+        rr(c, -0.46f, -0.24f, 0.46f, 0.3f, 0.07f, 0xFF7A4A2E.toInt())
+        rr(c, -0.07f, -0.06f, 0.07f, 0.06f, 0.02f, 0xFFFFC93C.toInt())
     }
 
     private fun coin(c: Canvas, time: Float) {
