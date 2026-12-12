@@ -385,8 +385,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         var icon = world.appIcons.firstOrNull { it.id == p.iconId }
         // our icon left the screen (page swipe): stay in the same grid cell if the new page has an
         // icon there, so they ride along with the page instead of vanishing or leaping
-        if (icon == null && p.iconId != null && p.mode != Mode.HIDDEN) {
-            used.remove(p.iconId)
+        // (also when it lost track of the icon's id but was sitting on one: a shake, a missed read)
+        if (icon == null && (p.iconId != null || p.homeSurf == Surf.ICON) && p.mode != Mode.HIDDEN) {
+            p.iconId?.let { used.remove(it) }
             icon = world.appIcons.filter { it.id !in used }
                 .minByOrNull { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) }
                 ?.takeIf { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) < 40f * dp }
