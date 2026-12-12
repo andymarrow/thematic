@@ -84,6 +84,8 @@ fun rememberPinnedEngine(key: Any, members: List<Member>, sizeDp: Float): Engine
 fun Engine.pinRow(w: Int, h: Int, density: Float, sizeDp: Float, baseline: Float, spread: Float = 0.82f) {
     world.width = w.toFloat(); world.height = h.toFloat(); world.dp = density
     world.statusBarH = 0f; world.onHomeScreen = false
+    // the floor is the line they stand on, so a dropped friend lands on it (not hidden under a label)
+    world.navBarH = (h - baseline - 2f * density).coerceAtLeast(0f)
     val n = pets.size.coerceAtLeast(1)
     val usable = w * spread
     val left = (w - usable) / 2f

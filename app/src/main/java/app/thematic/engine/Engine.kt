@@ -577,6 +577,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun travelSize(p: Pet): Float = when {
+        // in a little scene everyone keeps their size: status bar and icon sizes mean nothing there
+        pins != null -> p.homeSize
         p.mode == Mode.MANTLE -> p.targetSize
         p.surface == Surf.STRIP -> tinySize(p)
         p.surface == Surf.CEIL || p.surface == Surf.WALL -> hangSize()
@@ -1300,7 +1302,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.legWait = if (big) 2.2f else 0.5f
         // floor dwellers just live where they land
         if (p.homeSurf == Surf.FLOOR && p.surface == Surf.FLOOR && p.roam == null) { p.homeX = p.x; p.homeY = world.floorY() }
-        p.travel = !p.stranded && hypot(p.homeX - p.x, p.homeY - p.y) > 10f * dp
+        // a little scene (card, care room) has no map to walk: the perch step hops them home instead
+        p.travel = pins == null && !p.stranded && hypot(p.homeX - p.x, p.homeY - p.y) > 10f * dp
         if (p.travel) { p.tripT = 0f; p.legs = 0 }
         p.restSurf = Surf.AIR; p.restId = null
     }
