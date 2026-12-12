@@ -2647,6 +2647,55 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (p.mode == Mode.CLIMB && po.gripL && po.gripR) po.gripFront = if (po.gLY > po.gRY) -1 else 1
     }
 
+    // ------------------------------------------------------------------
+    // Puppets: someone else (the town) moves these characters around
+    // ------------------------------------------------------------------
+
+    /** The clock and the effects for puppets: the town's engine has no squad of its own. */
+    fun stepPuppets(dt: Float) {
+        time += dt
+        fx.step(dt) { }
+    }
+
+    /**
+     * Bring a puppet's face, springs, little effects and pose up to date. Where it is, which way it
+     * faces, whether it walks and what it's doing are the caller's business.
+     */
+    fun puppet(p: Pet, dt: Float) {
+        p.modeT += dt; p.actT += dt
+        if (p.actDur > 0f && p.actT >= p.actDur) p.setAct(Act.IDLE, 0f)
+        p.stance = p.perch
+        val k = 180f; val damp = 11f
+        p.squashV += (-k * p.squash - damp * p.squashV) * dt
+        p.squash = (p.squash + p.squashV * dt).coerceIn(-0.7f, 0.7f)
+        p.squashV = p.squashV.coerceIn(-12f, 12f)
+        p.swing += (-p.swing) * min(1f, dt * 4f)
+        p.blinkIn -= dt
+        if (p.blinkIn <= 0f) { p.blink = 1f; p.blinkIn = 2f + Random.nextFloat() * 3.5f }
+        p.blink = (p.blink - dt * 7f).coerceAtLeast(0f)
+        if (Random.nextFloat() < dt * 0.4f) { p.lookTX = Random.nextFloat() * 2f - 1f; p.lookTY = Random.nextFloat() * 1.4f - 0.7f }
+        p.lookX += (p.lookTX - p.lookX) * min(1f, dt * 6f)
+        p.lookY += (p.lookTY - p.lookY) * min(1f, dt * 6f)
+        actFx(p, dt)
+        if (!p.lastX.isNaN() && dt > 0f) {
+            val kv = min(1f, dt * 10f)
+            p.velX += ((p.x - p.lastX) / dt - p.velX) * kv
+            p.velY += ((p.y - p.lastY) / dt - p.velY) * kv
+        }
+        p.lastX = p.x; p.lastY = p.y
+        buildPose(p)
+        p.pose.dirt = p.dirt; p.pose.chub = p.chub
+        bounds(p, p.bounds)
+    }
+
+    /** Draw a puppet where it stands (its speech bubble too, when [bubble]). */
+    fun drawPuppet(c: Canvas, p: Pet, bubble: Boolean = true) {
+        if (p.vis <= 0.01f) return
+        p.pose.alpha = p.vis
+        renderer.draw(c, p.look, p.pose, p.x, p.y, p.size, time)
+        if (bubble) drawBubbleOf(c, p)
+    }
+
     private fun drawSize(p: Pet) = p.size * (0.9f + 0.1f * p.vis)
     private fun drawY(p: Pet) = p.y - (if (p.mode == Mode.ENTER && p.stance != Perch.CLING) (1f - p.vis) * 5f * dp else 0f)
 
