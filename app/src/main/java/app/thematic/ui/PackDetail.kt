@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.thematic.character.Member
 import app.thematic.character.Pack
 import app.thematic.character.Packs
@@ -84,8 +86,23 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                     if (shared != null) with(shared) {
                         header = header.sharedBounds(rememberSharedContentState("pack-${pack.id}"), scope, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds)
                     }
-                    Box(header.clip(Shapes.bottom(40)).background(pack.bg())) {
+                    val mat = materialOf(Themes.current)
+                    val density = LocalDensity.current.density
+                    val pattern = remember(Themes.current, pack.id) { boxColors(mat, Color(pack.color), density, pack.isNew).pattern }
+                    val no = Packs.all.indexOf(pack) + 1
+                    Box(header.clip(Shapes.bottom(40)).background(pack.bg()).drawBehind { pattern?.let { drawRect(it) } }) {
                         if (!Themes.current.pillRound) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(pack.color)))
+                        // the pack's number, printed big on the box like a collectible series
+                        Text(
+                            "%02d".format(no), maxLines = 1,
+                            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 4.dp, end = 14.dp),
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = Anton, fontSize = 120.sp, lineHeight = 120.sp,
+                                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(2f * density),
+                            ),
+                            color = pack.fg().copy(alpha = 0.14f),
+                        )
+                        if (pack.isNew) NewSticker(mat, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 12.dp, end = 26.dp))
                         Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
                             Box(
                                 Modifier.size(44.dp).themedEdge(if (Themes.current.pillRound) CircleShape else Shapes.pill)
@@ -96,10 +113,9 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                             SpacerH(14.dp)
                             val tagBg = if (Ink.dark) Color(pack.color).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.9f)
                             val tagFg = if (Ink.dark) Ink.ink else Ink.onPack
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Tag(pack.style.label.uppercase(), tagBg, tagFg)
-                                Tag("${pack.members.size} FRIENDS", tagBg, tagFg)
-                                if (pack.isNew) Tag("NEW", Ink.accent, Ink.onAccent)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                StyleLabel(pack, mat)
+                                Tag("NO.%02d · ${pack.members.size} FRIENDS".format(no), tagBg, tagFg)
                             }
                             SpacerH(8.dp)
                             Text(hd(pack.name), style = Type.hero, color = pack.fg())

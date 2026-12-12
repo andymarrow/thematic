@@ -5,6 +5,19 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -165,8 +178,19 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope, run
     val nav = LocalNav.current
     val shared = LocalShared.current
     val density = LocalDensity.current.density
-    val blockH = listOf(170, 200, 185, 160, 210, 175)[index % 6].dp
+    val theme = Themes.current
+    val mat = materialOf(theme)
+    val no = Packs.all.indexOf(pack) + 1
+    // a blind box: room for the die-cut top, then the window the friends stand in, then the label
+    val head = 30.dp
+    val pad = 12.dp
+    val winH = listOf(58, 70, 62, 54, 74, 60)[index % 6].dp
+    val lip = 10.dp
+    val inset = if (mat == Material.DROP) 8.dp else 12.dp
     val engine = rememberPinnedEngine("card-${pack.id}", pack.members, 34f)
+    val colors = remember(theme, pack.id) { boxColors(mat, Color(pack.color), density, pack.isNew) }
+    val stepped = mat == Material.CARTRIDGE || pack.style == ArtStyle.PIXEL
+    val wearing = Store.settings.value.packId == pack.id
     // entrance: cards bounce up one after another
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -175,44 +199,171 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope, run
     }
     Box(
         Modifier
+            .padding(top = head, bottom = if (mat == Material.CANDY || mat == Material.MAILER) 6.dp else 2.dp)
             .graphicsLayer {
                 translationY = (1f - enter.value) * 120f
                 alpha = enter.value.coerceIn(0f, 1f)
             }
             .squishy { nav.navigate("pack/${pack.id}") },
     ) {
-        var block = Modifier
-            .padding(top = 48.dp)
-            .fillMaxWidth()
-            .height(blockH)
+        var box = Modifier.fillMaxWidth()
         if (shared != null) with(shared) {
-            block = block.sharedBounds(rememberSharedContentState("pack-${pack.id}"), scope, resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.RemeasureToBounds)
+            box = box.sharedBounds(rememberSharedContentState("pack-${pack.id}"), scope, resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.RemeasureToBounds)
         }
-        Box(block.themedEdge(Shapes.r(28)).clip(Shapes.r(28)).background(pack.bg())) {
-            // soft decorative circles (a colour bar in the darker themes)
-            if (Themes.current.pillRound) Box(Modifier.align(Alignment.TopEnd).padding(top = 40.dp).height(90.dp).fillMaxWidth(0.5f).clip(RoundedCornerShape(topStartPercent = 100, bottomStartPercent = 100)).background(Color.White.copy(alpha = 0.12f)))
-            else Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(4.dp).background(Color(pack.color)))
-            Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Tag(pack.style.label, if (Ink.dark) Color(pack.color).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f), if (Ink.dark) Ink.ink else Ink.onPack)
-                    if (pack.isNew) Tag("NEW", Ink.accent, Ink.onAccent)
+        box = box.drawWithCache {
+            val px = density
+            val geo = buildBox(
+                size, px, topperOf(pack.id), mat, stepped,
+                bodyTop = 0f, winTop = pad.toPx(), winBottom = (pad + winH).toPx(), winInset = inset.toPx(),
+            )
+            onDrawWithContent {
+                drawBox(geo, mat, colors, px)
+                drawContent()
+                drawLip(geo, mat, colors, px, lip.toPx())
+            }
+        }
+        Box(box) {
+            Column(Modifier.fillMaxWidth()) {
+                SpacerH(pad + winH + lip)
+                BoxLabel(pack, no, mat, wearing)
+            }
+            // Street: a giant drop number behind the characters
+            if (mat == Material.DROP) Box(Modifier.padding(top = pad, start = inset, end = inset).height(winH).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(
+                    "%02d".format(no), maxLines = 1,
+                    style = TextStyle(fontFamily = Anton, fontSize = 84.sp, lineHeight = 84.sp, drawStyle = Stroke(1.5f * density)),
+                    color = Ink.ink.copy(alpha = 0.16f),
+                )
+            }
+            if (pack.isNew) NewSticker(mat, Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-16).dp))
+            // the friends, standing in the window; heads pop out above it, the flap hides their feet
+            EngineView(
+                engine,
+                Modifier.offset(y = -head).fillMaxWidth().height(head + pad + winH + lip).graphicsLayer(),
+                running = running, maxFps = 24, idleFps = 12,
+                onSize = { sz ->
+                    val spread = (sz.width - 2 * inset.value * density) / sz.width * 0.94f
+                    engine.pinRow(sz.width, sz.height, density, 34f, sz.height - lip.value * density + 1f * density, spread)
+                },
+            )
+        }
+    }
+}
+
+/** Name, number and blurb, printed on the box in the theme's own way. */
+@Composable
+private fun BoxLabel(pack: Pack, no: Int, mat: Material, wearing: Boolean) {
+    val n = pack.members.size
+    when (mat) {
+        Material.CANDY -> Column(Modifier.padding(start = 14.dp, end = 12.dp, top = 2.dp, bottom = 14.dp)) {
+            Text(pack.name, style = Type.h2.copy(fontSize = 20.sp, lineHeight = 22.sp), color = pack.fg(), maxLines = 2)
+            SpacerH(5.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StyleLabel(pack, mat)
+                SpacerW(6.dp)
+                if (wearing) WearingTag()
+                else Text("No.%02d · $n friends".format(no), style = Type.tiny.copy(fontSize = 10.sp), color = pack.fg().copy(alpha = 0.6f), maxLines = 1)
+            }
+            SpacerH(6.dp)
+            Text(pack.tagline, style = Type.small.copy(fontSize = 12.sp, lineHeight = 16.sp), color = pack.fg().copy(alpha = 0.72f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Material.CARTRIDGE -> Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("#%04d".format(no), style = Type.tiny.copy(fontSize = 10.sp), color = Ink.accent, maxLines = 1)
+                SpacerW(8.dp)
+                // one lit segment per friend, in their colours
+                pack.members.forEach { m ->
+                    Box(Modifier.padding(end = 3.dp).height(7.dp).width(10.dp).clip(CutCornerShape(topEnd = 3.dp)).background(Color(m.look.body)))
+                }
+            }
+            SpacerH(5.dp)
+            Text(pack.name, style = Type.h2.copy(fontSize = 18.sp, lineHeight = 20.sp), color = Ink.ink, maxLines = 2)
+            SpacerH(6.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) { StyleLabel(pack, mat); if (wearing) { SpacerW(6.dp); WearingTag() } }
+            SpacerH(6.dp)
+            Text(pack.tagline, style = Type.small.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Ink.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Material.DROP -> Column(Modifier.padding(bottom = 12.dp)) {
+            // full-width acid name band
+            Box(Modifier.padding(horizontal = 1.dp).fillMaxWidth().background(Ink.accent).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                Text(hd(pack.name), style = Type.h2.copy(fontSize = 24.sp, lineHeight = 25.sp), color = Ink.onAccent, maxLines = 2)
+            }
+            SpacerH(7.dp)
+            Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("DROP %02d · $n PCS".format(no), style = Type.tiny.copy(fontSize = 10.sp, letterSpacing = 1.sp), color = Ink.soft, maxLines = 1, modifier = Modifier.weight(1f))
+                Canvas(Modifier.width(38.dp).height(13.dp)) { barcode(pack.id.hashCode(), Ink.ink.copy(alpha = 0.8f)) }
+            }
+            SpacerH(6.dp)
+            Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) { StyleLabel(pack, mat); if (wearing) { SpacerW(6.dp); WearingTag() } }
+            SpacerH(6.dp)
+            Text(pack.tagline, style = Type.small.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Ink.soft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
+        }
+        Material.MAILER -> Column(Modifier.padding(bottom = 14.dp)) {
+            // perforated tear line
+            Canvas(Modifier.padding(horizontal = 2.dp).fillMaxWidth().height(2.dp)) {
+                drawLine(Ink.ink, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 1.5f * density,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f * density, 4f * density)))
+            }
+            SpacerH(8.dp)
+            Column(Modifier.padding(horizontal = 12.dp)) {
+                Text(pack.name, style = Type.h2.copy(fontSize = 20.sp, lineHeight = 22.sp), color = Ink.ink, maxLines = 2)
+                SpacerH(5.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StyleLabel(pack, mat)
+                    SpacerW(6.dp)
+                    if (wearing) WearingTag()
+                    else Text("No.%02d · $n friends".format(no), style = Type.tiny.copy(fontSize = 10.sp), color = Ink.soft, maxLines = 1)
                 }
                 SpacerH(6.dp)
-                Text(hd(pack.name), style = Type.h2, color = pack.fg(), maxLines = 2)
-                Text(pack.tagline, style = Type.small, color = pack.fg().copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(pack.tagline, style = Type.small.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Ink.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        // characters sitting on the top edge, bursting out of the card
-        EngineView(
-            engine,
-            Modifier.fillMaxWidth().height(96.dp),
-            running = running, maxFps = 24, idleFps = 12,
-            onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 34f, sz.height - 32f * density, 0.86f) },
-        )
-        if (Store.settings.value.packId == pack.id) {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 10.dp).clip(Shapes.pill).background(Ink.strong).border(2.dp, if (Ink.dark) Ink.accent else Color.White, Shapes.pill).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                Text("wearing", style = Type.tiny, color = Ink.onStrong)
-            }
+    }
+}
+
+/** The art style as a little die-cut label. */
+@Composable
+internal fun StyleLabel(pack: Pack, mat: Material) {
+    val (bg, fg, edge) = when (mat) {
+        Material.CANDY -> Triple(Color.White, Color(0xFF2B2235), Color.White)
+        Material.CARTRIDGE -> Triple(Color.Transparent, Ink.accent, Ink.accent.copy(alpha = 0.7f))
+        Material.DROP -> Triple(Ink.ink, Ink.card, Ink.ink)
+        Material.MAILER -> Triple(Ink.sun, Ink.ink, Ink.ink)
+    }
+    val shape = when (mat) {
+        Material.CARTRIDGE -> CutCornerShape(4.dp)
+        Material.DROP -> RoundedCornerShape(2.dp)
+        else -> RoundedCornerShape(50)
+    }
+    Box(Modifier.border(if (mat == Material.MAILER) 1.5.dp else 1.dp, edge, shape).clip(shape).background(bg).padding(horizontal = 7.dp, vertical = 2.dp)) {
+        Text(if (mat == Material.DROP) pack.style.label.uppercase() else pack.style.label, style = Type.tiny.copy(fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 0.3.sp), color = fg, maxLines = 1)
+    }
+}
+
+/** NEW: a starburst (candy), a cut-corner tag (cartridge), tape (drop) or a rubber stamp (mailer). */
+@Composable
+internal fun NewSticker(mat: Material, modifier: Modifier) {
+    val text = Type.tiny.copy(fontSize = 10.sp, lineHeight = 11.sp, letterSpacing = 0.8.sp)
+    when (mat) {
+        Material.CANDY -> Box(modifier.size(44.dp).graphicsLayer { rotationZ = -12f }.drawBehind {
+            drawPath(starburst(center, size.minDimension / 2f), Color.White)
+            drawPath(starburst(center, size.minDimension / 2f - 2.5f * density), Ink.accent)
+        }, contentAlignment = Alignment.Center) { Text("NEW", style = text, color = Color.White) }
+        Material.CARTRIDGE -> Box(modifier.offset(x = (-6).dp, y = 6.dp).graphicsLayer { rotationZ = -6f }.clip(CutCornerShape(topStart = 7.dp, bottomEnd = 7.dp))
+            .background(Ink.accent).padding(horizontal = 9.dp, vertical = 3.dp)) { Text("NEW", style = text, color = Ink.onAccent) }
+        Material.DROP -> Box(modifier.offset(x = (-2).dp, y = 10.dp).graphicsLayer { rotationZ = 10f }.background(Ink.accent).padding(horizontal = 8.dp, vertical = 2.dp)) {
+            Text("NEW DROP", style = text, color = Ink.onAccent)
         }
+        Material.MAILER -> Box(modifier.size(42.dp).graphicsLayer { rotationZ = 8f }.border(2.dp, Ink.ink, CircleShape).clip(CircleShape).background(Ink.accent), contentAlignment = Alignment.Center) {
+            Text("NEW", style = text, color = Ink.ink)
+        }
+    }
+}
+
+/** Shown on the label of the pack you're wearing. */
+@Composable
+private fun WearingTag() {
+    Box(Modifier.clip(Shapes.pill).background(Ink.strong).padding(horizontal = 7.dp, vertical = 2.dp)) {
+        Text(hd("✓ wearing"), style = Type.tiny.copy(fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 0.3.sp), color = if (Ink.dark) Ink.accent.takeIf { Themes.current.id == "arcade" } ?: Ink.onStrong else Ink.onStrong, maxLines = 1)
     }
 }

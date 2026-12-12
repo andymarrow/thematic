@@ -31,11 +31,12 @@ class UiShotsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val dir = File(System.getProperty("shots.dir") ?: "build/shots").also { it.mkdirs() }
 
-    private fun shot(name: String) {
+    private fun shot(name: String, full: Boolean = false) {
         rule.mainClock.advanceTimeByFrame()
         val v = rule.activity.window.decorView
         val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         v.draw(android.graphics.Canvas(bmp))
+        if (full) FileOutputStream(File(dir, "full-$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val small = Bitmap.createScaledBitmap(bmp, bmp.width / 3, bmp.height / 3, true)
         FileOutputStream(File(dir, "ui-$name.png")).use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -140,6 +141,32 @@ class UiShotsTest {
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(3)
         advance(1500)
         shot("20-gallery-new")
+    }
+
+    /** The blind-box pack cards in every theme, top of the list and further down. */
+    @Test
+    fun boxes() {
+        Store.init(rule.activity)
+        Store.update { it.copy(onboarded = true, themePicked = true, theme = "sweet", live = true) }
+        Store.wearPack("midnight")
+        rule.mainClock.autoAdvance = false
+        rule.setContent { ThematicTheme { App() } }
+        advance(1500)
+        for (t in listOf("sweet", "arcade", "street", "paper")) {
+            Store.update { it.copy(theme = t) }
+            advance(400)
+            tab("Packs")
+            advance(2400)
+            shot("box-$t-1")
+            rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(8)
+            advance(1500)
+            shot("box-$t-2")
+            rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(16)
+            advance(1500)
+            shot("box-$t-3")
+            rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(0)
+            advance(600)
+        }
     }
 
     /** The main screens in every theme, to compare side by side. */
