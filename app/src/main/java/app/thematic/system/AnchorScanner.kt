@@ -154,7 +154,7 @@ class AnchorScanner(private val apps: InstalledApps) {
             if (pkg != null && (n.isClickable || n.isLongClickable || n.parent?.isClickable == true)) {
                 val icon = iconRect(r, hasLabel = !text.isNullOrBlank(), dp)
                 if (icon.top > 0 && icon.bottom < screenH) {
-                    out += Anchor("app:$pkg:${r.left / 8}:${r.top / 8}", AnchorKind.APP_ICON, icon, pkg, label)
+                    out += Anchor("app:$pkg", AnchorKind.APP_ICON, icon, pkg, label)
                     return
                 }
             }

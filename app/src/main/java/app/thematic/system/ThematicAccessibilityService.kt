@@ -26,6 +26,9 @@ class ThematicAccessibilityService : AccessibilityService() {
     private var lastScan = 0L
     private var scanQueued = false
     private var homePkgs: Set<String> = emptySet()
+    private var lastHomeScroll = 0L
+    // a real debounce: read the home screen once the page has stopped moving
+    private val settleScan = Runnable { scan() }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -60,7 +63,11 @@ class ThematicAccessibilityService : AccessibilityService() {
                 else if (pkg in homePkgs && now - lastScan > 700) scheduleScan(350)
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                if (pkg in homePkgs) scheduleScan(220)
+                if (pkg in homePkgs) {
+                    lastHomeScroll = SystemClock.uptimeMillis()
+                    main.removeCallbacks(settleScan)
+                    main.postDelayed(settleScan, 450)
+                }
                 else s.onScroll(pkg, (e.scrollDeltaY.takeIf { it != 0 } ?: 1).toFloat())
             }
             AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
@@ -90,13 +97,13 @@ class ThematicAccessibilityService : AccessibilityService() {
     private fun scan() {
         val s = stage ?: return
         val sc = scanner ?: return
+        if (SystemClock.uptimeMillis() - lastHomeScroll < 380) { scheduleScan(420); return }
         lastScan = SystemClock.uptimeMillis()
         val w = s.world
         val res = try {
             sc.scan(this, w.width.toInt(), w.height.toInt(), s.profile.statusBarPx, w.dp)
         } catch (_: Throwable) { return }
         s.onScan(res)
-        res.activePkg?.let { if (it != "com.android.systemui") s.onForeground(it) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

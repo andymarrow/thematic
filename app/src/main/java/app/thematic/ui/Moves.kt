@@ -22,7 +22,7 @@ val MOVES = listOf(
     Move(Act.THINK, "✨", "Big thinker", "You open Claude or ChatGPT", Prop.SPARKLE, tint = 0xFFD97757.toInt()),
     Move(Act.EAT, "🍿", "Movie night", "YouTube, Netflix or TikTok opens", Prop.POPCORN),
     Move(Act.DANCE, "🎵", "Groove", "Music starts playing"),
-    Move(Act.TIRED, "🪫", "Running on fumes", "Battery drops under 20%", Prop.BATTERY, tint = 0xFFFF5A6E.toInt()),
+    Move(Act.TIRED, "😩", "Running on fumes", "Battery drops under 20%", Prop.BATTERY, tint = 0xFFFF5A6E.toInt()),
     Move(Act.SEARCH, "🔭", "Search party", "Wi-Fi or signal drops", Prop.BINOCULARS),
     Move(Act.DIZZY, "💫", "Dizzy spell", "You shake the phone or fling them"),
     Move(Act.HUNGRY, "🍪", "Feed me!", "They get peckish", Prop.SIGN, text = "feed me!"),

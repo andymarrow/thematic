@@ -17,6 +17,13 @@ data class Anchor(
  * Everything the engine knows about the screen it lives on. The overlay fills this
  * from the accessibility scanner, the in-app preview fills it from a mock phone.
  */
+/** What the squad does while you're using an app (not on the home screen). */
+enum class InApps(val title: String, val blurb: String) {
+    HIDE("Hide", "Everyone steps out of the way until you're back home"),
+    STATUS_BAR("Status bar only", "Battery, clock and signal buddies stay; the rest wait at home"),
+    FOLLOW("Follow me", "They peek in from the screen edges and react to what you do"),
+}
+
 class World {
     var width = 1080f
     var height = 2400f
@@ -32,6 +39,8 @@ class World {
     var foregroundPkg: String? = null
     var foregroundCategory: AppCategory = AppCategory.OTHER
     var hideAll = false
+    /** True when the host can tell apps from the home screen (accessibility). */
+    var knowsForeground = false
     /** Monotonic counter bumped when anchors change so pets can re-plan. */
     var version = 0
 

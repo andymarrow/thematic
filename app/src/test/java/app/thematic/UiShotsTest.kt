@@ -45,15 +45,23 @@ class UiShotsTest {
     }
 
     private fun click(text: String) {
-        rule.onAllNodesWithText(text, substring = true).onFirst().performClick()
+        rule.onAllNodesWithText(text, substring = true, ignoreCase = true).onFirst().performClick()
     }
 
     @Test
     fun screens() {
         Store.init(rule.activity)
-        Store.update { it.copy(onboarded = false, squad = emptyList(), packId = null, live = false) }
+        Store.update { it.copy(onboarded = false, squad = emptyList(), packId = null, live = false, theme = "sweet", themePicked = false) }
         rule.mainClock.autoAdvance = false
         rule.setContent { ThematicTheme { App() } }
+        advance(2500)
+        shot("00-vibe")
+        click("Street")
+        advance(1200)
+        shot("00-vibe-street")
+        click("Sweet")
+        advance(800)
+        click("Use Sweet")
         advance(3000)
         shot("01-welcome")
         click("Let's set it up")
@@ -104,5 +112,40 @@ class UiShotsTest {
         click("Care")
         advance(2000)
         shot("14-care")
+    }
+
+    /** The main screens in every theme, to compare side by side. */
+    @Test
+    fun themes() {
+        Store.init(rule.activity)
+        Store.update { it.copy(onboarded = true, themePicked = true, theme = "sweet", live = true) }
+        Store.wearPack("midnight")
+        rule.mainClock.autoAdvance = false
+        rule.setContent { ThematicTheme { App() } }
+        advance(1500)
+        for (t in listOf("arcade", "street", "paper", "sweet")) {
+            Store.update { it.copy(theme = t) }
+            advance(400)
+            click("Packs")
+            advance(2200)
+            shot("t-$t-1-gallery")
+            click("Midnight Mews")
+            advance(2200)
+            shot("t-$t-2-detail")
+            rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(2)
+            advance(900)
+            shot("t-$t-3-size")
+            rule.activity.onBackPressedDispatcher.onBackPressed()
+            advance(1200)
+            click("My squad")
+            advance(1500)
+            shot("t-$t-4-squad")
+            rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(6)
+            advance(900)
+            shot("t-$t-5-settings")
+            click("Care")
+            advance(1500)
+            shot("t-$t-6-care")
+        }
     }
 }

@@ -96,7 +96,8 @@ fun PhonePreview(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 270
     Box(
         modifier
             .size(width, h)
-            .shadow(28.dp, RoundedCornerShape(46.dp), ambientColor = Ink.ink, spotColor = Ink.ink)
+            .shadow(if (Ink.hard) 0.dp else 28.dp, RoundedCornerShape(46.dp), ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)
+            .themedEdge(RoundedCornerShape(46.dp), emphasis = true)
             .clip(RoundedCornerShape(46.dp))
             .background(Color(0xFF1C1726))
             .border(2.dp, Color(0xFF3A3248), RoundedCornerShape(46.dp))
@@ -143,7 +144,7 @@ fun EventSimulator(rig: PreviewRig, modifier: Modifier = Modifier) {
             it.engine.onEvent(PhoneEvent.Notification(pkg, MOCK_APPS.firstOrNull { a -> a.pkg == pkg }?.label, AppCategory.of(pkg)))
         },
         Sim("📳", "Shake") { it.engine.onEvent(PhoneEvent.Shake) },
-        Sim("🪫", "Low battery") { it.engine.onEvent(PhoneEvent.PowerDisconnected); it.engine.onEvent(PhoneEvent.Battery(12, false)) },
+        Sim("😩", "Low battery") { it.engine.onEvent(PhoneEvent.PowerDisconnected); it.engine.onEvent(PhoneEvent.Battery(12, false)) },
         Sim("🔋", "Full") { it.engine.onEvent(PhoneEvent.Battery(100, true)) },
         Sim(if (e.connected) "📵" else "📶", if (e.connected) "Go offline" else "Back online") { it.engine.onEvent(PhoneEvent.Network(!it.engine.connected, true)) },
         Sim("📸", "Instagram") { open("com.instagram.android") },
@@ -179,12 +180,13 @@ fun EventSimulator(rig: PreviewRig, modifier: Modifier = Modifier) {
                         flash = s.label
                         scope.launch { s.run(rig); delay(250); if (flash == s.label) flash = null }
                     }
-                    .clip(RoundedCornerShape(16.dp))
+                    .themedEdge(Shapes.r(16))
+                    .clip(Shapes.r(16))
                     .background(if (active) Ink.sun else Ink.card)
-                    .border(1.5.dp, if (active) Ink.sun else Ink.line, RoundedCornerShape(16.dp))
+                    .border(if (Ink.hard) 0.dp else 1.5.dp, if (active) Ink.sun else Ink.line, Shapes.r(16))
                     .padding(horizontal = 12.dp, vertical = 9.dp),
             ) {
-                Text("${s.emoji}  ${s.label}", style = Type.small, color = Ink.ink)
+                Text("${s.emoji}  ${s.label}", style = Type.small, color = if (active) Ink.onSun else Ink.ink)
             }
         }
     }

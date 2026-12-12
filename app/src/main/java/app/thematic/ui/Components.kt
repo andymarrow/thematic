@@ -35,9 +35,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,13 +83,30 @@ private fun Modifier.composedSquishy(enabled: Boolean, onClick: () -> Unit): Mod
             }
     }
 
+/**
+ * The edge every theme gives its surfaces: Paper gets a hard ink outline with an offset block shadow,
+ * Arcade a thin HUD glow line, the others nothing. Put it before clip()/background().
+ */
+fun Modifier.themedEdge(shape: Shape, emphasis: Boolean = false): Modifier = composed {
+    when {
+        Ink.hard -> this
+            .drawBehind {
+                val o = (if (emphasis) 5 else 3).dp.toPx()
+                translate(o, o) { drawOutline(shape.createOutline(size, layoutDirection, this), Ink.line) }
+            }
+            .border(2.dp, Ink.line, shape)
+        Ink.dark && Themes.current.id == "arcade" -> this.border(1.dp, Ink.accent.copy(alpha = if (emphasis) 0.55f else 0.22f), shape)
+        else -> this
+    }
+}
+
 /** Chunky "toy" button with a solid drop edge that squishes down on press. */
 @Composable
 fun ToyButton(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = Ink.berry,
-    textColor: Color = Color.White,
+    color: Color = Ink.accent,
+    textColor: Color = if (color == Ink.accent) Ink.onAccent else Color.White,
     height: Dp = 58.dp,
     leading: String? = null,
     enabled: Boolean = true,
@@ -92,52 +114,56 @@ fun ToyButton(
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val drop by animateFloatAsState(if (pressed) 1f else 5f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "drop")
+    val depth = if (Ink.hard) 5f else 5f
+    val drop by animateFloatAsState(if (pressed) 1f else depth, spring(dampingRatio = 0.5f, stiffness = 700f), label = "drop")
     val haptic = LocalHapticFeedback.current
     val base = if (enabled) color else Ink.faint
-    val edge = lerp(base, Color.Black, 0.22f)
+    // Paper: a hard ink block under the button. Others: a darker shade of the button.
+    val edge = if (Ink.hard) Ink.line else lerp(base, Color.Black, if (Ink.dark) 0.45f else 0.22f)
+    val shape = Shapes.pill
     Box(
         modifier
             .height(height + 5.dp)
             .clickable(src, null, enabled = enabled) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },
     ) {
         Box(
-            Modifier.matchParentSize().padding(top = 5.dp).clip(RoundedCornerShape(height / 2)).background(edge),
+            Modifier.matchParentSize().padding(top = 5.dp, start = if (Ink.hard) 4.dp else 0.dp).clip(shape).background(edge),
         )
+        var face = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .offset(y = (5f - drop).dp)
+        if (Ink.hard) face = face.border(2.dp, Ink.line, shape)
         Box(
-            Modifier
-                .fillMaxWidth()
-                .height(height)
-                .offset(y = (5f - drop).dp)
-                .clip(RoundedCornerShape(height / 2))
-                .background(base),
+            face.clip(shape).background(base),
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (leading != null) { Text(leading, style = Type.button); Spacer(Modifier.width(8.dp)) }
-                Text(text, style = Type.button, color = textColor)
+                Text(hd(text), style = Type.button, color = textColor)
             }
         }
     }
 }
 
 @Composable
-fun Tag(text: String, bg: Color, fg: Color = Ink.ink, modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
+fun Tag(text: String, bg: Color, fg: Color = if (bg == Ink.sun) Ink.onSun else Ink.onPack, modifier: Modifier = Modifier) {
+    Box(modifier.clip(Shapes.pill).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
         Text(text, style = Type.tiny, color = fg)
     }
 }
 
 @Composable
-fun Chip(text: String, selected: Boolean, color: Color = Ink.ink, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun Chip(text: String, selected: Boolean, color: Color = Ink.strong, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val onSel = when (color) { Ink.strong -> Ink.onStrong; Ink.accent -> Ink.onAccent; Ink.sun -> Ink.onSun; else -> if (color.luminance() > 0.45f) Color(0xFF1C1726) else Color.White }
     val bg by androidx.compose.animation.animateColorAsState(if (selected) color else Ink.card, label = "chipbg")
-    val fg by androidx.compose.animation.animateColorAsState(if (selected) Color.White else Ink.ink, label = "chipfg")
+    val fg by androidx.compose.animation.animateColorAsState(if (selected) onSel else Ink.ink, label = "chipfg")
     Box(
         modifier
             .squishy(onClick = onClick)
-            .clip(RoundedCornerShape(50))
+            .clip(Shapes.pill)
             .background(bg)
-            .border(1.5.dp, if (selected) color else Ink.line, RoundedCornerShape(50))
+            .border(if (Ink.hard) 2.dp else 1.5.dp, if (selected && !Ink.hard) color else Ink.line, Shapes.pill)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) { Text(text, style = Type.small, color = fg) }
 }
@@ -149,8 +175,9 @@ fun Toggle(on: Boolean, color: Color = Ink.mint, onChange: (Boolean) -> Unit) {
     Box(
         Modifier
             .size(52.dp, 32.dp)
-            .clip(RoundedCornerShape(50))
-            .background(lerp(Ink.line, color, x))
+            .then(if (Ink.hard) Modifier.border(2.dp, Ink.line, Shapes.pill) else Modifier)
+            .clip(Shapes.pill)
+            .background(lerp(if (Ink.hard) Ink.cream else Ink.line, color, x))
             .clickable { onChange(!on) }
             .padding(4.dp),
     ) {
@@ -159,8 +186,8 @@ fun Toggle(on: Boolean, color: Color = Ink.mint, onChange: (Boolean) -> Unit) {
                 .offset(x = (20 * x).dp)
                 .size(24.dp)
                 .scale(1f + 0.08f * kotlin.math.sin(x * Math.PI.toFloat()))
-                .clip(CircleShape)
-                .background(Color.White),
+                .clip(if (Themes.current.pillRound) CircleShape else Shapes.pill)
+                .background(if (Ink.dark && x < 0.5f) Ink.soft else Color.White),
             contentAlignment = Alignment.Center,
         ) {
             Text(if (on) "ᵔᴥᵔ" else "-_-", style = TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(7f, androidx.compose.ui.unit.TextUnitType.Sp)), color = Ink.ink, textAlign = TextAlign.Center)
@@ -171,7 +198,7 @@ fun Toggle(on: Boolean, color: Color = Ink.mint, onChange: (Boolean) -> Unit) {
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, sub: String? = null) {
     androidx.compose.foundation.layout.Column(modifier) {
-        Text(text, style = Type.h2, color = Ink.ink)
+        Text(hd(text), style = Type.h2, color = Ink.ink)
         if (sub != null) Text(sub, style = Type.small, color = Ink.soft)
     }
 }

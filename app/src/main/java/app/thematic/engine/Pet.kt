@@ -42,9 +42,13 @@ class Pet(var member: Member, val index: Int) {
     var size = 120f          // px per character unit (current, animated)
     var targetSize = 120f
     var facing = 1f
-    var appear = 0f          // 0..1 pop-in scale
+    var appear = 0f          // 0..1 progress of the soft fade-in
+    var vis = 0f             // 0..1 drawn opacity (fades, never pops)
+    var appearDelay = 0f     // stagger before fading back in
+    var teleport = false     // home moved while settled: fade out, fade in there
+    var wandered = false     // knocked off its spot (fall, drag): hop back home
 
-    var mode = Mode.ENTER
+    var mode = Mode.HIDDEN
     var modeT = 0f
     var perch = Perch.SIT
     var anchorId: String? = null

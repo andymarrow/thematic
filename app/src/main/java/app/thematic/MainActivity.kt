@@ -1,16 +1,37 @@
 package app.thematic
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import app.thematic.core.Store
 import app.thematic.ui.App
 import app.thematic.ui.ThematicTheme
+import app.thematic.ui.Themes
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        Store.init(this)
+        Themes.current = Themes.of(Store.settings.value.theme)
+        applyBars()
         super.onCreate(savedInstanceState)
+        // the theme is live: pick one and the whole app (and the status bar icons) follow
+        lifecycleScope.launch {
+            Store.settings.collect { s ->
+                val t = Themes.of(s.theme)
+                if (t !== Themes.current) { Themes.current = t; applyBars() }
+            }
+        }
         setContent { ThematicTheme { App() } }
+    }
+
+    private fun applyBars() {
+        val style = if (Themes.current.dark) SystemBarStyle.dark(Color.TRANSPARENT)
+        else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 }

@@ -82,15 +82,18 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun Onboarding(onDone: () -> Unit) {
-    var page by rememberSaveable { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().background(Ink.cream)) {
+    // returning users who already picked a look skip straight to the hello
+    var page by rememberSaveable { mutableIntStateOf(if (Store.settings.value.themePicked) 1 else 0) }
+    val bg by androidx.compose.animation.animateColorAsState(Ink.cream, tween(380), label = "onbBg")
+    Box(Modifier.fillMaxSize().background(bg)) {
         AnimatedContent(
             page, label = "onb",
             transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut()) },
         ) { p ->
             when (p) {
-                0 -> Welcome { page = 1 }
-                1 -> DeviceScan { Store.update { it.copy(deviceScanned = true) }; page = 2 }
+                0 -> ThemePickerPage { page = 1 }
+                1 -> Welcome { page = 2 }
+                2 -> DeviceScan { Store.update { it.copy(deviceScanned = true) }; page = 3 }
                 else -> Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     PermissionsPage(Modifier.weight(1f))
                     ToyButton("Pick my first pack", Modifier.fillMaxWidth().padding(18.dp), leading = "🎨") {
@@ -105,9 +108,9 @@ fun Onboarding(onDone: () -> Unit) {
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            repeat(3) { i ->
+            repeat(4) { i ->
                 val w by androidx.compose.animation.core.animateDpAsState(if (i == page) 22.dp else 8.dp, spring(dampingRatio = 0.6f), label = "dot")
-                Box(Modifier.size(w, 8.dp).clip(RoundedCornerShape(50)).background(if (i <= page) Ink.ink else Ink.line))
+                Box(Modifier.size(w, 8.dp).clip(Shapes.pill).background(if (i <= page) Ink.ink else if (Ink.hard) Ink.faint else Ink.line))
             }
         }
     }
@@ -121,13 +124,13 @@ private fun Welcome(next: () -> Unit) {
     val engine = remember {
         val members = listOf(Packs.byId("midnight")!!.members[0], Packs.byId("pond")!!.members[1], Packs.byId("bits")!!.members[0], Packs.byId("bears")!!.members[1], Packs.byId("spooky")!!.members[0])
         val spots = listOf(Spot.APPS, Spot.ROAM, Spot.ROAM, Spot.APPS, Spot.ROAM)
-        Engine(World(), apps).apply { setSquad(members.zip(spots)); config = Engine.Config(favorites = emptyList()) }
+        Engine(World(), apps).apply { setSquad(members.zip(spots)); config = Engine.Config(scale = 1.7f, favorites = emptyList()) }
     }
     val cushions = remember { listOf(Ink.peach, Ink.sky, Ink.lilac) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 40.dp)) {
-            Text("hi from", style = Type.h3, color = Ink.berry)
-            Text("your phone's new\ntiny roommates", style = Type.hero, color = Ink.ink)
+            Text("hi from", style = Type.h3, color = Ink.accent)
+            Text(hd("your phone's new\ntiny roommates"), style = Type.hero, color = Ink.ink)
             SpacerH(12.dp)
             Text("Animated characters that hang off your battery, nap on the clock, carry your notifications and sit on your apps. They notice what you do, and they react.", style = Type.body, color = Ink.soft)
         }
@@ -150,7 +153,7 @@ private fun Welcome(next: () -> Unit) {
                     engine.world.appIcons.forEachIndexed { i, a ->
                         drawRoundRect(cushions[i % cushions.size], androidx.compose.ui.geometry.Offset(a.rect.left, a.rect.top), Size(a.rect.width(), a.rect.height()), CornerRadius(a.rect.height() / 2f))
                     }
-                    drawRoundRect(Ink.line, androidx.compose.ui.geometry.Offset(0f, size.height - 6f * density), Size(size.width, 6f * density), CornerRadius(3f * density))
+                    drawRoundRect(if (Ink.hard) Ink.ink else Ink.line, androidx.compose.ui.geometry.Offset(0f, size.height - 6f * density), Size(size.width, 6f * density), CornerRadius(3f * density))
                 },
             )
             Text("psst… grab one and fling it", style = Type.small, color = Ink.faint, modifier = Modifier.align(Alignment.TopEnd).padding(end = 24.dp))
@@ -184,7 +187,7 @@ private fun DeviceScan(next: () -> Unit) {
     val by by beam.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Reverse), label = "by")
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp)) {
         SpacerH(40.dp)
-        Text("First, let's meet\nyour phone", style = Type.h1, color = Ink.ink)
+        Text(hd("First, let's meet\nyour phone"), style = Type.h1, color = Ink.ink)
         SpacerH(6.dp)
         Text("Every Android puts the clock, battery and camera somewhere different. We check yours so the characters land in the right spots.", style = Type.body, color = Ink.soft)
         SpacerH(18.dp)
@@ -195,8 +198,8 @@ private fun DeviceScan(next: () -> Unit) {
                 val h = w * (profile.heightPx.toFloat() / profile.widthPx)
                 val left = (size.width - w) / 2f
                 val r = 16.dp.toPx()
-                drawRoundRect(Ink.ink, Offset(left, 0f), Size(w, h), CornerRadius(r))
-                drawRoundRect(Color(0xFFFFE3EC), Offset(left + 4.dp.toPx(), 4.dp.toPx()), Size(w - 8.dp.toPx(), h - 8.dp.toPx()), CornerRadius(r - 3.dp.toPx()))
+                drawRoundRect(if (Ink.dark) Ink.strong else Ink.ink, Offset(left, 0f), Size(w, h), CornerRadius(r))
+                drawRoundRect(if (Ink.dark) Ink.paper else if (Ink.hard) Ink.card else Color(0xFFFFE3EC), Offset(left + 4.dp.toPx(), 4.dp.toPx()), Size(w - 8.dp.toPx(), h - 8.dp.toPx()), CornerRadius(r - 3.dp.toPx()))
                 val sx = (w - 8.dp.toPx()) / profile.widthPx
                 val sbH = profile.statusBarPx * sx
                 val top = 4.dp.toPx()
@@ -204,10 +207,10 @@ private fun DeviceScan(next: () -> Unit) {
                 // estimated icons
                 for (a in profile.estimateAnchors()) {
                     val rr = a.rect
-                    drawRoundRect(if (revealed > 6) Ink.berry else Ink.soft, Offset(left + 4.dp.toPx() + rr.left * sx, top + rr.top * sx), Size(rr.width() * sx, rr.height() * sx), CornerRadius(2f))
+                    drawRoundRect(if (revealed > 6) Ink.accent else Ink.soft, Offset(left + 4.dp.toPx() + rr.left * sx, top + rr.top * sx), Size(rr.width() * sx, rr.height() * sx), CornerRadius(2f))
                 }
                 profile.cutout?.let { c ->
-                    drawCircle(Ink.ink, c.width() * sx / 2f + 1f, Offset(left + 4.dp.toPx() + c.centerX() * sx, top + c.centerY() * sx))
+                    drawCircle(if (Ink.dark) Ink.night else Ink.ink, c.width() * sx / 2f + 1f, Offset(left + 4.dp.toPx() + c.centerX() * sx, top + c.centerY() * sx))
                 } ?: if (profile.cutoutShape == CutoutShape.NONE) Unit else Unit
                 if (revealed < lines.size) {
                     val y = h * by
@@ -221,7 +224,7 @@ private fun DeviceScan(next: () -> Unit) {
                 lines.forEachIndexed { i, (emoji, kv) ->
                     AnimatedVisibility(i < revealed, enter = fadeIn() + slideInVertically { it / 2 } + scaleIn(initialScale = 0.9f)) {
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.card).padding(horizontal = 12.dp, vertical = 9.dp),
+                            Modifier.fillMaxWidth().themedEdge(Shapes.r(16)).clip(Shapes.r(16)).background(Ink.card).padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(emoji, style = Type.body)
@@ -274,7 +277,7 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
     fun go(i: Intent) = try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {}
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
         SpacerH(40.dp)
-        Text("Let them out\nof the app", style = Type.h1, color = Ink.ink)
+        Text(hd("Let them out\nof the app"), style = Type.h1, color = Ink.ink)
         SpacerH(6.dp)
         Text("Android keeps apps in their box. Two switches let your characters climb out onto the rest of the phone.", style = Type.body, color = Ink.soft)
         SpacerH(18.dp)
@@ -318,7 +321,7 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
         }
         if (profile.tips.isNotEmpty()) {
             SpacerH(8.dp)
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ink.sun.copy(alpha = 0.35f)).padding(16.dp)) {
+            Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(22)).clip(Shapes.r(22)).background(if (Ink.hard) Ink.sun else Ink.sun.copy(alpha = if (Ink.dark) 0.12f else 0.35f)).padding(16.dp)) {
                 Text("Tips for your ${profile.prettyName}", style = Type.h3, color = Ink.ink)
                 SpacerH(6.dp)
                 for (t in profile.tips) { Text("• $t", style = Type.small, color = Ink.ink); SpacerH(4.dp) }
@@ -337,19 +340,20 @@ private fun PermCard(emoji: String, title: String, body: String, done: Boolean, 
             .fillMaxWidth()
             .padding(bottom = 12.dp)
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (done) Ink.mint.copy(alpha = 0.25f) else Ink.card)
-            .border(2.dp, if (done) Ink.mint else Ink.line, RoundedCornerShape(24.dp))
+            .themedEdge(Shapes.r(24))
+            .clip(Shapes.r(24))
+            .background(if (done) Ink.mint.copy(alpha = if (Ink.dark) 0.14f else 0.25f) else Ink.card)
+            .border(2.dp, if (done) Ink.mint else Ink.line, Shapes.r(24))
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(if (done) Ink.mint else Ink.cream), contentAlignment = Alignment.Center) {
-                Text(if (done) "✓" else emoji, style = Type.h3, color = Ink.ink)
+            Box(Modifier.size(44.dp).clip(if (Themes.current.pillRound) CircleShape else Shapes.pill).background(if (done) Ink.mint else Ink.cream), contentAlignment = Alignment.Center) {
+                Text(if (done) "✓" else emoji, style = Type.h3, color = if (done) Color(0xFF10301F) else Ink.ink)
             }
             SpacerW(12.dp)
             Column(Modifier.weight(1f)) {
                 Text(title, style = Type.h3, color = Ink.ink)
-                Text(if (done) "All set" else if (required) "Recommended" else "Optional", style = Type.tiny, color = if (done) Color(0xFF2E9E6A) else if (required) Ink.berry else Ink.faint)
+                Text(if (done) "All set" else if (required) "Recommended" else "Optional", style = Type.tiny, color = if (done) (if (Ink.dark) Ink.mint else Color(0xFF2E9E6A)) else if (required) Ink.accent else Ink.faint)
             }
         }
         SpacerH(8.dp)
@@ -361,12 +365,12 @@ private fun PermCard(emoji: String, title: String, body: String, done: Boolean, 
 @Composable
 private fun StepRow(n: String, text: String, button: String, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.dp).clip(CircleShape).background(Ink.ink), contentAlignment = Alignment.Center) { Text(n, style = Type.tiny, color = Color.White) }
+        Box(Modifier.size(24.dp).clip(if (Themes.current.pillRound) CircleShape else Shapes.pill).background(Ink.strong), contentAlignment = Alignment.Center) { Text(n, style = Type.tiny, color = Ink.onStrong) }
         SpacerW(10.dp)
         Text(text, style = Type.small, color = Ink.ink, modifier = Modifier.weight(1f))
         SpacerW(8.dp)
-        Box(Modifier.squishy(onClick = onClick).clip(RoundedCornerShape(50)).background(Ink.berry).padding(horizontal = 12.dp, vertical = 7.dp)) {
-            Text(button, style = Type.tiny, color = Color.White)
+        Box(Modifier.squishy(onClick = onClick).clip(Shapes.pill).background(Ink.accent).padding(horizontal = 12.dp, vertical = 7.dp)) {
+            Text(button, style = Type.tiny, color = Ink.onAccent)
         }
     }
 }

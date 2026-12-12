@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -111,12 +110,13 @@ private fun TabBar(sel: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
         modifier
             .navigationBarsPadding()
             .padding(bottom = 14.dp)
-            .shadow(18.dp, RoundedCornerShape(50), ambientColor = Ink.ink, spotColor = Ink.ink)
-            .clip(RoundedCornerShape(50))
-            .background(Ink.ink)
+            .shadow(if (Ink.hard) 0.dp else 18.dp, Shapes.pill, ambientColor = Color.Black, spotColor = Color.Black)
+            .themedEdge(Shapes.pill, emphasis = true)
+            .clip(Shapes.pill)
+            .background(Ink.strong)
             .padding(6.dp),
     ) {
-        Box(Modifier.offset(x = x).size(104.dp, 48.dp).clip(RoundedCornerShape(50)).background(Ink.sun))
+        Box(Modifier.offset(x = x).size(104.dp, 48.dp).clip(Shapes.pill).background(Ink.sun))
         Row {
             items.forEachIndexed { i, (label, emoji) ->
                 Box(
@@ -126,7 +126,7 @@ private fun TabBar(sel: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(emoji, style = Type.body)
                         SpacerW(6.dp)
-                        Text(label, style = Type.small, color = if (i == sel) Ink.ink else Color.White)
+                        Text(hd(label), style = Type.small, color = if (i == sel) Ink.onSun else Ink.onStrong)
                     }
                 }
             }

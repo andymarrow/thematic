@@ -158,6 +158,26 @@ Images were looked at, not copied. These are the principles taken from them.
 - **Battery drain:** see section 4, low fps and pause when off.
 - **Art is the bottleneck:** each character needs about 8–12 states × about 8 frames.
 
+## 7. App looks for a wider audience (v0.2)
+
+v0.1 had one look: cream, berry pink and rounded type. Testers read it as made for girls. v0.2 lets you pick a look on the very first screen. The characters stay the same; only the app around them changes.
+
+What the colour research says:
+
+- Joe Hallock's colour survey (232 people, 22 countries): blue was the favourite of 57% of men and 35% of women. Purple was a favourite for about 23% of women and almost no men. Men also leaned towards darker shades and women towards tints.
+- Later studies agree that the gap is real but small. Most people of both genders like blue and green, and the strongest gender difference is around pink and purple. So the fix is not "blue for boys". It is offering a choice that does not lead with pastel pink.
+
+References kept (principles taken, nothing copied):
+
+| Reference | Principle | Where it shows up |
+| --- | --- | --- |
+| [Streetwear app UI (Pinterest)](https://i.pinimg.com/originals/02/7a/4f/027a4f84639bd9ed4983c2f09e55b123.png) | Near-black background with one acid accent; tall condensed caps headlines | **Street**: #0B0B0B, lime #C6FF1A, Anton + Barlow, all-caps headings |
+| [Brutalist app UI (Pinterest)](https://i.pinimg.com/originals/b2/70/ac/b270ac296733ba0f1ee87b6e080ade9b.png), [neo-brutal cards](https://i.pinimg.com/originals/b9/42/ec/b942ecd09d3067208294d0b6a7efeb1a.png) | Off-white paper, 2px black outlines, hard offset shadows, one hot colour | **Paper**: ink borders and offset shadows on every card, signal orange, Space Grotesk |
+| [Dark security dashboard (Dribbble)](https://cdn.dribbble.com/userupload/48262078/file/121ed7ead439deb2e13b44a95fdcef34.png), [dark booking concept (Dribbble)](https://cdn.dribbble.com/userupload/45595325/file/9509f7b05bd3a0bb85b9e75ff3b7937e.jpg) | Blue-black layers, a single cyan glow accent, thin outlines instead of shadows | **Arcade**: #090D16 base, cyan #29E3FF, cut HUD corners, Chakra Petch |
+| [Cyberpunk app UI (Dribbble)](https://cdn.dribbble.com/userupload/49066531/file/84824b084e363dfee29b1555cfca5a6d.png) | Neon on dark works only when the accent is rare | Accent kept to the main button, the selected tab and progress bars |
+
+Pastel pack colours are toned 70–80% towards the card colour in the dark looks, so the packs keep their identity without turning the app candy-coloured.
+
 ---
 
 ## Sources
@@ -171,3 +191,4 @@ Images were looked at, not copied. These are the principles taken from them.
 - Policy: [Play Accessibility API policy](https://support.google.com/googleplay/android-developer/answer/10964491)
 - Flutter overlays (considered, not chosen): [flutter_overlay_window](https://pub.dev/packages/flutter_overlay_window), [flutter_floatwing](https://pub.dev/packages/flutter_floatwing)
 - Animation: [Lottie vs Rive (Callstack)](https://callstack.com/blog/lottie-vs-rive-optimizing-mobile-app-animation), [Rive mascot state machines](https://dev.to/uianimation/engineering-interactive-mascots-with-rives-state-machine-and-runtime-architecture-4e2h)
+- Colour and gender: [Joe Hallock, Colour Assignment](https://www.joehallock.com/edu/COM498/preferences.html), [peer-reviewed colour preference study (PMC)](https://pmc.ncbi.nlm.nih.gov/articles/PMC4311615), [Martech Zone summary](https://martech.zone/male-female-colors/), [Louise Myers summary](https://louisem.com/467036/color-preference-by-gender)

@@ -56,6 +56,10 @@ class Fx {
 
     val active get() = items.isNotEmpty()
 
+    /** Particles follow the characters' size: tiny friends get tiny hearts (absolute sizes use [d]). */
+    var scale = 1f
+    fun d(px: Float) = px * scale
+
     fun spawn(kind: FxKind, x: Float, y: Float, size: Float, init: Particle.() -> Unit = {}): Particle {
         val p = if (spare.isNotEmpty()) spare.removeAt(spare.size - 1) else Particle()
         p.kind = kind; p.x = x; p.y = y; p.vx = 0f; p.vy = 0f; p.life = 0f; p.max = 1.2f
@@ -68,10 +72,10 @@ class Fx {
     fun burst(kind: FxKind, x: Float, y: Float, size: Float, n: Int, speed: Float, colors: IntArray? = null) {
         repeat(n) { i ->
             val a = Random.nextFloat() * 2f * PI.toFloat()
-            val sp = speed * (0.5f + Random.nextFloat() * 0.7f)
+            val sp = speed * scale * (0.5f + Random.nextFloat() * 0.7f)
             spawn(kind, x, y, size * (0.7f + Random.nextFloat() * 0.6f)) {
-                vx = cos(a) * sp; vy = sin(a) * sp - speed * 0.4f
-                gravity = if (kind == FxKind.CONFETTI || kind == FxKind.CRUMB) speed * 2.2f else 0f
+                vx = cos(a) * sp; vy = sin(a) * sp - speed * scale * 0.4f
+                gravity = if (kind == FxKind.CONFETTI || kind == FxKind.CRUMB) speed * scale * 2.2f else 0f
                 vr = (Random.nextFloat() - 0.5f) * 8f
                 rot = Random.nextFloat() * 6f
                 max = 0.8f + Random.nextFloat() * 0.6f
@@ -176,11 +180,11 @@ class Fx {
                 c.drawCircle(p.x, p.y, s * 0.2f, fill)
             }
             FxKind.PUFF -> {
+                // a soft dust wisp: small, translucent, no hard outline
                 val t = p.life / p.max
-                fill.color = withA(0xFFFFFFFF.toInt(), a * 0.9f)
-                stroke.color = withA(0xFFD8D0E8.toInt(), a); stroke.strokeWidth = s * 0.06f
-                val r = s * (0.3f + t * 0.5f)
-                c.drawCircle(p.x, p.y, r, fill); c.drawCircle(p.x, p.y, r, stroke)
+                fill.color = withA(0xFFF4F0FA.toInt(), a * 0.55f * (1f - t))
+                val r = s * (0.22f + t * 0.3f)
+                c.drawCircle(p.x, p.y, r, fill)
             }
             FxKind.SNOW -> {
                 fill.color = withA(0xFFFFFFFF.toInt(), a)
@@ -280,6 +284,8 @@ class Fx {
     }
 
     companion object {
+        fun easeOutCubic(t: Float): Float { val x = 1f - t.coerceIn(0f, 1f); return 1f - x * x * x }
+
         fun easeOutBack(t: Float): Float {
             val c1 = 1.70158f; val c3 = c1 + 1f
             val x = t - 1f

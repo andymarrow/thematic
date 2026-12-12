@@ -26,18 +26,20 @@ class CharacterRenderer {
         val eyeY: Float, val eyeX: Float, val eyeScale: Float = 1f,
     )
 
+    // Chibi proportions: roughly as tall as wide (never a wide loaf), big low-set eyes,
+    // the widest point low on the body so they sit heavy and cute.
     private fun geo(s: Species) = when (s) {
-        Species.CAT -> Geo(1.0f, 0.76f, 0.66f, 0.86f, 0.42f, 0.50f, 0.19f)
-        Species.BUNNY -> Geo(0.86f, 0.84f, 0.58f, 0.84f, 0.42f, 0.52f, 0.17f)
-        Species.BEAR -> Geo(0.96f, 0.84f, 0.60f, 0.84f, 0.45f, 0.50f, 0.18f)
-        Species.FROG -> Geo(1.06f, 0.70f, 0.62f, 0.88f, 0.40f, 0.10f, 0.25f, 1.05f)
-        Species.GHOST -> Geo(0.84f, 0.96f, 0.58f, 0.80f, 0.50f, 0.42f, 0.16f)
-        Species.BLOB -> Geo(1.04f, 0.66f, 0.60f, 0.90f, 0.36f, 0.55f, 0.18f)
-        Species.DINO -> Geo(0.92f, 0.86f, 0.62f, 0.84f, 0.44f, 0.46f, 0.17f)
-        Species.PENGUIN -> Geo(0.82f, 0.96f, 0.56f, 0.80f, 0.48f, 0.40f, 0.15f)
-        Species.FOX -> Geo(0.98f, 0.78f, 0.64f, 0.86f, 0.42f, 0.50f, 0.19f)
-        Species.AXOLOTL -> Geo(1.00f, 0.72f, 0.64f, 0.88f, 0.42f, 0.48f, 0.22f)
-        Species.CHICK -> Geo(0.90f, 0.86f, 0.56f, 0.84f, 0.46f, 0.46f, 0.16f)
+        Species.CAT -> Geo(0.90f, 0.84f, 0.64f, 0.86f, 0.44f, 0.54f, 0.175f, 1.06f)
+        Species.BUNNY -> Geo(0.80f, 0.88f, 0.58f, 0.84f, 0.44f, 0.56f, 0.155f, 1.06f)
+        Species.BEAR -> Geo(0.88f, 0.86f, 0.60f, 0.84f, 0.46f, 0.54f, 0.165f, 1.06f)
+        Species.FROG -> Geo(0.94f, 0.80f, 0.62f, 0.88f, 0.42f, 0.10f, 0.23f, 1.05f)
+        Species.GHOST -> Geo(0.80f, 0.98f, 0.58f, 0.80f, 0.50f, 0.46f, 0.15f, 1.04f)
+        Species.BLOB -> Geo(0.90f, 0.78f, 0.60f, 0.90f, 0.38f, 0.56f, 0.165f, 1.06f)
+        Species.DINO -> Geo(0.84f, 0.92f, 0.62f, 0.84f, 0.46f, 0.50f, 0.16f, 1.04f)
+        Species.PENGUIN -> Geo(0.78f, 0.98f, 0.56f, 0.80f, 0.48f, 0.44f, 0.14f, 1.04f)
+        Species.FOX -> Geo(0.88f, 0.84f, 0.64f, 0.86f, 0.44f, 0.54f, 0.17f, 1.06f)
+        Species.AXOLOTL -> Geo(0.90f, 0.80f, 0.64f, 0.88f, 0.44f, 0.52f, 0.20f, 1.04f)
+        Species.CHICK -> Geo(0.84f, 0.86f, 0.56f, 0.84f, 0.46f, 0.50f, 0.15f, 1.04f)
     }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -141,7 +143,9 @@ class CharacterRenderer {
         c.translate(0f, -pose.lift)
         c.rotate(pose.tilt, 0f, -pose.pivotY)
         val sq = pose.squash.coerceIn(-0.8f, 0.8f)
-        c.scale((1f + sq * 0.45f) * pose.facing, 1f - sq * 0.45f)
+        // volume-preserving squash & stretch (wider means shorter, never just fatter)
+        val sx = 1f + sq * 0.3f
+        c.scale(sx * pose.facing, 1f / sx)
         val alphaLayer = pose.alpha < 0.99f
         if (alphaLayer) c.saveLayerAlpha(-2f, -2.5f, 2f, 1f, (pose.alpha * 255).toInt())
 
@@ -294,17 +298,17 @@ class CharacterRenderer {
             Species.DINO -> {
                 val t = path()
                 t.moveTo(hw * 0.6f, -0.04f)
-                t.quadTo(hw + 0.18f, -0.02f, hw + 0.3f, -0.08f + sway * 0.06f)
-                t.quadTo(hw + 0.12f, -0.24f, hw * 0.55f, -0.38f)
+                t.quadTo(hw + 0.14f, -0.02f, hw + 0.23f, -0.09f + sway * 0.05f)
+                t.quadTo(hw + 0.09f, -0.22f, hw * 0.55f, -0.36f)
                 t.close()
                 back.add(piece(t, look.body))
             }
             Species.AXOLOTL -> {
                 val t = path()
-                rect.set(-0.2f, -0.075f, 0.2f, 0.075f)
+                rect.set(-0.15f, -0.065f, 0.15f, 0.065f)
                 t.addOval(rect, Path.Direction.CW)
-                m.setRotate(-18f + sway * 12f, 0f, 0f)
-                m.postTranslate(hw + 0.06f, -0.14f)
+                m.setRotate(-24f + sway * 12f, 0f, 0f)
+                m.postTranslate(hw + 0.02f, -0.15f)
                 t.transform(m)
                 back.add(piece(t, look.accent))
             }
@@ -742,7 +746,7 @@ class CharacterRenderer {
         if (blush > 0.02f) {
             fill.color = Colors.alpha(look.cheek, 0.45f + 0.4f * blush)
             val cy = if (look.species == Species.FROG) top + g.h * 0.5f else eyeY + 0.07f
-            val cx = if (look.species == Species.FROG) 0.3f else ex + 0.085f
+            val cx = if (look.species == Species.FROG) g.w * 0.31f else ex + 0.085f
             for (side in intArrayOf(-1, 1)) {
                 rect.set(side * cx - 0.05f, cy - 0.028f, side * cx + 0.05f, cy + 0.028f)
                 c.drawOval(rect, fill)

@@ -56,6 +56,13 @@ class InstalledApps(ctx: Context) : Engine.AppInfoSource {
 
     fun isInstalled(pkg: String) = all().any { it.pkg == pkg }
 
+    private val launchable = HashMap<String, Boolean>()
+
+    /** Real apps you open from the launcher (not screenshot UIs, dialogs or system overlays). */
+    fun isLaunchable(pkg: String): Boolean = launchable.getOrPut(pkg) {
+        all().any { it.pkg == pkg } || try { pm.getLaunchIntentForPackage(pkg) != null } catch (_: Throwable) { false }
+    }
+
     fun category(pkg: String): AppCategory {
         val ai = try { pm.getApplicationInfo(pkg, 0) } catch (_: Throwable) { null }
         return AppCategory.of(pkg, ai?.let { androidCategory(it) } ?: -1)

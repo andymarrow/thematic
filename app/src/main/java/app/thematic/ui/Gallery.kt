@@ -82,7 +82,9 @@ fun Engine.pinRow(w: Int, h: Int, density: Float, sizeDp: Float, baseline: Float
 fun Gallery(scope: AnimatedVisibilityScope) {
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     val settings by Store.settings.collectAsState()
+    val featured = featuredPacks(Themes.current)
     val packs = Packs.all.filter { filter == null || it.style.name == filter }
+        .sortedBy { p -> featured.indexOf(p.id).let { if (it < 0) 99 else it } }
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -93,12 +95,12 @@ fun Gallery(scope: AnimatedVisibilityScope) {
         item(span = StaggeredGridItemSpan.FullLine) {
             Column(Modifier.statusBarsPadding().padding(top = 18.dp, start = 6.dp, end = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("thematic", style = Type.h2, color = Ink.berry)
+                    Text(hd("thematic"), style = Type.h2, color = Ink.accent)
                     SpacerW(8.dp)
                     Tag("beta", Ink.sun)
                 }
                 SpacerH(6.dp)
-                Text("Who's moving into\nyour phone?", style = Type.hero, color = Ink.ink)
+                Text(hd("Who's moving into\nyour phone?"), style = Type.hero, color = Ink.ink)
                 SpacerH(8.dp)
                 Text("Pick a pack. They'll hang off your battery, nap on the clock, deliver your notifications and sit on your apps.", style = Type.body, color = Ink.soft)
                 SpacerH(14.dp)
@@ -108,7 +110,7 @@ fun Gallery(scope: AnimatedVisibilityScope) {
         item(span = StaggeredGridItemSpan.FullLine) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
                 item { Chip("All", filter == null) { filter = null } }
-                items(ArtStyle.entries) { s -> Chip(s.label, filter == s.name, color = Ink.berry) { filter = if (filter == s.name) null else s.name } }
+                items(ArtStyle.entries) { s -> Chip(s.label, filter == s.name, color = Ink.accent) { filter = if (filter == s.name) null else s.name } }
             }
         }
         itemsIndexed(packs, key = { _, p -> p.id }) { i, pack ->
@@ -131,8 +133,9 @@ private fun LiveCard(packId: String) {
         Modifier
             .fillMaxWidth()
             .padding(bottom = 6.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Ink.ink)
+            .themedEdge(Shapes.r(22), emphasis = true)
+            .clip(Shapes.r(22))
+            .background(Ink.strong)
             .squishy { nav.navigate("pack/${pack.id}") }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -145,9 +148,9 @@ private fun LiveCard(packId: String) {
         SpacerW(10.dp)
         Column(Modifier.weight(1f)) {
             Text(if (running) "Live on your phone" else "Not running yet", style = Type.tiny, color = if (running) Ink.mint else Ink.peach)
-            Text(pack.name, style = Type.h3, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(pack.name, style = Type.h3, color = Ink.onStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text("→", style = Type.h2, color = Ink.sun)
+        Text("→", style = Type.h2, color = Ink.onStrongAccent)
     }
 }
 
@@ -180,17 +183,18 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope) {
         if (shared != null) with(shared) {
             block = block.sharedBounds(rememberSharedContentState("pack-${pack.id}"), scope, resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.RemeasureToBounds)
         }
-        Box(block.clip(RoundedCornerShape(28.dp)).background(Color(pack.color))) {
-            // soft decorative circles
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 40.dp).height(90.dp).fillMaxWidth(0.5f).clip(RoundedCornerShape(topStartPercent = 100, bottomStartPercent = 100)).background(Color.White.copy(alpha = 0.12f)))
+        Box(block.themedEdge(Shapes.r(28)).clip(Shapes.r(28)).background(pack.bg())) {
+            // soft decorative circles (a colour bar in the darker themes)
+            if (Themes.current.pillRound) Box(Modifier.align(Alignment.TopEnd).padding(top = 40.dp).height(90.dp).fillMaxWidth(0.5f).clip(RoundedCornerShape(topStartPercent = 100, bottomStartPercent = 100)).background(Color.White.copy(alpha = 0.12f)))
+            else Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(4.dp).background(Color(pack.color)))
             Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Tag(pack.style.label, Color.White.copy(alpha = 0.85f))
-                    if (pack.isNew) Tag("NEW", Ink.ink, Color.White)
+                    Tag(pack.style.label, if (Ink.dark) Color(pack.color).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f), if (Ink.dark) Ink.ink else Ink.onPack)
+                    if (pack.isNew) Tag("NEW", Ink.accent, Ink.onAccent)
                 }
                 SpacerH(6.dp)
-                Text(pack.name, style = Type.h2, color = Color(pack.ink), maxLines = 2)
-                Text(pack.tagline, style = Type.small, color = Color(pack.ink).copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(hd(pack.name), style = Type.h2, color = pack.fg(), maxLines = 2)
+                Text(pack.tagline, style = Type.small, color = pack.fg().copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         // characters sitting on the top edge, bursting out of the card
@@ -200,8 +204,8 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope) {
             onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 34f, sz.height - 32f * density, 0.86f) },
         )
         if (Store.settings.value.packId == pack.id) {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 10.dp).clip(RoundedCornerShape(50)).background(Ink.ink).border(2.dp, Color.White, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                Text("wearing", style = Type.tiny, color = Color.White)
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 10.dp).clip(Shapes.pill).background(Ink.strong).border(2.dp, if (Ink.dark) Ink.accent else Color.White, Shapes.pill).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                Text("wearing", style = Type.tiny, color = Ink.onStrong)
             }
         }
     }

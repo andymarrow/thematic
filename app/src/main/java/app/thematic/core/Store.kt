@@ -7,6 +7,7 @@ import app.thematic.character.Packs
 import app.thematic.character.Spot
 import app.thematic.engine.Act
 import app.thematic.engine.Engine
+import app.thematic.engine.InApps
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +22,7 @@ data class Settings(
     val squad: List<SquadSlot> = emptyList(),
     val live: Boolean = false,
     val scale: Float = 1f,
-    val insideApps: Boolean = true,
+    val inApps: InApps = InApps.HIDE,
     val onAppIcons: Boolean = true,
     val reactNotifications: Boolean = true,
     val shakeToScatter: Boolean = true,
@@ -38,9 +39,11 @@ data class Settings(
     val calIconY: Float = 0f,     // dp nudge for app icon tops
     val onboarded: Boolean = false,
     val deviceScanned: Boolean = false,
+    val theme: String = "sweet",
+    val themePicked: Boolean = false,
 ) {
     fun engineConfig() = Engine.Config(
-        scale = scale, insideApps = insideApps,
+        scale = scale, inApps = inApps,
         disabled = disabled, favorites = favorites,
     )
 }
@@ -86,8 +89,8 @@ object Store {
             SquadSlot(s.substring(0, i), spot).takeIf { it.member != null }
         },
         live = sp.getBoolean("live", false),
-        scale = sp.getFloat("scale", 1f),
-        insideApps = sp.getBoolean("insideApps", true),
+        scale = sp.getFloat("scale2", 1f),
+        inApps = runCatching { InApps.valueOf(sp.getString("inApps", null)!!) }.getOrDefault(InApps.HIDE),
         onAppIcons = sp.getBoolean("onAppIcons", true),
         reactNotifications = sp.getBoolean("reactNotifs", true),
         shakeToScatter = sp.getBoolean("shake", true),
@@ -104,6 +107,8 @@ object Store {
         calIconY = sp.getFloat("calIY", 0f),
         onboarded = sp.getBoolean("onboarded", false),
         deviceScanned = sp.getBoolean("scanned", false),
+        theme = sp.getString("theme", "sweet") ?: "sweet",
+        themePicked = sp.getBoolean("themePicked", false),
     )
 
     fun update(f: (Settings) -> Settings) {
@@ -113,8 +118,8 @@ object Store {
             .putString("pack", n.packId)
             .putString("squad", n.squad.joinToString("|") { "${it.memberId}@${it.spot.name}" })
             .putBoolean("live", n.live)
-            .putFloat("scale", n.scale)
-            .putBoolean("insideApps", n.insideApps)
+            .putFloat("scale2", n.scale)
+            .putString("inApps", n.inApps.name)
             .putBoolean("onAppIcons", n.onAppIcons)
             .putBoolean("reactNotifs", n.reactNotifications)
             .putBoolean("shake", n.shakeToScatter)
@@ -131,6 +136,8 @@ object Store {
             .putFloat("calIY", n.calIconY)
             .putBoolean("onboarded", n.onboarded)
             .putBoolean("scanned", n.deviceScanned)
+            .putString("theme", n.theme)
+            .putBoolean("themePicked", n.themePicked)
             .apply()
     }
 

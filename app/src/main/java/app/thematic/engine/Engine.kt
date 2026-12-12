@@ -41,7 +41,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     data class Config(
         val scale: Float = 1f,
-        val insideApps: Boolean = true,
+        val inApps: InApps = InApps.HIDE,
         val disabled: Set<Act> = emptySet(),
         val favorites: List<String> = DEFAULT_FAVORITES,
     )
@@ -93,14 +93,22 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val old = pets.associateBy { it.id }
         pets.clear()
         members.forEachIndexed { i, (m, spot) ->
-            val p = old[m.id] ?: Pet(m, i).also { it.mode = Mode.ENTER; it.appear = 0f }
+            val p = old[m.id] ?: Pet(m, i).also { it.mode = Mode.HIDDEN; it.vis = 0f; it.appearDelay = i * 0.09f }
             p.member = m; p.look = m.look; p.spot = spot
             pets.add(p)
         }
         lastPlan = -1
     }
 
-    fun isBusy(): Boolean = pets.any { it.mode != Mode.PERCH || it.act != Act.IDLE && it.act != Act.SLEEP } || fx.active
+    fun isBusy(): Boolean = pets.any { it.mode != Mode.HIDDEN && (it.mode != Mode.PERCH || it.act != Act.IDLE && it.act != Act.SLEEP || it.vis < 1f) } || fx.active
+
+    /** Nobody on screen and nothing animating: the host can idle. */
+    fun isDormant(): Boolean = pets.all { it.mode == Mode.HIDDEN } && !fx.active
+
+    /** Hide instantly (screen turning off): no fade needed, nobody is looking. */
+    fun hideNow() {
+        for (p in pets) if (p.mode != Mode.DRAG) { p.mode = Mode.HIDDEN; p.vis = 0f; p.appearDelay = 0.03f + (p.index % 6) * 0.06f }
+    }
 
     /** Phone gravity in screen space (unit vector). */
     fun setGravity(x: Float, y: Float) {
@@ -114,12 +122,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     // Sizes
     // ------------------------------------------------------------------
 
-    private fun hangSize() = 48f * dp * config.scale
-    private fun sitSize() = 52f * dp * config.scale
-    private fun clingSize() = 50f * dp * config.scale
+    // Small by default: a charm on the status bar, a sticker on an app icon. Size presets scale these.
+    private fun hangSize() = 27f * dp * config.scale
+    private fun sitSize() = 30f * dp * config.scale
+    private fun clingSize() = 30f * dp * config.scale
     private fun tinySize(p: Pet): Float {
         val h = renderer.bodyHeight(p.look.species)
-        return (world.statusBarH * 0.82f / h).coerceIn(14f * dp, 34f * dp)
+        val s = config.scale.coerceIn(0.7f, 1.3f)
+        return (world.statusBarH * 0.6f * s / h).coerceIn(11f * dp, 26f * dp)
     }
 
     private fun halfW(p: Pet, size: Float = p.size) = renderer.bodyWidth(p.look.species) * size * 0.5f
@@ -133,7 +143,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val usedAnchors = HashSet<String>()
         val usedIcons = HashSet<String>()
         // keyboard pet
-        keyboardPet = if (world.keyboardTop != null) {
+        keyboardPet = if (world.keyboardTop != null && (config.inApps == InApps.FOLLOW || !world.knowsForeground)) {
             keyboardPet?.takeIf { it in pets } ?: pets.firstOrNull { it.spot == Spot.APPS || it.spot == Spot.ROAM }
                 ?: pets.firstOrNull { it.spot == Spot.NOTIFICATIONS } ?: pets.lastOrNull()
         } else null
@@ -150,9 +160,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             }
             return
         }
+        val inApp = world.knowsForeground && !world.onHomeScreen
         for (p in pets) {
             p.homeValid = false
             if (world.hideAll || world.landscape) continue
+            if (inApp && config.inApps == InApps.HIDE) continue
+            if (inApp && config.inApps == InApps.STATUS_BAR && (p.spot == Spot.APPS || p.spot == Spot.ROAM)) continue
             if (p === keyboardPet && world.keyboardTop != null) {
                 p.perch = Perch.SIT
                 p.targetSize = sitSize() * 0.85f
@@ -211,7 +224,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 }
                 Spot.APPS -> {
                     if (world.onHomeScreen && world.appIcons.isNotEmpty()) planIcon(p, usedIcons)
-                    else if (config.insideApps) planCling(p, 1) else p.homeValid = false
+                    else if (!world.onHomeScreen) planCling(p, 1) else p.homeValid = false
                 }
                 Spot.ROAM -> {
                     if (world.onHomeScreen) {
@@ -221,7 +234,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                             ?: (world.width * (0.15f + 0.7f * ((p.index * 0.37f + 0.2f) % 1f)))
                         p.homeY = world.floorY()
                         p.homeValid = true
-                    } else if (config.insideApps) planCling(p, -1) else p.homeValid = false
+                    } else planCling(p, -1)
                 }
             }
         }
@@ -257,6 +270,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.targetSize = size
         p.perch = Perch.SIT
         var icon = world.appIcons.firstOrNull { it.id == p.iconId }
+        // our icon left the screen (page swipe): fade over to the new one instead of leaping
+        if (icon == null && p.iconId != null && p.mode == Mode.PERCH && !p.wandered) p.teleport = true
         if (icon == null || icon.id in used) {
             val free = world.appIcons.filter { it.id !in used }
             icon = config.favorites.firstNotNullOfOrNull { f -> free.firstOrNull { it.pkg == f } }
@@ -292,6 +307,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     fun step(dtIn: Float) {
         val dt = dtIn.coerceIn(0f, 0.05f)
         time += dt
+        fx.scale = ((if (pins != null) pinSize else sitSize()) / (42f * dp)).coerceIn(0.55f, 1.6f)
         sinceAnyTouch += dt
         if (lastPlan != world.version || (time * 2f).toInt() != ((time - dt) * 2f).toInt()) {
             planAll(); lastPlan = world.version
@@ -310,22 +326,33 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.joy = (p.joy - dt * 0.0035f).coerceIn(0f, 100f)
         p.energy = if (p.act == Act.SLEEP) (p.energy + dt * 0.05f).coerceAtMost(100f) else (p.energy - dt * 0.003f).coerceAtLeast(0f)
 
-        // visibility
-        if (!p.homeValid && p.mode != Mode.DRAG && p.mode != Mode.FALL) {
-            if (p.mode != Mode.HIDDEN) {
-                fx.spawn(FxKind.PUFF, p.x, p.y - bodyH(p) * 0.5f, p.size * 0.8f) { max = 0.45f }
+        // visibility: soft fades only. Hidden characters keep their spot, needs and mood,
+        // so leaving an app or unlocking the phone brings them straight back where they were.
+        val wanted = (p.homeValid && !p.teleport) || p.mode == Mode.DRAG || p.mode == Mode.FALL
+        if (p.mode == Mode.HIDDEN) {
+            if (!p.homeValid) return
+            p.teleport = false
+            if (p.appearDelay > 0f) { p.appearDelay -= dt; return }
+            appear(p)
+        } else if (!wanted) {
+            p.vis -= dt * 6.5f
+            if (p.vis <= 0f) {
+                p.vis = 0f
                 p.mode = Mode.HIDDEN; p.modeT = 0f
+                p.appearDelay = if (p.teleport) 0.05f else 0.03f + (p.index % 6) * 0.06f
             }
             return
         }
-        if (p.mode == Mode.HIDDEN && p.homeValid) enter(p)
 
         // size eases towards its target (status bar <-> app icon sizes)
         p.size += (p.targetSize - p.size) * (1f - Math.pow(0.0005, dt.toDouble()).toFloat())
         if (p.mode == Mode.ENTER) {
-            p.appear = (p.appear + dt * 2.6f).coerceAtMost(1f)
+            p.appear = (p.appear + dt * 3.4f).coerceAtMost(1f)
+            p.vis = Fx.easeOutCubic(p.appear)
             p.x = p.homeX; p.y = p.homeY
-            if (p.appear >= 1f) { p.mode = Mode.PERCH; p.modeT = 0f; p.kick(0.8f) }
+            if (p.appear >= 1f) { p.vis = 1f; p.mode = Mode.PERCH; p.modeT = 0f; p.kick(0.35f) }
+        } else if (p.vis < 1f) {
+            p.vis = (p.vis + dt * 4f).coerceAtMost(1f)
         }
 
         when (p.mode) {
@@ -374,12 +401,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         bounds(p, p.bounds)
     }
 
-    private fun enter(p: Pet) {
-        p.mode = Mode.ENTER; p.modeT = 0f; p.appear = 0f
+    /** Quietly fade in at home: no puffs, no sparkles, no pop. */
+    private fun appear(p: Pet) {
+        p.mode = Mode.ENTER; p.modeT = 0f; p.appear = 0f; p.vis = 0f
         p.size = p.targetSize
-        p.x = p.homeX; p.y = p.homeY
-        fx.spawn(FxKind.PUFF, p.homeX, p.homeY - bodyH(p, p.targetSize) * 0.4f, p.targetSize * 0.9f) { max = 0.5f }
-        fx.burst(FxKind.SPARK, p.homeX, p.homeY - bodyH(p, p.targetSize) * 0.5f, 10f * dp, 5, 160f * dp)
+        p.x = p.homeX; p.y = p.homeY; p.vx = 0f; p.vy = 0f
+        p.spin = 0f; p.squash = 0f; p.squashV = 0f; p.swingV = 0f
+        p.swing = if (p.perch == Perch.HANG) atan2(gx, gy) else 0f
+        p.wandered = false; p.teleport = false
+        p.bubble = null
     }
 
     private fun stepPerch(p: Pet, dt: Float) {
@@ -387,7 +417,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val dy = p.homeY - p.y
         val d = hypot(dx, dy)
         if (d > 36f * dp && p.recover <= 0f) {
-            jumpTo(p, p.homeX, p.homeY, spin = false)
+            // knocked off (or a short hop between icons): jump back. Otherwise the spot itself
+            // moved (status bar re-read, new home page): fade out here and fade in there.
+            val shortHop = p.perch == Perch.SIT && p.homeY > world.statusBarH * 2.5f && p.y > world.statusBarH * 2.5f && d < world.width * 0.45f
+            if (p.wandered || shortHop) jumpTo(p, p.homeX, p.homeY, spin = false) else p.teleport = true
             return
         }
         val f = 1f - Math.pow(0.0004, dt.toDouble()).toFloat()
@@ -449,6 +482,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.spin = p.jumpSpin * t * 360f
         if (t >= 1f) {
             p.mode = Mode.PERCH; p.modeT = 0f; p.spin = 0f
+            p.wandered = false
             p.kick(2.2f)
             p.swingV += (p.jx1 - p.jx0).sign * 2f
             fx.spawn(FxKind.PUFF, p.x, p.y, p.size * 0.35f) { max = 0.35f }
@@ -457,6 +491,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     fun fall(p: Pet, vx: Float, vy: Float) {
         p.vx = vx; p.vy = vy
+        p.wandered = true
         p.mode = Mode.FALL; p.modeT = 0f
         p.iconId = p.iconId // keep preference
     }
@@ -490,7 +525,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun wallHit(p: Pet) {
-        if (abs(p.vx) > 900f * dp) fx.burst(FxKind.STAR, p.x, p.y - bodyH(p) * 0.6f, 10f * dp, 4, 220f * dp)
+        if (abs(p.vx) > 900f * dp) fx.burst(FxKind.STAR, p.x, p.y - bodyH(p) * 0.6f, fx.d(10f * dp), 4, 220f * dp)
     }
 
     private fun land(p: Pet, ly: Float) {
@@ -517,7 +552,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     fun petAt(x: Float, y: Float): Pet? {
         for (i in pets.indices.reversed()) {
             val p = pets[i]
-            if (p.mode == Mode.HIDDEN) continue
+            if (p.mode == Mode.HIDDEN || p.vis < 0.5f) continue
             if (p.bounds.contains(x, y)) return p
         }
         return null
@@ -534,15 +569,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (p.hunger < 45f) { feed(p); return }
         if (p.act == Act.SLEEP) {
             p.setAct(Act.SURPRISED, 1.2f)
-            fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p, 14f * dp), 22f * dp) { max = 1f }
+            fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p, 14f * dp), fx.d(22f * dp)) { max = 1f }
             return
         }
         if (tapCount >= 3) {
             p.setAct(Act.LOVE, 2.2f)
-            fx.burst(FxKind.HEART, p.headX(), p.headY(), 14f * dp, 6, 160f * dp)
+            fx.burst(FxKind.HEART, p.headX(), p.headY(), fx.d(14f * dp), 6, 160f * dp)
         } else {
             p.setAct(Act.GIGGLE, 1.1f)
-            repeat(2) { fx.spawn(FxKind.HEART, p.headX() + (Random.nextFloat() - 0.5f) * 30f * dp, p.headY(), 12f * dp) { vy = -90f * dp; max = 1.1f } }
+            repeat(2) { fx.spawn(FxKind.HEART, p.headX() + (Random.nextFloat() - 0.5f) * 30f * dp, p.headY(), fx.d(12f * dp)) { vy = -90f * dp; max = 1.1f } }
         }
         p.joy = (p.joy + 4f).coerceAtMost(100f)
     }
@@ -557,12 +592,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             p.swingV += 6f
             p.setAct(Act.CELEBRATE, 1.2f)
         }
-        fx.burst(FxKind.STAR, p.headX(), p.headY(), 12f * dp, 5, 200f * dp)
+        fx.burst(FxKind.STAR, p.headX(), p.headY(), fx.d(12f * dp), 5, 200f * dp)
     }
 
     fun pickUp(p: Pet, x: Float, y: Float) {
         touched(p)
         p.mode = Mode.DRAG; p.modeT = 0f
+        p.wandered = true; p.teleport = false; p.vis = max(p.vis, 0.6f)
         p.dragX = x; p.dragY = y; p.dragPrevX = x
         p.setAct(if (p.joy > 50f) Act.GIGGLE else Act.SURPRISED, 0f)
         p.kick(-2f)
@@ -616,7 +652,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.joy = (p.joy + 10f).coerceAtMost(100f)
         p.setAct(Act.EAT, 2.6f, food)
         p.kick(2f)
-        fx.burst(FxKind.CRUMB, p.headX(), p.headY() + bodyH(p) * 0.4f, 10f * dp, 6, 120f * dp)
+        fx.burst(FxKind.CRUMB, p.headX(), p.headY() + bodyH(p) * 0.4f, fx.d(10f * dp), 6, 120f * dp)
     }
 
     fun feedAll() { pets.forEach { if (it.mode != Mode.HIDDEN) feed(it) } }
@@ -685,7 +721,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 p.iconId != null && r < 0.3f -> {
                     // hop over to another app
                     val others = world.appIcons.filter { it.id != p.iconId && pets.none { q -> q.iconId == it.id } }
-                    others.randomOrNull()?.let { p.iconId = it.id; lastPlan = -1 }
+                    // a deliberate hop: jump there (wandered), never the fade used when the screen itself changes
+                    others.randomOrNull()?.let { p.iconId = it.id; p.wandered = true; lastPlan = -1 }
                 }
                 p.iconId != null && r < 0.5f -> {
                     val ic = world.anchor(p.iconId)
@@ -746,7 +783,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 battery = e.level; charging = e.charging
                 if (!wasLow && battery <= 20 && !charging) pick(Spot.BATTERY)?.let { p ->
                     p.setAct(Act.TIRED, 3f, Prop.BATTERY, tint = 0xFFFF5A6E.toInt())
-                    fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p, 14f * dp), 22f * dp) { max = 1.4f }
+                    fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p, 14f * dp), fx.d(22f * dp)) { max = 1.4f }
                 }
                 if (battery >= 100 && charging) pick(Spot.BATTERY)?.let { it.setAct(Act.CELEBRATE, 3f); confetti(it) }
             }
@@ -755,7 +792,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 pick(Spot.BATTERY)?.let { p ->
                     p.setAct(Act.CELEBRATE, 2.6f, Prop.PLUG)
                     p.kick(3f)
-                    fx.burst(FxKind.BOLT, p.headX(), p.headY(), 16f * dp, 6, 260f * dp)
+                    fx.burst(FxKind.BOLT, p.headX(), p.headY(), fx.d(16f * dp), 6, 260f * dp)
                 }
                 pets.forEach { if (it.spot != Spot.BATTERY && it.mode == Mode.PERCH) { it.kick(2f); lookAtBattery(it) } }
             }
@@ -769,10 +806,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val p = pick(Spot.SIGNAL)
                 if (was && !connected && p != null) {
                     p.setAct(Act.SEARCH, 6f, Prop.BINOCULARS)
-                    fx.spawn(FxKind.QUESTION, p.headX(), overHead(p), 22f * dp) { max = 2f }
+                    fx.spawn(FxKind.QUESTION, p.headX(), overHead(p), fx.d(22f * dp)) { max = 2f }
                 } else if (!was && connected && p != null) {
                     p.setAct(Act.CELEBRATE, 2f)
-                    fx.burst(FxKind.SPARK, p.headX(), p.headY(), 12f * dp, 8, 200f * dp)
+                    fx.burst(FxKind.SPARK, p.headX(), p.headY(), fx.d(12f * dp), 8, 200f * dp)
                 }
             }
             is PhoneEvent.Notification -> {
@@ -782,7 +819,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val prop = if (e.category == AppCategory.SOCIAL || e.category == AppCategory.PHOTO_SOCIAL) Prop.HEART else Prop.LETTER
                 p.setAct(Act.DELIVER, 4.5f, if (prop == Prop.HEART && icon != null) Prop.LETTER else prop, icon, tint = e.category.tint)
                 p.kick(3f)
-                fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p), 22f * dp) { max = 1.2f }
+                fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p), fx.d(22f * dp)) { max = 1.2f }
                 pets.forEach { if (it !== p) { it.lookTX = sign(p.x - it.x); it.lookTY = 0.3f } }
             }
             is PhoneEvent.AppOpened -> {
@@ -793,7 +830,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 when (e.category) {
                     AppCategory.PHOTO_SOCIAL, AppCategory.CAMERA -> {
                         if (allowed(Act.POSE)) p.setAct(Act.POSE, 2.6f, Prop.CAMERA, icon, tint = e.category.tint)
-                        fx.spawn(FxKind.FLASH, p.headX(), p.headY(), 30f * dp) { max = 0.5f }
+                        fx.spawn(FxKind.FLASH, p.headX(), p.headY(), fx.d(30f * dp)) { max = 0.5f }
                     }
                     AppCategory.AI -> if (allowed(Act.THINK)) p.setAct(Act.THINK, 3.5f, Prop.SPARKLE, icon, tint = e.category.tint)
                     AppCategory.MUSIC -> if (allowed(Act.DANCE)) p.setAct(Act.DANCE, 4f, Prop.MUSIC, icon, tint = e.category.tint)
@@ -807,7 +844,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 pets.firstOrNull { q -> world.anchor(q.iconId)?.pkg == e.pkg }?.let { p ->
                     p.setAct(Act.CELEBRATE, 1.2f)
                     jumpTo(p, p.x, p.y, spin = true); p.jH = 90f * dp
-                    fx.burst(FxKind.SPARK, p.headX(), p.headY(), 12f * dp, 6, 220f * dp)
+                    fx.burst(FxKind.SPARK, p.headX(), p.headY(), fx.d(12f * dp), 6, 220f * dp)
                 }
             }
             PhoneEvent.HomeScreen -> { lastPlan = -1 }
@@ -829,7 +866,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             is PhoneEvent.Keyboard -> { world.keyboardTop = e.top; world.version++ }
             PhoneEvent.Typing -> keyboardPet?.let { p ->
                 p.kick(0.6f)
-                if (Random.nextFloat() < 0.15f) fx.spawn(FxKind.SPARK, p.x + (Random.nextFloat() - 0.5f) * 40f * dp, p.y + 10f * dp, 9f * dp) { vy = -60f * dp; max = 0.6f }
+                if (Random.nextFloat() < 0.15f) fx.spawn(FxKind.SPARK, p.x + (Random.nextFloat() - 0.5f) * 40f * dp, p.y + 10f * dp, fx.d(9f * dp)) { vy = -60f * dp; max = 0.6f }
             }
             is PhoneEvent.Scrolling -> pets.forEach { if (it.act == Act.IDLE) it.lookTY = if (e.amount > 0f) 1f else -1f }
             is PhoneEvent.Hour -> pick(Spot.CLOCK)?.let { p ->
@@ -864,11 +901,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             fall(p, (Random.nextFloat() - 0.5f) * 900f * dp, -(300f + Random.nextFloat() * 500f) * dp)
             p.setAct(Act.SURPRISED, 0f)
         }
-        fx.burst(FxKind.STAR, world.width / 2f, world.statusBarH * 2f, 12f * dp, 6, 260f * dp)
+        fx.burst(FxKind.STAR, world.width / 2f, world.statusBarH * 2f, fx.d(12f * dp), 6, 260f * dp)
     }
 
     fun confetti(p: Pet) {
-        fx.burst(FxKind.CONFETTI, p.headX(), p.headY(), 10f * dp, 18, 360f * dp,
+        fx.burst(FxKind.CONFETTI, p.headX(), p.headY(), fx.d(10f * dp), 18, 360f * dp,
             intArrayOf(0xFFFF6B8B.toInt(), 0xFFFFC93C.toInt(), 0xFF7ED37F.toInt(), 0xFF7FB2FF.toInt(), 0xFF9C7BF0.toInt()))
     }
 
@@ -930,7 +967,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 }
                 Perch.NAP -> {
                     po.legsHidden = true
-                    po.squash += 0.26f
+                    po.squash += 0.1f
                     po.armL = 70f; po.armR = 70f
                     po.mouth = Mouth.SMILE
                     po.tilt = -Math.toDegrees(p.swing.toDouble()).toFloat() * 0.5f
@@ -1024,7 +1061,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Act.EXHAUSTED -> {
                 po.eyes = if (sin(t * 0.8f) > 0f) Eyes.X else Eyes.TIRED; po.mouth = Mouth.WAVY; po.sweat = 1f; po.earDroop = 1f
                 if (p.perch == Perch.HANG) { po.armR = 10f; po.armLenR = 0f; po.walkAmt = 0f; po.armLenL = 0.6f }
-                else po.squash += 0.25f
+                else po.squash += 0.12f
             }
             Act.ALERT, Act.SURPRISED -> { po.eyes = Eyes.WIDE; po.mouth = Mouth.OPEN; if (p.perch != Perch.HANG && p.mode == Mode.PERCH) { po.armL = 120f; po.armR = 120f } }
             Act.LOVE -> { po.eyes = Eyes.HEART; po.mouth = Mouth.CAT; po.blush = 1f }
@@ -1084,29 +1121,34 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     private fun bounds(p: Pet, out: RectF) {
         val s = p.size
-        val w = max(halfW(p) * 1.05f, 22f * dp)
+        val w = max(halfW(p) * 1.1f, 18f * dp)
         val h = bodyH(p)
         when {
             p.mode == Mode.PERCH && p.perch == Perch.HANG -> out.set(p.x - w, p.y - renderer.hangReach(p.look, p.pose) * s - 4f * dp, p.x + w, p.y + 6f * dp)
             p.mode == Mode.PERCH && p.perch == Perch.CLING ->
                 if (p.clingSide == 1) out.set(p.x - h * 1.25f, p.y - w, p.x, p.y + w) else out.set(p.x, p.y - w, p.x + h * 1.25f, p.y + w)
-            else -> out.set(p.x - w, p.y - max(h * 1.3f, 44f * dp), p.x + w, p.y + 0.1f * s)
+            else -> out.set(p.x - w, p.y - max(h * 1.3f, 36f * dp), p.x + w, p.y + 0.1f * s)
         }
     }
 
     fun draw(c: Canvas) {
         for (p in pets) {
-            if (p.mode == Mode.HIDDEN) continue
-            val pop = if (p.mode == Mode.ENTER) Fx.easeOutBack(p.appear) else 1f
+            if (p.mode == Mode.HIDDEN || p.vis <= 0.01f) continue
+            // fade + a touch of scale and settle: calm, like a widget easing in
+            val pop = 0.9f + 0.1f * p.vis
             val s = p.size * pop
             if (s < 1f) continue
+            val settle = if (p.mode == Mode.ENTER && p.perch != Perch.CLING) (1f - p.vis) * 5f * dp else 0f
             // shadow when standing on something
             if ((p.mode == Mode.PERCH || p.mode == Mode.WALK) && p.perch == Perch.SIT && p.y > world.statusBarH * 1.5f) {
                 val sw = halfW(p) * 0.8f * pop
                 tmpRect.set(p.x - sw, p.y - sw * 0.14f, p.x + sw, p.y + sw * 0.14f)
+                shadow.alpha = (0x22 * p.vis).toInt()
                 c.drawOval(tmpRect, shadow)
             }
-            renderer.draw(c, p.look, p.pose, p.x, p.y, s, time)
+            p.pose.alpha = p.vis
+            renderer.draw(c, p.look, p.pose, p.x, p.y - settle, s, time)
+            if (p.vis < 0.95f) continue
             // bubbles for things the character can't hold
             val needBubble = p.actProp != Prop.NONE && p.pose.prop == Prop.NONE && p.act != Act.IDLE
             val textBubble = p.actText != null && p.actProp == Prop.NONE
@@ -1115,7 +1157,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 b.prop = if (needBubble) (if (p.actProp == Prop.PLUG) Prop.BATTERY else p.actProp) else Prop.NONE
                 b.icon = p.actIcon; b.text = p.actText; b.tint = p.actTint
                 b.life = p.actT; b.max = if (p.actDur > 0f) p.actDur else 3f
-                val bs = max(28f * dp, p.size * 0.55f)
+                val bs = max(20f * dp, p.size * 0.62f)
                 val bx = (p.headX() + p.size * 0.55f * (if (p.x > world.width * 0.7f) -1f else 1f)).coerceIn(bs, world.width - bs)
                 var by = p.headY() - bs * 0.35f
                 if (p.perch == Perch.HANG && p.mode == Mode.PERCH) by = p.y + bs * 1.2f

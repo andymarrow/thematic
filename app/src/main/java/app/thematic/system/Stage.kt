@@ -82,6 +82,12 @@ class Stage(
     private var fullscreen = false
     private var ownApp = false
     private var locked = false
+    // characters wait for the first real look at the screen, then fade in once (no flicker)
+    private var warm = a11y == null
+    private var sbMissingSince = 0L
+    private var emptyIconScans = 0
+    private var drewEmpty = false
+    private val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
 
     init {
         val tf = ResourcesCompat.getFont(ctx, R.font.fredoka_semibold)
@@ -100,6 +106,9 @@ class Stage(
         }
         try { wm.addView(view, lp) } catch (t: Throwable) { return }
         attached = true
+        world.knowsForeground = a11y != null
+        world.onHomeScreen = true
+        main.postDelayed({ if (!warm) { warm = true; updateHidden() } }, 1500)
         measureWorld()
         applySettings(Store.settings.value)
         scope.launch { Store.settings.collectLatest { applySettings(it) } }
@@ -138,15 +147,23 @@ class Stage(
 
     /** Tests drive frames by hand instead of through Choreographer. */
     var manualFrames = false
+    /** Overridable for tests (Robolectric has no launcher apps). */
+    var isLaunchable: (String) -> Boolean = { apps.isLaunchable(it) }
+    var isHome: (String) -> Boolean = { it in apps.homePackages }
     fun frameAt(nanos: Long) { if (running) frame.doFrame(nanos) }
 
     private fun onScreen(on: Boolean) {
         screenOn = on
-        if (on) { refreshLock(); resume() } else { pause(); saveNeeds() }
+        if (on) { refreshLock(); resume() } else {
+            pause(); saveNeeds()
+            if (settings.hideOnLockScreen) {
+                // nobody is looking: hide instantly so they don't fade out on the lock screen
+                locked = true; updateHidden(); engine.hideNow(); view.invalidate()
+            }
+        }
     }
 
     private fun refreshLock() {
-        val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         locked = km.isKeyguardLocked
         updateHidden()
     }
@@ -227,32 +244,53 @@ class Stage(
 
     /** Results from [AnchorScanner]. Screen coordinates. */
     fun onScan(res: AnchorScanner.Result) {
-        if (res.statusBarFound) {
-            statusSeen = true
-            if (res.status.isNotEmpty()) liveStatus = res.status
-            fullscreen = false
-            if (res.statusBarBottom > world.statusBarH * 0.6f && res.statusBarBottom < world.statusBarH * 1.6f) world.statusBarH = res.statusBarBottom.toFloat()
-        } else if (statusSeen) {
-            // we've seen the status bar before; now it's gone -> immersive / fullscreen
-            fullscreen = res.keyboardTop == null
-        }
-        pushStatus()
-        val iconDy = settings.calIconY * world.dp
-        val onHome = res.launcherVisible && settings.onAppIcons
-        world.onHomeScreen = res.launcherVisible
-        val icons = if (onHome) res.icons.map { a -> val r = RectF(a.rect); r.offset(-ox.toFloat(), iconDy - oy); a.copy(rect = r) } else emptyList()
-        if (icons.map { it.id } != world.appIcons.map { it.id } || icons.zip(world.appIcons).any { (a, b) -> abs(a.rect.top - b.rect.top) > 4f }) {
-            world.appIcons = icons
-            world.version++
+        res.activePkg?.let { if (it != "com.android.systemui") onForeground(it) }
+        // the lock screen has its own status bar and hides the launcher: keep what we know
+        val keyguard = try { km.isKeyguardLocked } catch (_: Throwable) { false }
+        if (!keyguard) {
+            if (res.statusBarFound) {
+                statusSeen = true
+                sbMissingSince = 0L
+                if (res.status.isNotEmpty()) liveStatus = res.status
+                fullscreen = false
+                if (res.statusBarBottom > world.statusBarH * 0.6f && res.statusBarBottom < world.statusBarH * 1.6f) world.statusBarH = res.statusBarBottom.toFloat()
+            } else if (statusSeen && !world.onHomeScreen && res.keyboardTop == null) {
+                // the status bar vanished inside an app: only call it fullscreen once a second look agrees
+                val now = SystemClock.uptimeMillis()
+                if (sbMissingSince == 0L) {
+                    sbMissingSince = now
+                    main.postDelayed({ requestScan?.invoke() }, 900)
+                } else if (now - sbMissingSince >= 700) fullscreen = true
+            }
+            pushStatus()
+            updateIcons(res)
         }
         val kb = res.keyboardTop?.let { (it - oy).toFloat() }
         if (kb != world.keyboardTop) { engine.onEvent(PhoneEvent.Keyboard(kb)) }
+        warm = true
         updateHidden()
     }
 
+    private fun updateIcons(res: AnchorScanner.Result) {
+        if (!settings.onAppIcons) {
+            if (world.appIcons.isNotEmpty()) { world.appIcons = emptyList(); world.version++ }
+            return
+        }
+        // only trust scans that actually show the home screen; one empty read (mid-animation) isn't enough
+        if (!(res.launcherVisible || (world.onHomeScreen && res.icons.isNotEmpty()))) return
+        if (res.icons.isEmpty() && ++emptyIconScans < 2) return
+        emptyIconScans = 0
+        val iconDy = settings.calIconY * world.dp
+        val icons = res.icons.map { a -> val r = RectF(a.rect); r.offset(-ox.toFloat(), iconDy - oy); a.copy(rect = r) }
+        val same = icons.size == world.appIcons.size && icons.zip(world.appIcons).all { (a, b) ->
+            a.id == b.id && abs(a.rect.top - b.rect.top) <= 4f && abs(a.rect.left - b.rect.left) <= 4f
+        }
+        if (!same) { world.appIcons = icons; world.version++ }
+    }
+
     private fun updateHidden() {
-        val hide = ownApp || (fullscreen && settings.hideInFullscreen) || (locked && settings.hideOnLockScreen) || !settings.live
-        if (hide != world.hideAll) { world.hideAll = hide; world.version++ }
+        val hide = !warm || ownApp || (fullscreen && settings.hideInFullscreen) || (locked && settings.hideOnLockScreen) || !settings.live
+        if (hide != world.hideAll) { world.hideAll = hide; world.version++; resume() }
     }
 
     // ---------------------------------------------------------------- events
@@ -278,19 +316,28 @@ class Stage(
 
     fun onForeground(pkg: String) {
         if (pkg == lastPkg) return
-        lastPkg = pkg
-        val own = pkg == ctx.packageName
-        if (own != ownApp) { ownApp = own; updateHidden() }
-        if (own) return
-        if (pkg in apps.homePackages) {
-            world.onHomeScreen = true; world.foregroundPkg = null
-            engine.onEvent(PhoneEvent.HomeScreen)
+        if (pkg == ctx.packageName) {
+            lastPkg = pkg
+            if (!ownApp) { ownApp = true; updateHidden() }
             return
         }
-        if (pkg == "com.android.systemui" || pkg.contains("inputmethod") || pkg.contains("keyboard")) return
-        world.onHomeScreen = false
-        world.appIcons = emptyList()
-        world.version++
+        val home = isHome(pkg)
+        // screenshot previews, permission dialogs, keyboards and other overlays aren't "apps":
+        // leave the squad exactly where it is
+        if (!home && (pkg == "com.android.systemui" || pkg.contains("inputmethod") || pkg.contains("keyboard") || !isLaunchable(pkg))) return
+        lastPkg = pkg
+        if (ownApp) { ownApp = false; updateHidden() }
+        if (home) {
+            world.foregroundPkg = null
+            if (!world.onHomeScreen) {
+                world.onHomeScreen = true; fullscreen = false; sbMissingSince = 0L
+                world.version++
+                updateHidden()
+                engine.onEvent(PhoneEvent.HomeScreen)
+            }
+            return
+        }
+        if (world.onHomeScreen) { world.onHomeScreen = false; world.version++ }
         val cat = apps.category(pkg)
         event(PhoneEvent.AppOpened(pkg, apps.label(pkg), cat))
     }
@@ -331,9 +378,11 @@ class Stage(
         override fun doFrame(nanos: Long) {
             if (!running) return
             if (!manualFrames) Choreographer.getInstance().postFrameCallback(this)
-            // battery saver: ~30 fps, idle: ~40 fps, busy: full rate
+            // battery saver: ~30 fps, idle: ~40 fps, busy: full rate, nobody on screen: 20 fps of bookkeeping, no drawing
             val busy = engine.isBusy()
+            val dormant = engine.isDormant()
             val skip = when {
+                dormant -> 2
                 settings.batterySaver -> if (busy) 1 else 2
                 !busy -> 1
                 else -> 0
@@ -344,7 +393,7 @@ class Stage(
             lastFrame = nanos
             if (!screenOn) return
             engine.step(dt)
-            view.invalidate()
+            if (!dormant || !drewEmpty) { view.invalidate(); drewEmpty = dormant }
             frameNo++
             if (frameNo % 3 == 0L) syncPads()
             saveT += dt
@@ -388,7 +437,7 @@ class Stage(
     private fun syncPads() {
         val alive = HashSet<String>()
         for (p in engine.pets) {
-            val visible = p.mode != Mode.HIDDEN && !world.hideAll && p.appear > 0.5f
+            val visible = p.mode != Mode.HIDDEN && !world.hideAll && p.vis > 0.5f
             if (!visible) continue
             alive += p.id
             val pad = pads.getOrPut(p.id) { Pad(p) }

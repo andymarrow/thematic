@@ -73,6 +73,8 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
     )
     var confetti by remember { mutableStateOf<Long?>(null) }
     val co = rememberCoroutineScope()
+    // the preview phone shows exactly the size they'll be on your real phone
+    androidx.compose.runtime.SideEffect { rig.engine.config = rig.engine.config.copy(scale = settings.scale) }
 
     Box(Modifier.fillMaxSize().background(Ink.cream)) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 130.dp)) {
@@ -82,21 +84,26 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                     if (shared != null) with(shared) {
                         header = header.sharedBounds(rememberSharedContentState("pack-${pack.id}"), scope, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds)
                     }
-                    Box(header.clip(RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp)).background(Color(pack.color))) {
+                    Box(header.clip(Shapes.bottom(40)).background(pack.bg())) {
+                        if (!Themes.current.pillRound) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(pack.color)))
                         Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
                             Box(
-                                Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.85f)).squishy { nav.popBackStack() },
+                                Modifier.size(44.dp).themedEdge(if (Themes.current.pillRound) CircleShape else Shapes.pill)
+                                    .clip(if (Themes.current.pillRound) CircleShape else Shapes.pill)
+                                    .background(if (Ink.dark) Ink.card else Color.White.copy(alpha = 0.85f)).squishy { nav.popBackStack() },
                                 contentAlignment = Alignment.Center,
                             ) { Text("←", style = Type.h2, color = Ink.ink) }
                             SpacerH(14.dp)
+                            val tagBg = if (Ink.dark) Color(pack.color).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.9f)
+                            val tagFg = if (Ink.dark) Ink.ink else Ink.onPack
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Tag(pack.style.label.uppercase(), Color.White.copy(alpha = 0.9f))
-                                Tag("${pack.members.size} FRIENDS", Color.White.copy(alpha = 0.9f))
-                                if (pack.isNew) Tag("NEW", Ink.ink, Color.White)
+                                Tag(pack.style.label.uppercase(), tagBg, tagFg)
+                                Tag("${pack.members.size} FRIENDS", tagBg, tagFg)
+                                if (pack.isNew) Tag("NEW", Ink.accent, Ink.onAccent)
                             }
                             SpacerH(8.dp)
-                            Text(pack.name, style = Type.hero, color = Color(pack.ink))
-                            Text(pack.tagline, style = Type.body, color = Color(pack.ink).copy(alpha = 0.8f))
+                            Text(hd(pack.name), style = Type.hero, color = pack.fg())
+                            Text(pack.tagline, style = Type.body, color = pack.fg().copy(alpha = 0.8f))
                         }
                     }
                 }
@@ -106,6 +113,13 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                     PhonePreview(rig)
                     SpacerH(14.dp)
                     Text("Try it! Tap, double-tap, drag & fling them.\nTilt or shake your real phone too.", style = Type.small, color = Ink.soft, textAlign = TextAlign.Center)
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = 18.dp).offset(y = (-56).dp)) {
+                    SectionTitle("How big?", sub = "Live in the preview above, and on your phone")
+                    SpacerH(10.dp)
+                    SizePicker(settings.scale) { v -> Store.update { it.copy(scale = v) } }
                 }
             }
             item {
@@ -145,7 +159,7 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                     SpacerH(10.dp)
                     for (m in pack.members) {
                         Row(
-                            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(Ink.card).padding(14.dp),
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp).themedEdge(Shapes.r(18)).clip(Shapes.r(18)).background(Ink.card).padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(m.spot.emoji, style = Type.h2)
@@ -154,7 +168,7 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                                 Text(m.name, style = Type.h3, color = Ink.ink)
                                 Text(m.spot.blurb, style = Type.small, color = Ink.soft)
                             }
-                            Tag(m.personality.label, pack.tint().copy(alpha = 0.35f))
+                            Tag(m.personality.label, pack.tint().copy(alpha = 0.35f), Ink.ink)
                         }
                     }
                 }
@@ -171,7 +185,8 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
             ToyButton(
                 if (wearing) "Wearing it ✓  Tap to replay" else "Wear this pack",
                 Modifier.fillMaxWidth(),
-                color = if (wearing) Ink.ink else Ink.berry,
+                color = if (wearing) Ink.strong else Ink.accent,
+                textColor = if (wearing) Ink.onStrong else Ink.onAccent,
                 leading = if (wearing) null else "✨",
             ) {
                 Store.wearPack(pack.id)
@@ -208,14 +223,14 @@ private fun MemberCard(pack: Pack, m: Member, i: Int) {
     val density = LocalDensity.current.density
     val engine = rememberPinnedEngine("member-${m.id}", listOf(m), 60f)
     Column(
-        Modifier.width(190.dp).clip(RoundedCornerShape(26.dp)).background(Ink.card).border(1.5.dp, Ink.line, RoundedCornerShape(26.dp)),
+        Modifier.width(190.dp).themedEdge(Shapes.r(26)).clip(Shapes.r(26)).background(Ink.card).border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(26)),
     ) {
         Box(Modifier.fillMaxWidth().height(130.dp).background(pack.tint().copy(alpha = 0.32f))) {
             EngineView(engine, Modifier.fillMaxSize(), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 62f, sz.height - 16f * density) })
-            Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) { Tag("${m.spot.emoji} ${m.spot.label}", Color.White) }
+            Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) { Tag("${m.spot.emoji} ${m.spot.label}", if (Ink.dark) Ink.card else Color.White, Ink.ink) }
         }
         Column(Modifier.padding(14.dp)) {
-            Text(m.name, style = Type.h2, color = Ink.ink)
+            Text(hd(m.name), style = Type.h2, color = Ink.ink)
             Text(m.personality.label, style = Type.tiny, color = Color(pack.glow))
             SpacerH(6.dp)
             Text(m.bio, style = Type.small, color = Ink.soft, minLines = 3, maxLines = 4)
@@ -234,9 +249,10 @@ private fun MoveCard(pack: Pack, m: Member, mv: Move, enabled: Boolean, onToggle
         Modifier
             .width(158.dp)
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = if (enabled) 1f else 0.55f }
-            .clip(RoundedCornerShape(24.dp))
+            .themedEdge(Shapes.r(24))
+            .clip(Shapes.r(24))
             .background(Ink.card)
-            .border(1.5.dp, Ink.line, RoundedCornerShape(24.dp)),
+            .border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(24)),
     ) {
         Box(Modifier.fillMaxWidth().height(118.dp).background(pack.tint().copy(alpha = 0.26f))) {
             EngineView(engine, Modifier.fillMaxSize(), running = enabled, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 52f, sz.height - 14f * density) })
@@ -246,10 +262,16 @@ private fun MoveCard(pack: Pack, m: Member, mv: Move, enabled: Boolean, onToggle
             Text(mv.title, style = Type.h3, color = Ink.ink, maxLines = 1)
             Text(mv.trigger, style = Type.small, color = Ink.soft, minLines = 2, maxLines = 2)
             SpacerH(8.dp)
-            if (mv.canDisable) Toggle(enabled) { onToggle(it) } else Tag("always on", Ink.line)
+            if (mv.canDisable) Toggle(enabled) { onToggle(it) } else Tag("always on", Ink.cream, Ink.soft)
         }
     }
 }
+
+/** The pack's card colour in the current theme. */
+fun Pack.bg(): Color = Ink.pack(Color(color))
+
+/** Text on [bg]. */
+fun Pack.fg(): Color = if (Ink.dark) Ink.ink else Color(ink)
 
 /** A light-friendly accent for a pack (dark packs use their glow colour instead). */
 fun Pack.tint(): Color {

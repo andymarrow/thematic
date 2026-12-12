@@ -67,7 +67,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
         item {
             Column(Modifier.statusBarsPadding().padding(top = 18.dp)) {
-                Text("My squad", style = Type.hero, color = Ink.ink)
+                Text(hd("My squad"), style = Type.hero, color = Ink.ink)
                 Text("Who lives where, how big they are and what they're allowed to do.", style = Type.body, color = Ink.soft)
                 SpacerH(16.dp)
             }
@@ -79,19 +79,19 @@ fun SquadScreen(onBrowse: () -> Unit) {
         item {
             // live switch
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(if (settings.live) Ink.ink else Ink.card)
-                    .border(2.dp, if (settings.live) Ink.ink else Ink.line, RoundedCornerShape(26.dp)).padding(18.dp),
+                Modifier.fillMaxWidth().themedEdge(Shapes.r(26), emphasis = settings.live).clip(Shapes.r(26)).background(if (settings.live) Ink.strong else Ink.card)
+                    .border(2.dp, if (settings.live) Ink.strong else Ink.line, Shapes.r(26)).padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (settings.live) "Out on your phone" else "Hiding in the app", style = Type.h3, color = if (settings.live) Color.White else Ink.ink)
+                    Text(if (settings.live) "Out on your phone" else "Hiding in the app", style = Type.h3, color = if (settings.live) Ink.onStrong else Ink.ink)
                     val sub = when {
                         !settings.live -> "Flip the switch to let them out"
                         mode == "accessibility" -> "Full mode · sitting on real icons"
                         mode == "overlay" -> "Backup mode · turn on Accessibility for the full magic"
                         else -> "Waiting for permission…"
                     }
-                    Text(sub, style = Type.small, color = if (settings.live) Ink.sun else Ink.soft)
+                    Text(sub, style = Type.small, color = if (settings.live) Ink.onStrongAccent else Ink.soft)
                 }
                 Toggle(settings.live, Ink.mint) { on ->
                     Store.update { it.copy(live = on) }
@@ -101,12 +101,12 @@ fun SquadScreen(onBrowse: () -> Unit) {
             if (!perms.a11y) {
                 SpacerH(10.dp)
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink.berry.copy(alpha = 0.12f)).squishy { nav.navigate("setup") }.padding(14.dp),
+                    Modifier.fillMaxWidth().clip(Shapes.r(20)).background(Ink.accent.copy(alpha = 0.12f)).squishy { nav.navigate("setup") }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("🧚", style = Type.h3); SpacerW(10.dp)
                     Text("Turn on Accessibility so they can find your battery, clock & app icons", style = Type.small, color = Ink.ink, modifier = Modifier.weight(1f))
-                    Text("→", style = Type.h3, color = Ink.berry)
+                    Text("→", style = Type.h3, color = Ink.accent)
                 }
             }
             SpacerH(22.dp)
@@ -121,12 +121,16 @@ fun SquadScreen(onBrowse: () -> Unit) {
         item {
             if (settings.squad.size < 6) {
                 Box(
-                    Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(22.dp)).border(2.dp, Ink.faint, RoundedCornerShape(22.dp)).squishy { picking = true },
+                    Modifier.fillMaxWidth().height(64.dp).clip(Shapes.r(22)).border(2.dp, Ink.faint, Shapes.r(22)).squishy { picking = true },
                     contentAlignment = Alignment.Center,
                 ) { Text("＋  Add a friend from any pack", style = Type.h3, color = Ink.soft) }
             }
             SpacerH(24.dp)
             SizeCard(settings)
+            SpacerH(16.dp)
+            InAppsCard(settings)
+            SpacerH(16.dp)
+            LookCard(settings)
             SpacerH(16.dp)
             BehaviourCard(settings)
             SpacerH(16.dp)
@@ -145,9 +149,9 @@ private fun EmptySquad(onBrowse: () -> Unit) {
     val density = LocalDensity.current.density
     val engine = rememberPinnedEngine("empty", listOf(Packs.byId("midnight")!!.members[1]), 80f)
     androidx.compose.runtime.LaunchedEffect(engine) { engine.demo = app.thematic.engine.Engine.Demo(app.thematic.engine.Act.SLEEP) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Ink.card).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(30)).clip(Shapes.r(30)).background(Ink.card).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         EngineView(engine, Modifier.fillMaxWidth().height(160.dp), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 80f, sz.height - 20f * density) })
-        Text("No one lives here yet", style = Type.h2, color = Ink.ink)
+        Text(hd("No one lives here yet"), style = Type.h2, color = Ink.ink)
         Text("Pick a pack and they'll move right in.", style = Type.body, color = Ink.soft)
         SpacerH(16.dp)
         ToyButton("Browse packs", Modifier.fillMaxWidth(), leading = "🎨", onClick = onBrowse)
@@ -160,10 +164,10 @@ private fun SlotCard(m: Member, slot: SquadSlot) {
     val pack = Packs.all.first { p -> p.members.any { it.id == m.id } }
     val engine = rememberPinnedEngine("slot-${m.id}", listOf(m), 46f)
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ink.card).border(1.5.dp, Ink.line, RoundedCornerShape(24.dp)).animateContentSize(),
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(24)).animateContentSize(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(92.dp).background(pack.tint().copy(alpha = 0.35f))) {
+            Box(Modifier.size(92.dp).background(pack.tint().copy(alpha = if (Ink.dark) 0.18f else 0.35f))) {
                 EngineView(engine, Modifier.fillMaxSize(), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 46f, sz.height - 12f * density) })
             }
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
@@ -171,7 +175,7 @@ private fun SlotCard(m: Member, slot: SquadSlot) {
                 Text("${pack.name} · ${m.personality.label}", style = Type.small, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
-                Modifier.padding(end = 12.dp).size(34.dp).clip(CircleShape).background(Ink.cream).squishy {
+                Modifier.padding(end = 12.dp).size(34.dp).clip(Shapes.pill).background(Ink.cream).squishy {
                     Store.update { s -> s.copy(squad = s.squad.filter { it.memberId != m.id }) }
                 },
                 contentAlignment = Alignment.Center,
@@ -189,25 +193,40 @@ private fun SlotCard(m: Member, slot: SquadSlot) {
 
 @Composable
 private fun SizeCard(s: Settings) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ink.card).padding(18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Size", style = Type.h3, color = Ink.ink, modifier = Modifier.weight(1f))
-            Text(when { s.scale < 0.85f -> "teeny"; s.scale < 1.1f -> "just right"; s.scale < 1.3f -> "chonky"; else -> "MEGA" }, style = Type.small, color = Ink.berry)
-        }
-        Slider(
-            value = s.scale, onValueChange = { v -> Store.update { it.copy(scale = v) } }, valueRange = 0.7f..1.5f,
-            colors = SliderDefaults.colors(thumbColor = Ink.berry, activeTrackColor = Ink.berry, inactiveTrackColor = Ink.line),
-        )
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
+        Text("Size", style = Type.h3, color = Ink.ink)
+        Text("Small keeps them out of the way. Bigger is easier to poke.", style = Type.small, color = Ink.soft)
+        SpacerH(12.dp)
+        SizePicker(s.scale) { v -> Store.update { it.copy(scale = v) } }
+    }
+}
+
+@Composable
+private fun InAppsCard(s: Settings) {
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
+        Text("When you open an app", style = Type.h3, color = Ink.ink)
+        Text("Your home screen is theirs. Inside apps, you decide.", style = Type.small, color = Ink.soft)
+        SpacerH(12.dp)
+        InAppsPicker(s.inApps) { v -> Store.update { it.copy(inApps = v) } }
+    }
+}
+
+@Composable
+private fun LookCard(s: Settings) {
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
+        Text("App look", style = Type.h3, color = Ink.ink)
+        Text("Changes this app's style. Your characters stay the same.", style = Type.small, color = Ink.soft)
+        SpacerH(12.dp)
+        ThemeStrip(s.theme) { id -> Store.update { it.copy(theme = id, themePicked = true) } }
     }
 }
 
 @Composable
 private fun BehaviourCard(s: Settings) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ink.card).padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
         Text("Behaviour", style = Type.h3, color = Ink.ink)
         SpacerH(8.dp)
         ToggleRow("📱", "Sit on my app icons", s.onAppIcons) { v -> Store.update { it.copy(onAppIcons = v) } }
-        ToggleRow("🚪", "Follow me into apps", s.insideApps) { v -> Store.update { it.copy(insideApps = v) } }
         ToggleRow("💌", "React to notifications", s.reactNotifications) { v -> Store.update { it.copy(reactNotifications = v) } }
         ToggleRow("📳", "Shake to scatter them", s.shakeToScatter) { v -> Store.update { it.copy(shakeToScatter = v) } }
         ToggleRow("🎢", "Tilt physics", s.tiltPhysics) { v -> Store.update { it.copy(tiltPhysics = v) } }
@@ -230,7 +249,7 @@ private fun ToggleRow(emoji: String, label: String, on: Boolean, onChange: (Bool
 
 @Composable
 private fun TestCard(running: Boolean) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ink.sky.copy(alpha = 0.35f)).padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.sky.copy(alpha = if (Ink.dark) 0.14f else 0.35f)).padding(18.dp)) {
         Text("Poke the real ones", style = Type.h3, color = Ink.ink)
         Text(if (running) "Sends a pretend event to the characters on your phone. Go home to watch." else "Start your squad first, then try these.", style = Type.small, color = Ink.soft)
         SpacerH(10.dp)
@@ -250,7 +269,7 @@ private fun TestCard(running: Boolean) {
 
 @Composable
 private fun CalibrateCard(s: Settings) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ink.card).padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
         Text("Fine-tune positions", style = Type.h3, color = Ink.ink)
         Text("If a character floats a little off its icon on your phone, nudge it here. Changes show up live.", style = Type.small, color = Ink.soft)
         SpacerH(10.dp)
@@ -259,7 +278,7 @@ private fun CalibrateCard(s: Settings) {
         Nudge("App icons ↑↓", s.calIconY) { d -> Store.update { it.copy(calIconY = (it.calIconY + d).coerceIn(-40f, 40f)) } }
         if (s.calStatusX != 0f || s.calStatusY != 0f || s.calIconY != 0f) {
             SpacerH(6.dp)
-            Text("Reset", style = Type.small, color = Ink.berry, modifier = Modifier.squishy { Store.update { it.copy(calStatusX = 0f, calStatusY = 0f, calIconY = 0f) } })
+            Text("Reset", style = Type.small, color = Ink.accent, modifier = Modifier.squishy { Store.update { it.copy(calStatusX = 0f, calStatusY = 0f, calIconY = 0f) } })
         }
     }
 }
@@ -278,15 +297,15 @@ private fun Nudge(label: String, v: Float, onDelta: (Float) -> Unit) {
 private fun DeviceCard() {
     val ctx = LocalContext.current
     val p = remember { DeviceProfile.get(ctx) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ink.ink).padding(18.dp)) {
-        Text("Your phone", style = Type.tiny, color = Ink.sun)
-        Text(p.prettyName, style = Type.h2, color = Color.White)
-        Text("${p.skinLabel} · Android ${p.androidVersion}", style = Type.small, color = Color.White.copy(alpha = 0.7f))
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24), emphasis = true).clip(Shapes.r(24)).background(Ink.strong).padding(18.dp)) {
+        Text("Your phone", style = Type.tiny, color = Ink.onStrongAccent)
+        Text(hd(p.prettyName), style = Type.h2, color = Ink.onStrong)
+        Text("${p.skinLabel} · Android ${p.androidVersion}", style = Type.small, color = Ink.onStrong.copy(alpha = 0.7f))
         SpacerH(8.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Tag(p.cutoutShape.label, Color.White.copy(alpha = 0.15f), Color.White)
-            Tag("status bar ${p.statusBarDp}dp", Color.White.copy(alpha = 0.15f), Color.White)
-            Tag("${p.refreshRate.toInt()}Hz", Color.White.copy(alpha = 0.15f), Color.White)
+            Tag(p.cutoutShape.label, Ink.onStrong.copy(alpha = 0.15f), Ink.onStrong)
+            Tag("status bar ${p.statusBarDp}dp", Ink.onStrong.copy(alpha = 0.15f), Ink.onStrong)
+            Tag("${p.refreshRate.toInt()}Hz", Ink.onStrong.copy(alpha = 0.15f), Ink.onStrong)
         }
     }
 }
@@ -298,7 +317,7 @@ private fun MemberPicker(onDismiss: () -> Unit) {
     val settings by Store.settings.collectAsState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = Ink.cream) {
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp)) {
-            item { Text("Add a friend", style = Type.h1, color = Ink.ink); SpacerH(8.dp) }
+            item { Text(hd("Add a friend"), style = Type.h1, color = Ink.ink); SpacerH(8.dp) }
             for (pack in Packs.all) {
                 item(key = pack.id) {
                     Text(pack.name, style = Type.h3, color = Ink.soft, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
@@ -324,7 +343,7 @@ private fun PickTile(m: Member, color: Color, inSquad: Boolean, onClick: () -> U
     val density = LocalDensity.current.density
     val engine = rememberPinnedEngine("pick-${m.id}", listOf(m), 46f)
     Column(
-        Modifier.width(104.dp).clip(RoundedCornerShape(20.dp)).background(color.copy(alpha = if (inSquad) 0.15f else 0.35f)).squishy(onClick = onClick).padding(bottom = 10.dp),
+        Modifier.width(104.dp).clip(Shapes.r(20)).background(color.copy(alpha = if (inSquad) 0.15f else if (Ink.dark) 0.22f else 0.35f)).squishy(onClick = onClick).padding(bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         EngineView(engine, Modifier.fillMaxWidth().height(84.dp), interactive = false, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 46f, sz.height - 8f * density) })

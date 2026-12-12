@@ -3,6 +3,7 @@ package app.thematic.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,7 +54,7 @@ fun CareScreen(onBrowse: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
         item {
             Column(Modifier.statusBarsPadding().padding(top = 18.dp)) {
-                Text("Care corner", style = Type.hero, color = Ink.ink)
+                Text(hd("Care corner"), style = Type.hero, color = Ink.ink)
                 Text("Keep them fed, rested and happy. A happy squad is a bouncy squad.", style = Type.body, color = Ink.soft)
                 SpacerH(16.dp)
             }
@@ -63,7 +64,7 @@ fun CareScreen(onBrowse: () -> Unit) {
             return@LazyColumn
         }
         item {
-            ToyButton("Snack time for everyone", Modifier.fillMaxWidth(), color = Ink.sun, textColor = Ink.ink, leading = "🍪") {
+            ToyButton("Snack time for everyone", Modifier.fillMaxWidth(), color = Ink.sun, textColor = Ink.onSun, leading = "🍪") {
                 Bridge.feedAll()
                 engines.forEach { (_, e) -> e.feedAll() }
             }
@@ -90,7 +91,7 @@ fun CareScreen(onBrowse: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Stat("🔌", stats.charges, "charges", Ink.mint, Modifier.weight(1f))
                 Stat("📳", stats.shakes, "shakes", Ink.lilac, Modifier.weight(1f))
-                Stat("📅", days, if (days == 1) "day" else "days", Ink.berry.copy(alpha = 0.5f), Modifier.weight(1f))
+                Stat("📅", days, if (days == 1) "day" else "days", Ink.accent.copy(alpha = 0.5f), Modifier.weight(1f))
             }
         }
     }
@@ -108,21 +109,21 @@ private fun NeedCard(m: Member, engine: app.thematic.engine.Engine, needs: Float
         else -> "content"
     }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Ink.card),
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(26)).clip(Shapes.r(26)).background(Ink.card),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(120.dp).background(pack.tint().copy(alpha = 0.35f))) {
+        Box(Modifier.size(120.dp).background(pack.tint().copy(alpha = if (Ink.dark) 0.18f else 0.35f))) {
             EngineView(engine, Modifier.fillMaxSize(), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 58f, sz.height - 14f * density) })
         }
         Column(Modifier.weight(1f).padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(m.name, style = Type.h3, color = Ink.ink, modifier = Modifier.weight(1f))
-                Tag(mood, pack.tint().copy(alpha = 0.35f))
+                Tag(mood, pack.tint().copy(alpha = 0.35f), Ink.ink)
             }
             SpacerH(8.dp)
             Bar("Food", needs[0], Ink.peach)
             Bar("Energy", needs[1], Ink.sky)
-            Bar("Joy", needs[2], Ink.berry)
+            Bar("Joy", needs[2], Ink.accent)
         }
     }
 }
@@ -132,15 +133,15 @@ private fun Bar(label: String, v: Float, color: Color) {
     val f by animateFloatAsState((v / 100f).coerceIn(0.02f, 1f), spring(dampingRatio = 0.7f), label = "bar")
     Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = Type.tiny, color = Ink.soft, modifier = Modifier.width(52.dp))
-        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(50)).background(Ink.line)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(50)).background(color))
+        Box(Modifier.weight(1f).height(10.dp).clip(Shapes.pill).background(if (Ink.hard) Ink.cream else Ink.line).then(if (Ink.hard) Modifier.border(1.5.dp, Ink.line, Shapes.pill) else Modifier)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(Shapes.pill).background(color))
         }
     }
 }
 
 @Composable
 private fun Stat(emoji: String, n: Int, label: String, bg: Color, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(22.dp)).background(bg.copy(alpha = 0.4f)).padding(14.dp)) {
+    Column(modifier.themedEdge(Shapes.r(22)).clip(Shapes.r(22)).background(if (Ink.hard) bg else bg.copy(alpha = if (Ink.dark) 0.16f else 0.4f)).padding(14.dp)) {
         Text(emoji, style = Type.h3)
         Text("$n", style = Type.h1, color = Ink.ink)
         Text(label, style = Type.tiny, color = Ink.soft)
