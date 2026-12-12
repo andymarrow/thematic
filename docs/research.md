@@ -273,6 +273,22 @@ Accessibility switching off: on stock Android, force-stopping an app removes it 
 
 ---
 
+## 11. Pocketville, ties and a real-looking phone (v0.6)
+
+Research notes: town layout, depth and sky from Pinterest and Dribbble (pastel outlined shopfronts, two-tone night roofs, parallax village panoramas), phone measurements from real device fronts and home screens.
+
+| Reference | Principle | Where it shows up |
+| --- | --- | --- |
+| [Outlined pastel shop row](https://i.pinimg.com/originals/2e/5b/ef/2e5befc5f140b9828f0983f0967fcee3.jpg) | One outline weight, pastel walls, a different roof per shop, shops touching | Every Pocketville place is built from wall, roof, awning and sign pieces, each with its own roof and height |
+| [Two-tone night roofs](https://i.pinimg.com/originals/60/cf/e9/60cfe9af494ea692ed5524e6a30c06a2.jpg) | At night only a lit side and a shadow side; windows cream to amber, drawn after the night tint | The town's night tint is a single multiply pass; windows, lamps and fireflies are drawn after it so they glow |
+| [Pixel 9 Pro front](https://i.pinimg.com/originals/14/54/7c/14547c08f9f9be5f37af810782f38d79.webp) | Body aspect 2.17, thin even bezel, very round corners, concentric screen corners | The "Wear this pack" phone: aspect 2.16, corners 17% of the width, screen radius = outer radius minus bezel |
+| [Android front, transparent screen](https://i.pinimg.com/originals/50/0f/56/500f56c21ed32c746675dcc56cc81e1a.png) | Rim as outline, specular, metal, groove, then black glass; buttons on the right | Layered rim with a top-left highlight and side buttons |
+| [Real Pixel home screenshot](https://i.pinimg.com/originals/ff/55/8e/ff558e94285c16b7c715c56e989e9300.jpg) | 28–30 dp status bar, 12 sp neutral clock, small notification glyphs, gesture handle 65 x 2 dp | The pretend status bar uses the phone's own font, glyph icons and a battery pill with the number inside |
+| [One UI home with glass dock](https://i.pinimg.com/originals/80/4d/85/804d85ac50b2e0c58adf2233d4ffc450.jpg) | Frosted dock plate with a bright inner rim, page dots above it | Glass dock and page dots |
+| [Material You tonal widgets](https://i.pinimg.com/originals/6e/49/46/6e494656837568aca7694c08caa28072.png) | Everything tinted from one wallpaper hue; scalloped "cookie" clock | Wallpaper blobs, the date line and the cookie clock all take their tones from the pack's colours |
+
+Principles for the town: a side-scrolling panorama with seven parallax layers; one thing happening at a time in any stretch of street; the far hills softly out of focus (a model-village look); characters' days follow their stories (wake and sleep hours, home, work, hangout); ties decide what two characters do when they meet (beef never hugs).
+
 ## Sources
 
 - Pixel Pals: [TechCrunch](https://techcrunch.com/2023/09/22/pixepixel-pals-delivers-a-cute-and-clever-update-that-takes-advantage-of-new-ios-features), [Digital Trends](https://digitaltrends.com/mobile/pixel-pals-app-iphone-14-pro-dynamic-island-pet-cute)

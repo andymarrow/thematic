@@ -4,7 +4,7 @@ Tiny animated characters that live on your Android phone. They hang off the batt
 
 ## Install the test build
 
-1. Download `Thematic-0.5.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
+1. Download `Thematic-0.6.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
 2. Open Thematic and pick a look (Sweet, Arcade, Street or Paper). You can change it any time in **Settings → Look & feel**.
 3. The app checks your phone (brand, Android skin, status bar, camera cut-out), then walks you through two switches:
    - **Accessibility** (the full experience). On Android 13 and newer, sideloaded apps need an extra step first: **App info → ⋮ (top right) → Allow restricted settings**. Then **Settings → Accessibility → Downloaded apps → Thematic → On**.
@@ -47,7 +47,14 @@ Characters move like small creatures with weight, not like stickers:
 - **Hanging**: both hands grip the battery or clock, the body swings under them like a pendulum and the legs dangle a beat behind.
 - **Your layout**: they sit next to the clock, battery and camera hole, never on top of them, and leave a gap beside your notification icons.
 - **Free roam**: in **Settings → Where they go → On your home screen**, pick **Free roam** and they wander, hop across your apps, climb the walls and swing from the status bar, then head home. **Stay on their spots** keeps them put.
+- **They know each other**: every character has friends, family, someone they look up to, a rival and someone they can't stand. On your home screen they notice who's next to them: friends wave, rivals glare. Nobody sits inside anybody, and a character walking home hops over whoever is sitting in the way. Drop one next to a best friend and they hug it out; drop one next to the one they can't stand and it usually kicks off (a scuffle in a dust cloud, then backs turned). This works on their own spots too, not only in free roam.
 - **Together**: in free roam, friends meet up. Depending on who they are and how close they are, they play football or tag, cook, share a coffee, dance, high-five, chat, hug, nap side by side or have a little play fight in a dust cloud (nobody gets hurt). Each friend's Care page shows their personality, who their friends are and what they did together lately.
+
+## Pocketville
+
+The **World** tab is a little town where all 80 characters live. Everyone has a home, a job and a favourite hangout, gets up and goes to bed on their own hours (night owls run the arcade and the observatory), and runs into friends, family, rivals and old beefs on the street. They share a coffee, cook, play football, hug, nap, bicker or square up, and the town news keeps track. The sky follows your real clock: sunrise, noon, sunset and a starry night with lit windows and street lamps. Trees and grass move in the wind, chimneys smoke, and it snows at the castle.
+
+Drag to look around, tap a place to fly there, tap anyone to see what they're doing, who they love or can't stand, and what's next in their day. **Fast** speeds up the clock. Each character's Care page tells their story (where they come from, what they want, what scares them, their little habit) and has a button to find them in town.
 
 ## Packs
 

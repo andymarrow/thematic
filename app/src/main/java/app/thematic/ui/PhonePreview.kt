@@ -5,6 +5,15 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -88,24 +97,59 @@ fun TiltIntoEngine(engine: Engine) {
     }
 }
 
-/** A phone you can play with: the real engine running on a pretend home screen. */
+/**
+ * A phone you can play with: the real engine running on a pretend home screen, in a body built like a real one
+ * (measured from current Android phones): concentric corners, a thin even bezel, a metal rim that catches the
+ * light along its top-left edge, side buttons, a soft two-layer shadow and a faint sheen on the glass.
+ */
 @Composable
 fun PhonePreview(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 270.dp) {
-    val h = width * 2.1f
+    val h = width * 2.16f
+    val outerR = width * 0.17f
+    val bezel = width * 0.027f
+    val body = RoundedCornerShape(outerR)
+    val screen = RoundedCornerShape(outerR - bezel)
     TiltIntoEngine(rig.engine)
     Box(
         modifier
             .size(width, h)
-            .shadow(if (Ink.hard) 0.dp else 28.dp, RoundedCornerShape(46.dp), ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)
-            .themedEdge(RoundedCornerShape(46.dp), emphasis = true)
-            .clip(RoundedCornerShape(46.dp))
-            .background(Color(0xFF1C1726))
-            .border(2.dp, Color(0xFF3A3248), RoundedCornerShape(46.dp))
-            .padding(7.dp),
+            // side buttons, just proud of the right edge (power, then volume)
+            .drawBehind {
+                val bw = 2.2.dp.toPx(); val x = size.width - 1.dp.toPx()
+                val btn = Brush.horizontalGradient(listOf(Color(0xFF4A4651), Color(0xFF8B8694), Color(0xFF3B3842)), x, x + bw)
+                drawRoundRect(btn, Offset(x, size.height * 0.22f), Size(bw, size.height * 0.07f), CornerRadius(bw, bw))
+                drawRoundRect(btn, Offset(x, size.height * 0.33f), Size(bw, size.height * 0.13f), CornerRadius(bw, bw))
+            }
+            .shadow(if (Ink.hard) 0.dp else 26.dp, body, ambientColor = Color.Black, spotColor = Color.Black)
+            .themedEdge(body, emphasis = true)
+            .clip(body)
+            .drawBehind {
+                val r = outerR.toPx()
+                fun ring(inset: Dp, brush: Brush) {
+                    val i = inset.toPx()
+                    drawRoundRect(brush, Offset(i, i), Size(size.width - 2 * i, size.height - 2 * i), CornerRadius(r - i, r - i))
+                }
+                // outline, then the metal band (light, darker in the middle, light), then a dark groove and the black glass
+                ring(0.dp, SolidColor(Color(0xFF121216)))
+                ring(1.dp, Brush.verticalGradient(listOf(Color(0xFF8E8996), Color(0xFF47434E), Color(0xFF3A3741), Color(0xFF6F6A78))))
+                ring(3.6.dp, SolidColor(Color(0xFF0E0E10)))
+                ring(4.6.dp, SolidColor(Color(0xFF050507)))
+                // where the light catches the rim: strong at the top-left corner, gone by the middle of each edge
+                val i = 1.5.dp.toPx()
+                drawRoundRect(
+                    Brush.linearGradient(
+                        0f to Color.White.copy(alpha = 0.55f), 0.32f to Color.White.copy(alpha = 0.08f), 0.5f to Color.Transparent,
+                        start = Offset.Zero, end = Offset(size.width, size.height),
+                    ),
+                    Offset(i, i), Size(size.width - 2 * i, size.height - 2 * i), CornerRadius(r - i, r - i),
+                    style = Stroke(1.dp.toPx()),
+                )
+            }
+            .padding(bezel),
     ) {
         EngineView(
             rig.engine,
-            Modifier.fillMaxSize().clip(RoundedCornerShape(40.dp)),
+            Modifier.fillMaxSize().clip(screen),
             maxFps = 60,
             onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
             background = {
@@ -113,6 +157,22 @@ fun PhonePreview(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 270
                 drawIntoCanvas { rig.mock.draw(it.nativeCanvas, e.battery, e.charging, e.connected, e.night, e.airplane) }
             },
         )
+        // the glass: one soft diagonal sheen and a thin band, kept off the status bar
+        Canvas(Modifier.fillMaxSize().clip(screen)) {
+            val top = rig.mock.world.statusBarH.coerceAtLeast(0f)
+            drawRect(
+                Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.07f), 0.45f to Color.Transparent,
+                    start = Offset(0f, top), end = Offset(size.width, size.height * 0.7f),
+                ),
+                topLeft = Offset(0f, top), size = Size(size.width, size.height - top),
+            )
+            val band = Path().apply {
+                moveTo(size.width * 0.62f, top); lineTo(size.width * 0.7f, top)
+                lineTo(size.width * 0.06f, size.height * 0.52f); lineTo(0f, size.height * 0.52f); lineTo(0f, size.height * 0.47f); close()
+            }
+            drawPath(band, Color.White.copy(alpha = 0.035f))
+        }
     }
 }
 
