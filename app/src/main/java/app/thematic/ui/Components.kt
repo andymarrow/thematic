@@ -214,7 +214,7 @@ fun EngineView(
     interactive: Boolean = true,
     running: Boolean = true,
     maxFps: Int = 30,
-    idleFps: Int = 20,
+    idleFps: Int = 15,
     onSize: (IntSize) -> Unit = {},
     background: DrawScope.() -> Unit = {},
     foreground: DrawScope.() -> Unit = {},
@@ -226,19 +226,22 @@ fun EngineView(
     }
     LaunchedEffect(engine, running, maxFps, idleFps) {
         if (!running) return@LaunchedEffect
-        // Previews don't need the display's full rate (120 Hz on many phones): step and redraw at
-        // [maxFps] while something moves and [idleFps] while everyone just breathes and blinks.
+        // Every preview on screen moves on the same frames: the rate snaps to 60, 30 or 15 and a step
+        // happens when the frame time crosses into a new slot of that rate. All views see the same frame
+        // time, so a page of cards redraws together a few times a second instead of a little bit on
+        // every frame (which some phones show as flicker between old frames), and costs less.
         var last = 0L
-        var acc = 0f
+        var lastSlot = Long.MIN_VALUE
         while (true) {
             withFrameNanos { n ->
-                val dt = if (last == 0L) 1f / 60f else ((n - last) / 1e9f).coerceIn(0f, 0.25f)
-                last = n
-                acc += dt
-                val fps = if (engine.isBusy()) maxFps else minOf(maxFps, idleFps)
-                if (acc >= 1f / fps - 0.003f) {
-                    engine.step(acc)
-                    acc = 0f
+                if (last == 0L) last = n - 16_666_667L
+                val dragging = engine.pets.any { it.mode == app.thematic.engine.Mode.DRAG }
+                val fps = PreviewClock.snap(if (dragging) 60 else if (engine.isBusy()) maxFps else minOf(maxFps, idleFps))
+                val slot = PreviewClock.slot(n, fps)
+                if (slot != lastSlot) {
+                    lastSlot = slot
+                    engine.step(((n - last) / 1e9f).coerceIn(0f, 0.25f))
+                    last = n
                     tick.longValue = n
                 }
             }
@@ -280,12 +283,21 @@ fun EngineView(
             }
         }
     }
-    Canvas(m) {
-        @Suppress("UNUSED_VARIABLE") val t = tick.longValue // redraw every frame
+    // its own layer, clipped: a redraw touches only this rectangle and nothing is painted outside it
+    Canvas(m.graphicsLayer { clip = true }) {
+        @Suppress("UNUSED_VARIABLE") val t = tick.longValue // redraw every step
         background()
         drawIntoCanvas { engine.draw(it.nativeCanvas) }
         foreground()
     }
+}
+
+/** The shared beat of every in-app preview (see [EngineView]). */
+object PreviewClock {
+    /** 60, 30 or 15: rates that divide each other, so slower views step on frames the faster ones use. */
+    fun snap(fps: Int) = when { fps >= 45 -> 60; fps >= 20 -> 30; else -> 15 }
+    /** Which beat a frame falls in; slots of every rate are whole multiples of one 60 Hz beat. */
+    fun slot(frameNanos: Long, fps: Int) = frameNanos / (16_666_667L * (60 / snap(fps)))
 }
 
 /** One-shot confetti burst drawn in Compose (used by "Wear this pack"). */

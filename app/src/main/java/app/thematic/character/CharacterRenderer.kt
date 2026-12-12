@@ -96,8 +96,10 @@ class CharacterRenderer {
         return piecePool[pieceIdx++].also { it.path = p; it.color = color; it.ink = ink }
     }
 
-    private var pixBmp: Bitmap? = null
-    private var pixCanvas: Canvas? = null
+    // One pixel sheet per character. The screen draws a picture of a bitmap later than the code asks
+    // for it, so a single shared sheet (redrawn for each friend) showed the last friend four times.
+    private class PixSheet(val bmp: Bitmap, val canvas: Canvas)
+    private val pixSheets = java.util.IdentityHashMap<Pose, PixSheet>()
     private val pixSrc = Rect()
     private val pixDst = RectF()
 
@@ -146,12 +148,15 @@ class CharacterRenderer {
         val ppu = 30 // pixels per unit at native resolution
         val wPx = (ppu * 2.2f).toInt()
         val hPx = (ppu * 2.2f).toInt()
-        var b = pixBmp
-        if (b == null || b.width != wPx || b.height != hPx) {
-            b = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
-            pixBmp = b; pixCanvas = Canvas(b)
+        var sheet = pixSheets[pose]
+        if (sheet == null || sheet.bmp.width != wPx || sheet.bmp.height != hPx) {
+            if (pixSheets.size >= 24) pixSheets.clear()
+            val nb = Bitmap.createBitmap(wPx, hPx, Bitmap.Config.ARGB_8888)
+            sheet = PixSheet(nb, Canvas(nb))
+            pixSheets[pose] = sheet
         }
-        val pc = pixCanvas!!
+        val b = sheet.bmp
+        val pc = sheet.canvas
         pc.drawColor(0, PorterDuff.Mode.CLEAR)
         val ox = wPx / 2f
         val oy = hPx * 0.78f
