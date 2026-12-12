@@ -227,6 +227,50 @@ Goal: drops, climbs and hangs that feel like a small animal with weight; more pa
 
 Numbers: climbing is a reach-then-pull cycle (reach 0.09 s, pull 0.13 s; energetic characters 0.075 s and 0.11 s), rising 0.7 of the character's size per pull, with a 0.9 s rest halfway on long climbs. Seats keep a 4 dp gap from the clock and notification icons.
 
+## 10. More friends, a social life and toy-box cards (v0.5)
+
+Goal: sports, toy-block and pixel people, clothes from Ethiopia and other cultures, friends who play together, and pack cards people remember. Two rounds of searches on Pinterest and Dribbble (sports chibis, block-toy figures, pixel people, festive dress, two characters interacting; then collectible cards, blind boxes, sticker packs, profile cards and playful settings). Mobbin needed a sign-in and wasn't used.
+
+Real people and franchise characters were asked for (famous footballers, a US president, a streamer, a brick-toy superhero). None are drawn: no names, faces, numbers, team badges or minifigure shapes. Each one became a *type* people recognise (a football star, a pop diva, a boss in a suit, a toy-block person), which is safer for the Play Store and lets anyone see themselves in it. Search hits that were fan art of known characters were thrown away; only their staging was noted.
+
+**Packs, clothes and play**
+
+| Reference | Principle taken | Where it shows up |
+| --- | --- | --- |
+| [Chibi footballer sticker sheet (Pinterest)](https://i.pinimg.com/originals/f4/26/69/f42669c45f72a29af5d708b392cf3a72.jpg) | Head about half the height; the ball about a third; a kit in one strong colour with white socks reads as "footballer" | Kickabout FC kits, the football prop |
+| [Goalkeeper dive (Pinterest)](https://i.pinimg.com/originals/fc/67/8a/fc678a7bca9a54b0c341a7a95a515933.jpg) | Oversized lime gloves are the whole costume | Gloves the keeper |
+| [Duck with a headband and a basketball (Pinterest)](https://i.pinimg.com/originals/2a/17/b5/2a17b540e2af3682d4e17a6f258a4f53.png) | A headband plus a ball says "basketball" with no kit at all | Hoop Squad headbands, tank tops with a star roundel instead of a number |
+| [Cube body with noodle limbs (Pinterest)](https://i.pinimg.com/originals/a7/22/37/a72237f3625d24f59ba5624249f93ac7.png) | The body is the head; three-tone shading (light top, mid front, dark side) makes plastic | The new Block toy body |
+| [Minimal art-toy figure (Pinterest)](https://i.pinimg.com/originals/fa/96/92/fa9692f96e763b0364d2cf25a42c440f.jpg) | Dot eyes sit low on the front face; mitten hands | Block Buddies faces and hands |
+| [Pixel people at 1x and 4x (Dribbble)](https://cdn.dribbble.com/userupload/19387326/file/original-8c728f71120dd40e19ddd1753b426f63.png) | At tiny sizes a person is hair mass + two eye pixels + one garment colour + one accessory | Pixel Town and Pixel Stars |
+| [Pixel boss in a suit (Pinterest)](https://i.pinimg.com/originals/b0/05/92/b005923674beecb06a87e05f96a842d8.png), [pixel astronaut (Pinterest)](https://i.pinimg.com/originals/0f/42/9a/0f429abdb27354527e6756d58b929ea0.jpg), [pixel idol with a mic (Pinterest)](https://i.pinimg.com/originals/55/20/1d/55201d75c6e0b91aefd4957236098413.jpg) | A white collar V and a thin red tie; a round helmet with a navy visor and a highlight; pink and yellow plus a handheld mic reads "pop" | Boss, Astro and Diva (no agency logos, no real people) |
+| [Child in a habesha kemis (Pinterest)](https://i.pinimg.com/originals/ea/c4/cb/eac4cb7c68452062b821283d7d36878a.jpg) | Cream dress, a tibeb band at the hem and down the front, a netela over both shoulders | Habesha kemis and netela |
+| [Couple in kemis and shamma (Pinterest)](https://i.pinimg.com/originals/57/ea/73/57ea73d09f6f8cbc8571ad7fa5977d84.jpg), [boy in a gabi (Pinterest)](https://i.pinimg.com/originals/01/9f/79/019f79231b984a52fce1974e2098f814.jpg) | A shamma draped over one shoulder with a wide border; a thick cream gabi with green bands | Shamma and gabi |
+| [Tibeb strip (Pinterest)](https://i.pinimg.com/originals/a8/16/cb/a816cb31430fb80307b69828f026e88b.png) | Alternating gold, red and green diamonds between thin gold lines | The tibeb pattern on every Ethiopian outfit |
+| [Adey Abeba icon (Pinterest)](https://i.pinimg.com/originals/ef/d6/04/efd6043164629fbbd356a64368c5b607.jpg) | Eight yellow petals round a gold centre | The flower crown for Enkutatash and Meskel |
+| [Yukata (Pinterest)](https://i.pinimg.com/originals/c9/7c/d5/c97cd558016e50401057fb128c528888.jpg), [hanbok (Pinterest)](https://i.pinimg.com/originals/01/f9/76/01f9768da5905c7132ff17922540a450.png), [lehenga (Pinterest)](https://i.pinimg.com/originals/ba/c7/04/bac704b56d24d59e1aef641c6ac48805.jpg) | One defining shape each: the y-collar and obi; the short jacket, bow and bell skirt; the flared skirt with gold hem bands | Yukata, hanbok and lehenga |
+| [Agbada and gele (Pinterest)](https://i.pinimg.com/originals/e1/ec/6a/e1ec6a6ac744bb039e19fb842222ca87.png), [kilt (Pinterest)](https://i.pinimg.com/originals/1c/29/72/1c29729344a23affed6dfba67238e3c6.jpg), [embroidered fiesta dress (Pinterest)](https://i.pinimg.com/originals/48/27/98/482798282731ab897e79a27bbb4ebd04.jpg) | The wide rectangle robe with a chest panel and a fila cap; a tall fan-pleated headwrap; a checked knee skirt with a sporran; ribbon tiers and a ring of flowers | Agbada, gele, kilt and fiesta |
+| [Football face-off (Pinterest)](https://i.pinimg.com/originals/03/61/d4/0361d43e90f87e857c3486926a496394.jpg) | Two friends lean in over one ball between them | Football together |
+| [Cooking together (Pinterest)](https://i.pinimg.com/originals/53/42/f9/5342f9fce06e1d7957261b776b30e2c0.jpg) | Side by side over a pot; one stirs, one cheers | Cooking together |
+| [Noodle-arm hug (Pinterest)](https://i.pinimg.com/originals/30/03/df/3003dff68045662d63e0e83f78da31b8.jpg) | Noodle limbs can stretch round a friend | Hugs |
+| [Cartoon scuffle cloud (Pinterest)](https://i.pinimg.com/originals/fa/8b/10/fa8b106c46bad760b8fbadb564363921.png) | A lumpy dust cloud with limbs and stars poking out; no faces, nobody hurt | Play fights |
+| [High-five (Pinterest)](https://i.pinimg.com/originals/8b/e7/a0/8be7a030a7373e1d14eb10ca03a10355.jpg) | Hands meet above the heads with a few spark ticks | High fives |
+
+**Pack cards and pages**
+
+| Reference | Principle taken | Where it shows up |
+| --- | --- | --- |
+| [Cat-ear window box (Pinterest)](https://i.pinimg.com/originals/d6/71/06/d67106b2d05745a8a4ff0211f3e5029e.jpg) | The top edge of the box is die-cut in the character's shape; a round-topped window shows the figure | Every pack card is a toy box with its own die-cut top (ears, roof, awning, crown, studs…) and an arched window |
+| [Blind-box collection app (Dribbble)](https://cdn.dribbble.com/userupload/49837176/file/bb20f25d2d9113bc9d7aad95a0c2e512.png) | Numbers like #04 and tilted stickers that break the tile edge make a collection | "No.07", the NEW sticker over the box corner |
+| [Discord Checkpoint card (Pinterest)](https://i.pinimg.com/originals/9a/f3/55/9af355983624ac16ef52319a3d147d72.jpg) | One hue does everything; a segmented bar and a mono serial | Arcade cartridge: "#0007" and one lit segment per friend in their colour |
+| [Mystery cards pack (Dribbble)](https://cdn.dribbble.com/userupload/49905754/file/2ee8dfa49c12ebfd37e76d2d810da067.png), [foil card pack (Pinterest)](https://i.pinimg.com/originals/98/11/d1/9811d1a8815a708e4d3450918fad0bb7.jpg) | Holo foil only on the edge, a black label panel, a crimped seal and a barcode | Street drop bag: foil-sealed top, lime name band, "DROP 07 · 4 PCS", barcode |
+| [Stamp collection app (Dribbble)](https://cdn.dribbble.com/userupload/46875271/file/364b47eea3a0b57b86b61c30da3c05c2.png) | Perforation and a strong name strip | Paper mailer: dashed tear line under the window, round NEW stamp |
+| [Fire bear die-cut sticker (Dribbble)](https://cdn.dribbble.com/userupload/46519748/file/be7a6fa1c12c79eb55366fca0ab45974.jpg) | A white die-cut rim reads as "sticker" on any colour | The art-style label on every box |
+
+How the cards stay fast: each box shape is built once per size and drawn as a few paths (shadow, body, window, characters, front flap, text); patterns are tiny repeating tiles; there is no blur. The characters draw in their own layer at 24 frames a second while moving and 12 while idle, and stop while the list scrolls.
+
+Accessibility switching off: on stock Android, force-stopping an app removes it from the enabled accessibility services, and many phone brands force-stop an app when it is swiped away from recent apps (OPPO, realme, OnePlus, Xiaomi, Redmi, POCO, vivo, Huawei, Honor, Tecno, Infinix, itel). Thematic remembers that you turned it on, notices when the phone turned it off, offers one button back, and on those brands keeps itself out of the recent apps list so it isn't swiped away. Nothing in the app asks people to use a computer or developer tools.
+
 ---
 
 ## Sources

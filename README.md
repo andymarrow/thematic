@@ -4,12 +4,14 @@ Tiny animated characters that live on your Android phone. They hang off the batt
 
 ## Install the test build
 
-1. Download `Thematic-0.4.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
+1. Download `Thematic-0.5.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
 2. Open Thematic and pick a look (Sweet, Arcade, Street or Paper). You can change it any time in **Settings → Look & feel**.
 3. The app checks your phone (brand, Android skin, status bar, camera cut-out), then walks you through two switches:
    - **Accessibility** (the full experience). On Android 13 and newer, sideloaded apps need an extra step first: **App info → ⋮ (top right) → Allow restricted settings**. Then **Settings → Accessibility → Downloaded apps → Thematic → On**.
    - **Display over other apps** (backup mode). Characters still float around, but without knowing exactly where your icons are.
 4. Pick a pack, choose a size (S, M, L or XL; M is the small default), tap **Wear this pack**, and go to your home screen.
+
+Some phones (OPPO, realme, OnePlus, Xiaomi, Redmi, POCO, vivo, Huawei, Honor, Tecno, Infinix, itel) switch Accessibility off when you swipe an app away from your recent apps. Thematic notices: the Squad tab shows a card with a button that takes you straight back to the switch, and on those phones Thematic keeps itself out of the recent apps list so it can't be swiped away by accident. **Settings → Fix-its → Keep Accessibility on** has the switch for that and the steps for your phone brand.
 
 Builds are signed with the shared key in `keystore/debug.keystore`, so newer builds install over older ones without losing your squad.
 
@@ -45,10 +47,13 @@ Characters move like small creatures with weight, not like stickers:
 - **Hanging**: both hands grip the battery or clock, the body swings under them like a pendulum and the legs dangle a beat behind.
 - **Your layout**: they sit next to the clock, battery and camera hole, never on top of them, and leave a gap beside your notification icons.
 - **Free roam**: in **Settings → Where they go → On your home screen**, pick **Free roam** and they wander, hop across your apps, climb the walls and swing from the status bar, then head home. **Stay on their spots** keeps them put.
+- **Together**: in free roam, friends meet up. Depending on who they are and how close they are, they play football or tag, cook, share a coffee, dance, high-five, chat, hug, nap side by side or have a little play fight in a dust cloud (nobody gets hurt). Each friend's Care page shows their personality, who their friends are and what they did together lately.
 
 ## Packs
 
-Fourteen packs of four, all original designs: Midnight Mews, **Pocket Heroes** (capes, masks and their own emblems), **Frost & Fable** (snow royals, a shy knight and a dragon), **Tiny Garage** (little cars), **Cozy Street** (houses with chimneys), **Boba Café** (drinks with feelings), Bunny Bakery, Pond Party, Cozy Bears, Spooky Cuties, Dino Daycare, Arctic Crew, Bit Buddies and Fox Den.
+Each pack is shown as a little toy box: the top is cut in the pack's own shape (cat ears, a roof, a café awning, bunny ears…), the four friends stand in its window, and every look makes the box from its own material (a candy box, a game cartridge, a foil-sealed drop bag, a paper mailer).
+
+Twenty packs of four, all original designs. New in 0.5: **Habesha Friends** (Ethiopian dress, coffee and flowers), **Kickabout FC** (football), **Hoop Squad** (basketball), **Block Buddies** (shiny toy-block people), **Pixel Town** (a boss, a grandma, a chef and an astronaut in 8-bit) and **Pixel Stars** (a pop diva, a gym star, a streamer and a general). They are types people know, not real people or franchise characters. Then Midnight Mews, **Pocket Heroes** (capes, masks and their own emblems), **Frost & Fable** (snow royals, a shy knight and a dragon), **Tiny Garage** (little cars), **Cozy Street** (houses with chimneys), **Boba Café** (drinks with feelings), Bunny Bakery, Pond Party, Cozy Bears, Spooky Cuties, Dino Daycare, Arctic Crew, Bit Buddies and Fox Den.
 
 ## Outfits and events
 
@@ -59,7 +64,12 @@ Fourteen packs of four, all original designs: Midnight Mews, **Pocket Heroes** (
 | 🎄 Christmas | Dec 1 – Jan 6 | Santa hat, reindeer antlers + bell, elf, ugly sweater, earmuffs + scarf |
 | 🎃 Halloween | Oct 1 – Nov 2 | Witch, vampire, pumpkin head, ghost sheet |
 | 💝 Valentine's | Feb 7 – Feb 15 | Cupid |
-| ✨ Any time | All year | Hero cape + mask, royal, party, barista, knight |
+| ✨ Any time | All year | Hero cape + mask, royal, party, barista, knight, football kit, basketball, chef, boss, cool, astronaut, builder |
+| 🌍 From around the world | All year | Habesha kemis with netela, shamma, gabi, Adey Abeba flower crown, yukata, hanbok, lehenga, agbada with fila, gele, kilt, fiesta |
+| 🇪🇹 Genna | Jan 7 | White kemis and netela with gold and red tibeb |
+| 🇪🇹 Timkat | Jan 18 – 20 | White kemis and netela with blue and gold tibeb |
+| 🌼 Enkutatash | Sep 10 – 13 | Kemis and an Adey Abeba flower crown |
+| 🔥 Meskel | Sep 26 – 28 | Shamma and an Adey Abeba flower crown |
 
 With the season switch on (**🎄 Christmas is here** right now, **Dress up for the seasons** the rest of the year), everyone without a pick puts on something seasonal by themselves. Pick **Plain** to keep a character in its own clothes. Capes flap when they move and stream behind them when they fly.
 
@@ -84,6 +94,7 @@ Nothing ever dies, runs away or gets sick. Low needs show up as a wish in their 
 - **XP and levels** per character, with a gentle daily cap so it stays calm. Level 5 unlocks "Best friends".
 - **Streak**: any care in a day counts. A week in a row earns a streak freeze (up to two), which quietly covers a missed day. A missed day is a grey dot, not a red X.
 - **Today's goals**: three kind goals a day with the reward shown up front.
+- **Personality and friends**: every friend has a trait (playful, sleepy, curious, shy, hyper, grumpy or sweet), the things they love doing, a list of friends with how close they are, and a short diary of what they did together.
 - **Out on the phone**: pats on the home screen, snacks, tumbles, shakes, charging and notifications all count, and some become memories. Dirt and weight show on the overlay characters too.
 
 ### Widget
@@ -113,11 +124,13 @@ The characters are the same in every look. Dark looks tone the pastel pack colou
 
 ## How it works
 
-- `character/`: procedural character rig drawn on Canvas in four art styles (sticker, line art, soft, pixel) with fourteen packs of four, plus hair, hats and outfits (`Outfits.kt`).
+- `character/`: procedural character rig drawn on Canvas in four art styles (sticker, line art, soft, pixel) with twenty packs of four, plus hair, hats and outfits (`Outfits.kt`).
 - `engine/`: the world simulation shared by the overlay and the in-app previews (anchors, perches, ball physics, a route planner for the way home in `Nav.kt`, moods, reactions, particles).
 - `system/`: the Accessibility service (draws above the status bar with `TYPE_ACCESSIBILITY_OVERLAY`, reads where the clock, battery, signal and launcher icons are, and notices the notification shade), the overlay fallback service (one small opaque window per character, so they stay fully solid), phone event sources (battery, network, sensors, audio, time) and per-character touch pads.
 - `core/`: device profile (brand, skin, cut-out, status bar), settings store, installed apps.
-- `ui/`: the Compose app (theme picker and four themes, onboarding, pack gallery, live phone preview with an event simulator, squad studio, care corner).
+- `ui/`: the Compose app (theme picker and four themes, onboarding, pack gallery with toy-box cards in `PackBox.kt`, live phone preview with an event simulator, squad studio, care corner).
+
+Battery: previews run at 24 frames a second while something moves and 12 while everyone just breathes, and pause while you scroll. The overlay runs at 60 while someone moves, 24 when idle, 8 when everyone sleeps and 4 while you're in Thematic itself (30/20 with battery saver on). Sensors are read 25 times a second. The app has no internet permission.
 
 ## Build
 
