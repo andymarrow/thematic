@@ -15,6 +15,8 @@ import app.thematic.character.Prop
 import app.thematic.character.PropPainter
 import app.thematic.character.Species
 import app.thematic.character.Spot
+import app.thematic.world.Tie
+import app.thematic.world.Ties
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
@@ -622,6 +624,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             goHome(p)
             return
         }
+        // a little personal space on the floor: nobody sits inside anybody else, they shuffle over
+        if (p.homeSurf == Surf.FLOOR && p.meet == null && pins == null && abs(gx) < 0.42f) {
+            makeRoom(p)
+            val ex = p.homeX - p.x
+            if (p.surface == Surf.FLOOR && abs(ex) > 6f * dp && abs(dy) < 4f * dp && p.recover <= 0f && p.getUp <= 0f) {
+                startWalk(p, p.homeX, p.homeY); return
+            }
+        }
         val f = 1f - Math.pow(0.0004, dt.toDouble()).toFloat()
         p.x += dx * f; p.y += dy * f
 
@@ -649,6 +659,21 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (p.roamT <= 0f) {
                 if (Random.nextFloat() < 0.45f || !roamAllowed(p)) { p.roam = null; lastPlan = -1 } else pickRoam(p)
             }
+        }
+    }
+
+    /** If someone earlier in line already sits where [p] wants to be, pick the nearest free bit of floor next to them. */
+    private fun makeRoom(p: Pet) {
+        for (q in pets) {
+            if (q === p || q.index > p.index || q.homeSurf != Surf.FLOOR || !q.homeValid || q.meet != null || q.mode == Mode.HIDDEN) continue
+            val need = halfW(p) + halfW(q) + 6f * dp
+            if (abs(q.homeX - p.homeX) >= need * 0.85f) continue
+            val lo = halfW(p) + 4f * dp; val hi = world.width - halfW(p) - 4f * dp
+            val right = q.homeX + need; val left = q.homeX - need
+            val nx = if ((p.homeX >= q.homeX && right <= hi) || left < lo) right.coerceAtMost(hi) else left.coerceAtLeast(lo)
+            p.roam?.let { r -> if (r.surf == Surf.FLOOR) p.roam = r.copy(x = nx) }
+            p.homeX = nx
+            return
         }
     }
 
@@ -884,10 +909,111 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             return
         }
         p.facing = sign(dx)
+        // someone sitting in the way: hop over them instead of walking straight through
+        if (p.travel && p.meet == null && pins == null) {
+            val q = inTheWay(p, sign(dx))
+            if (q != null) { hopOver(p, q, sign(dx)); return }
+        }
         p.x += sign(dx) * min(abs(dx), p.walkSpeed * dt)
         p.walkPhase += dt * p.walkSpeed / (p.size * 0.12f)
         val ty = if (p.travel) p.walkY else p.homeY
         p.y += (ty - p.y) * min(1f, dt * 10f)
+    }
+
+    /** The one sitting just ahead on the same ledge, about to be bumped into (if the walk goes past them). */
+    private fun inTheWay(p: Pet, dir: Float): Pet? {
+        val hp = halfW(p)
+        for (q in pets) {
+            if (q === p || q.mode != Mode.PERCH || q.travel || q.vis < 1f || q.meetHidden || q.stance == Perch.HANG) continue
+            if (abs(q.y - p.y) > 6f * dp) continue
+            val reach = hp + halfW(q)
+            val ahead = (q.x - p.x) * dir
+            if (ahead <= reach * 0.5f || ahead > reach * 0.95f) continue
+            if ((p.walkTo - q.x) * dir < halfW(q)) continue
+            return q
+        }
+        return null
+    }
+
+    private fun hopOver(p: Pet, q: Pet, dir: Float) {
+        val tx = q.x + dir * (halfW(q) + halfW(p) + 4f * dp)
+        val land = if ((p.walkTo - tx) * dir < 0f) p.walkTo else tx
+        p.landSurf = p.surface; p.landId = p.surfId
+        jumpTo(p, land, p.walkY, spin = false, pre = 0.08f)
+        p.jH = bodyH(q) * 0.85f + 10f * dp; p.jDur = 0.44f
+        notice(q, p)
+    }
+
+    /**
+     * [q] notices [p] (dropped next to them, hopping over them, waving from along the bar). How they take it
+     * depends on who they are to each other.
+     */
+    private fun notice(q: Pet, p: Pet, strong: Boolean = false) {
+        if (q.meet != null || q.mode != Mode.PERCH || q.travel || q.recover > 0f || q.vis < 1f) return
+        if (q.actDur > 0f && q.act != Act.IDLE && q.act != Act.WAVE && q.act != Act.LOVE) return
+        q.facing = if (p.x >= q.x) 1f else -1f
+        q.lookTX = q.facing
+        when (tieOf(q.id, p.id)) {
+            Tie.BEEF -> { q.setAct(Act.SULK, 1.8f, text = "💢"); q.facing = -q.facing }
+            Tie.RIVALS -> q.setAct(Act.SULK, 1.4f, text = "⚡")
+            Tie.BEST_FRIENDS, Tie.FAMILY -> {
+                q.setAct(if (strong && allowed(Act.LOVE)) Act.LOVE else Act.GIGGLE, 1.6f)
+                if (strong) fx.burst(FxKind.HEART, q.headX(), q.headY(), q.size * 0.18f, 3, 60f * dp)
+            }
+            Tie.FRIENDS, Tie.MENTOR -> q.setAct(if (strong || !allowed(Act.WAVE)) Act.GIGGLE else Act.WAVE, 1.4f)
+            null -> q.setAct(Act.SURPRISED, 0.7f)
+        }
+        q.kick(0.5f)
+    }
+
+    private var lastNotice = -10f
+
+    /** Dropped right next to someone: they notice, the dropped one answers, and sometimes it turns into something. */
+    private fun landedNear(p: Pet) {
+        if (pins != null || time - lastNotice < 1.2f) return
+        var q: Pet? = null; var best = Float.MAX_VALUE
+        for (o in pets) {
+            if (o === p || o.mode != Mode.PERCH || o.travel || o.vis < 1f || o.meet != null || o.stance == Perch.HANG) continue
+            val dx = abs(o.x - p.x)
+            if (abs(o.y - p.y) < 30f * dp && dx < (halfW(p) + halfW(o)) * 1.8f && dx < best) { best = dx; q = o }
+        }
+        q ?: return
+        lastNotice = time
+        notice(q, p, strong = true)
+        val tie = tieOf(p.id, q.id)
+        p.facing = if (q.x >= p.x) 1f else -1f
+        if (tie != null && p.act != Act.DIZZY) {
+            if (tie.good) p.setAct(Act.GIGGLE, 1.4f) else p.setAct(Act.SULK, 1.8f, text = if (tie == Tie.BEEF) "😤" else "⚡")
+        }
+        if (meet != null || !meetAllowed(p) || !meetAllowed(q) || world.keyboardTop != null || tiltHeld) return
+        val kind = when (tie) {
+            Tie.BEEF -> if (Random.nextFloat() < 0.75f) Together.SCUFFLE else Together.CHAT
+            Tie.RIVALS -> if (Random.nextBoolean()) Together.SCUFFLE else Together.DANCE
+            Tie.BEST_FRIENDS, Tie.FAMILY -> Together.HUG
+            Tie.FRIENDS -> if (Random.nextBoolean()) Together.HIGHFIVE else Together.CHAT
+            Tie.MENTOR -> Together.CHAT
+            null -> if (Random.nextFloat() < 0.4f) Together.HIGHFIVE else null
+        } ?: return
+        if (Random.nextFloat() < 0.8f) { p.travel = false; startMeet(p, q, kind, forced = true) }
+    }
+
+    /** Neighbours notice each other: a wave along the status bar, a glare at the one they can't stand. */
+    private fun greet(p: Pet): Boolean {
+        if (pins != null) return false
+        var q: Pet? = null; var best = 150f * dp
+        for (o in pets) {
+            if (o === p || o.mode != Mode.PERCH || o.travel || o.vis < 1f || o.meet != null) continue
+            val d = hypot(o.x - p.x, o.y - p.y)
+            if (d < best) { best = d; q = o }
+        }
+        q ?: return false
+        val tie = tieOf(p.id, q.id) ?: return false
+        p.facing = if (q.x >= p.x) 1f else -1f
+        p.lookTX = p.facing
+        if (tie.good) { if (!allowed(Act.WAVE)) return false; p.setAct(Act.WAVE, 1.6f) }
+        else p.setAct(Act.SULK, 1.8f, text = if (tie == Tie.BEEF) "💢" else "⚡")
+        notice(q, p)
+        return true
     }
 
     private fun hopTo(p: Pet, to: Ledge, x: Float) {
@@ -1306,6 +1432,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.travel = pins == null && !p.stranded && hypot(p.homeX - p.x, p.homeY - p.y) > 10f * dp
         if (p.travel) { p.tripT = 0f; p.legs = 0 }
         p.restSurf = Surf.AIR; p.restId = null
+        if (!p.stranded) landedNear(p)
     }
 
     private fun wallHit(p: Pet) {
@@ -1554,8 +1681,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     var bondOf: (String, String) -> Int = { a, b ->
         val pa = pets.firstOrNull { it.id == a }?.member?.personality
         val pb = pets.firstOrNull { it.id == b }?.member?.personality
-        if (pa != null && pb != null) Social.spark(pa, pb) else 40
+        if (pa != null && pb != null) Social.start(tieOf(a, b), pa, pb) else 40
     }
+    /** Who they are to each other, from their stories: friends, family, rivals, beef (null: they've only just met). */
+    var tieOf: (String, String) -> Tie? = { a, b -> Ties.between(a, b)?.tie }
+
+    /** Meet-ups happen on the home screen, in every mode (on their spots they only go when brought together). */
+    private fun meetAllowed(p: Pet) = world.onHomeScreen && pins == null && p !== keyboardPet
     /** Something happened between two friends: (a, b, what, one line for the story log, it went well). */
     var onTogether: ((Pet, Pet, Together, String, Boolean) -> Unit)? = null
 
@@ -1569,7 +1701,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         var best: Pet? = null; var bestScore = -1f
         for (q in pets) {
             if (q === p || !roamAllowed(q) || !canMeet(q)) continue
-            val s = bondOf(p.id, q.id) + Random.nextFloat() * 60f
+            // people with a story together (good or bad) find each other more often than strangers do
+            val s = bondOf(p.id, q.id) + Random.nextFloat() * 60f + (if (tieOf(p.id, q.id) != null) 35f else 0f)
             if (s > bestScore) { bestScore = s; best = q }
         }
         val q = best ?: return false
@@ -1588,7 +1721,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     private fun startMeet(a: Pet, b: Pet, want: Together?, forced: Boolean): Boolean {
         if (pins != null) return false
-        val kind = want ?: Social.pick(a.member.personality, b.member.personality, bondOf(a.id, b.id))
+        val tie = tieOf(a.id, b.id)
+        val kind = want ?: Social.pick(a.member.personality, b.member.personality, bondOf(a.id, b.id), tie = tie)
         val s = sitSize()
         val gap = s * when (kind) {
             Together.FOOTBALL -> 1.9f
@@ -1604,14 +1738,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val (l, r) = if (a.x <= b.x) a to b else b to a
         val m = Meet(l, r, kind, mid, gap)
         m.forced = forced
+        m.tie = tie
         for ((p, x) in listOf(l to mid - gap, r to mid + gap)) {
             p.roam = Goal(Surf.FLOOR, x, world.floorY()); p.roamT = 999f
             p.meet = m; p.meetHidden = false; p.meetLean = 0f; p.meetLift = 0f
             if (p.act != Act.IDLE) p.setAct(Act.IDLE, 0f)
         }
         meet = m; lastPlan = -1
-        // the one who had the idea waves the other over
-        a.setAct(Act.WAVE, 1.4f)
+        // the one who had the idea waves the other over (or, with beef, points them out)
+        if (m.bad) a.setAct(Act.SULK, 1.4f, text = if (tie == Tie.BEEF) "💢" else "⚡") else a.setAct(Act.WAVE, 1.4f)
         note?.invoke("together $kind ${l.member.name}+${r.member.name}")
         return true
     }
@@ -1631,7 +1766,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (story != null) {
             onTogether?.invoke(m.a, m.b, m.kind, story, m.good)
             val chatty = listOf(m.a, m.b).count { it.member.personality == Personality.PLAYFUL || it.member.personality == Personality.ENERGETIC }
-            nextMeetAt = time + (70f + Random.nextFloat() * 70f) * (1f - 0.2f * chatty)
+            nextMeetAt = time + (70f + Random.nextFloat() * 70f) * (1f - 0.2f * chatty) * (if (config.atHome == AtHome.FREE) 1f else 1.5f)
         } else nextMeetAt = time + 20f
     }
 
@@ -1696,7 +1831,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.roam?.let { r -> if (r.surf == Surf.FLOOR) p.roam = r.copy(x = cx) }
     }
 
-    private fun after(m: Meet, dur: Float, story: String) { m.phase = 2; m.t = 0f; m.dur = dur; m.story = story }
+    private fun after(m: Meet, dur: Float, story: String) { m.phase = 2; m.t = 0f; m.dur = dur; m.story = sceneFor(m) ?: story }
+
+    /** A moment from their story that fits what just happened (the story log reads like a book, not a list). */
+    private fun sceneFor(m: Meet): String? {
+        val t = m.tie ?: return null
+        if (m.good != t.good || Random.nextFloat() < 0.35f) return null
+        val all = Ties.between(m.a.id, m.b.id)?.scenes?.filter { it.kind == m.kind }.orEmpty()
+        return if (all.isEmpty()) null else all[Random.nextInt(all.size)].text
+    }
 
     private fun playMeet(m: Meet, dt: Float) {
         val a = m.a; val b = m.b; val s = sitSize()
@@ -1779,7 +1922,17 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                         face(m)
                         val grumpy = listOf(a, b).firstOrNull { it.member.personality == Personality.GRUMPY }
                         m.good = grumpy == null || Random.nextFloat() < 0.5f
-                        if (m.good) {
+                        if (m.bad && (m.tie == Tie.BEEF || Random.nextFloat() < 0.6f)) {
+                            // no making up: backs to each other, arms crossed
+                            m.good = false
+                            a.setAct(Act.SULK, 2.8f, text = "💢"); b.setAct(Act.SULK, 2.8f, text = "😤")
+                            a.facing = -1f; b.facing = 1f
+                            meetMove(a, m.cx - m.gap * 1.2f); meetMove(b, m.cx + m.gap * 1.2f)
+                            after(m, 2.8f, if (m.tie == Tie.BEEF) "$an and $bn got into it again. Neither one is saying sorry" else "$an and $bn squared up. Call it a draw… for now")
+                        } else if (m.bad) {
+                            a.setAct(Act.HIGHFIVE, 1.2f); b.setAct(Act.HIGHFIVE, 1.2f)
+                            after(m, 1.8f, "$an and $bn scrapped, then shook on it. Grudgingly")
+                        } else if (m.good) {
                             a.setAct(Act.HUG, 1.8f); b.setAct(Act.HUG, 1.8f)
                             meetMove(a, m.cx - halfW(a) * 0.8f); meetMove(b, m.cx + halfW(b) * 0.8f)
                             after(m, 2f, "$an and $bn had a play fight… then made up")
@@ -1822,8 +1975,16 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Together.DANCE -> {
                 face(m)
                 if (m.t > m.dur) {
-                    a.setAct(Act.CELEBRATE, 1.6f); b.setAct(Act.CELEBRATE, 1.6f)
-                    after(m, 1.6f, "$an and $bn had a dance-off")
+                    if (m.bad) {
+                        val win = if (Random.nextBoolean()) a else b; val lose = m.other(win)
+                        m.good = false
+                        win.setAct(Act.CELEBRATE, 2.2f); lose.setAct(Act.SULK, 2.2f, text = "😤")
+                        lose.facing = if (lose === a) -1f else 1f
+                        after(m, 2.2f, "${win.member.name} won the dance-off. ${lose.member.name} wants a rematch")
+                    } else {
+                        a.setAct(Act.CELEBRATE, 1.6f); b.setAct(Act.CELEBRATE, 1.6f)
+                        after(m, 1.6f, "$an and $bn had a dance-off")
+                    }
                 }
             }
             Together.HIGHFIVE -> {
@@ -1862,15 +2023,22 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     m.stepT = 1.5f
                     val talker = if (m.step % 2 == 0) a else b
                     val other = m.other(talker)
-                    val topic = Social.chatTopics.random()
+                    val topic = if (m.bad) listOf("💢", "😤", "🙄", "❗", "💢").random() else Social.chatTopics.random()
                     talker.setAct(Act.CHAT, 1.4f, text = topic)
-                    other.setAct(if (Random.nextFloat() < 0.35f) Act.GIGGLE else Act.IDLE, 1.4f)
+                    other.setAct(if (m.bad) (if (Random.nextFloat() < 0.5f) Act.SULK else Act.SURPRISED) else if (Random.nextFloat() < 0.35f) Act.GIGGLE else Act.IDLE, 1.4f)
                     if (m.step == 0) m.story = topic
                     m.step++
                 }
                 if (m.t > m.dur) {
-                    a.setAct(Act.GIGGLE, 1.4f); b.setAct(Act.GIGGLE, 1.4f)
-                    after(m, 1.4f, "$an told $bn all about ${m.story ?: "✨"}")
+                    if (m.bad) {
+                        m.good = false
+                        a.setAct(Act.SULK, 2f); b.setAct(Act.SULK, 2f)
+                        a.facing = -1f; b.facing = 1f
+                        after(m, 2f, "$an and $bn bickered again")
+                    } else {
+                        a.setAct(Act.GIGGLE, 1.4f); b.setAct(Act.GIGGLE, 1.4f)
+                        after(m, 1.4f, "$an told $bn all about ${m.story ?: "✨"}")
+                    }
                 }
             }
         }
@@ -2009,6 +2177,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (p.joy < 25f && r < 0.2f && allowed(Act.BORED)) { p.setAct(Act.BORED, 4f); return }
         // free roam: a friend nearby? go and do something together
         if (Random.nextFloat() < 0.5f && maybeMeet(p)) return
+        // everywhere: they know who's next to them
+        if (Random.nextFloat() < 0.1f && greet(p)) return
         // free roam: off somewhere fun now and then (the trip itself is the show)
         if (roamAllowed(p) && p.roam == null && Random.nextFloat() < (if (p.spot == Spot.ROAM) 0.22f else 0.3f)) { pickRoam(p); return }
         when (p.stance) {

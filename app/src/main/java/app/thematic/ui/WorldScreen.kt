@@ -86,6 +86,9 @@ object Pocketville {
     /** Real time the town last moved (ms), to put everyone back where they belong after a long break. */
     var lastSeen = 0L
 
+    /** Someone to show as soon as the town opens (from a character's story page). */
+    var focus: String? = null
+
     /** Tests pin the town's hour here (minutes since the epoch); null means the phone's own clock. */
     var testClock: Double? = null
 
@@ -155,6 +158,16 @@ fun WorldScreen() {
                     // back after a long while: everyone's moved on with their day
                     town.clock = Pocketville.realClock(); town.settleAll(); up = town.awakeCount()
                     Pocketville.lastSeen = System.currentTimeMillis()
+                }
+                Pocketville.focus?.let { id ->
+                    if (ready) {
+                        Pocketville.focus = null
+                        town.byId[id]?.let { f ->
+                            selected = id; follow = !f.inside
+                            val x = if (f.inside) (f.insideLot ?: f.lot)?.cx ?: f.pet.x else f.pet.x
+                            camX = clampCam(x - viewW / 2f); target = null; flingV = 0f
+                        }
+                    }
                 }
                 if (slot != lastSlot && ready) {
                     lastSlot = slot

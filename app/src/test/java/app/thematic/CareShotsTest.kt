@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import app.thematic.character.Packs
 import app.thematic.core.Care
@@ -185,6 +186,12 @@ class CareShotsTest {
         advance(1500)
         Store.openRoute.value = "care/${mochi.id}"
         advance(2500)
+        bringUp("Their story")
+        rule.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipe(Offset(centerX, bottom * 0.3f), Offset(centerX, bottom * 0.62f), 900) }
+        advance(1200)
+        shot("12-story")
+        bringUp("Friends & rivals")
+        shot("12b-ties")
         bringUp("Personality & friends")
         shot("14-friends")
         bringUp("Lately")

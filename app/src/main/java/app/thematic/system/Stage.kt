@@ -519,7 +519,7 @@ class Stage(
     private fun bondStart(a: String, b: String): Int {
         val pa = engine.pets.firstOrNull { it.id == a }?.member?.personality ?: return 40
         val pb = engine.pets.firstOrNull { it.id == b }?.member?.personality ?: return 40
-        return app.thematic.engine.Social.spark(pa, pb)
+        return app.thematic.engine.Social.start(app.thematic.world.Ties.between(a, b)?.tie, pa, pb)
     }
 
     // ---------------------------------------------------------------- pokes from the app

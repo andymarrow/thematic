@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import app.thematic.character.Personality
+import app.thematic.world.Tie
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -58,8 +59,27 @@ object Social {
         return (22 + shared * 5).coerceIn(15, 60)
     }
 
-    /** What these two do now: things both enjoy, a bit more cuddly the closer they are. */
-    fun pick(a: Personality, b: Personality, bond: Int, rnd: Random = Random): Together {
+    /** Where two characters start, from their story (best friends, family, beef...) or, for strangers, how they click. */
+    fun start(tie: Tie?, a: Personality, b: Personality): Int = when (tie) {
+        Tie.BEST_FRIENDS -> 85
+        Tie.FAMILY -> 75
+        Tie.FRIENDS -> 60
+        Tie.MENTOR -> 55
+        Tie.RIVALS -> 30
+        Tie.BEEF -> 15
+        null -> spark(a, b)
+    }
+
+    /** What these two do now: things both enjoy, a bit more cuddly the closer they are. Beef is beef. */
+    fun pick(a: Personality, b: Personality, bond: Int, rnd: Random = Random, tie: Tie? = null): Together {
+        when (tie) {
+            // they don't hug. They square up, bicker, or try to out-dance each other
+            Tie.BEEF -> return weighted(rnd, Together.SCUFFLE to 6, Together.CHAT to 3, Together.DANCE to 1)
+            // everything's a contest
+            Tie.RIVALS -> if (rnd.nextFloat() < 0.7f) return weighted(rnd, Together.FOOTBALL to 4, Together.DANCE to 3, Together.TAG to 2, Together.SCUFFLE to 2, Together.CHAT to 1)
+            Tie.BEST_FRIENDS, Tie.FAMILY -> if (rnd.nextFloat() < 0.3f) return weighted(rnd, Together.HUG to 3, Together.COOK to 2, Together.NAP to 1, Together.COFFEE to 1)
+            else -> {}
+        }
         val la = likes[a].orEmpty(); val lb = likes[b].orEmpty()
         val w = Together.entries.associateWith { k ->
             var v = (la[k] ?: 0) + (lb[k] ?: 0)
@@ -71,6 +91,12 @@ object Social {
         var r = rnd.nextInt(total)
         for ((k, v) in w) { if (r < v) return k; r -= v }
         return Together.CHAT
+    }
+
+    private fun weighted(rnd: Random, vararg w: Pair<Together, Int>): Together {
+        var r = rnd.nextInt(w.sumOf { it.second })
+        for ((k, v) in w) { if (r < v) return k; r -= v }
+        return w.first().first
     }
 
     /** How the two of them are, from their bond and their play fights. */
@@ -103,6 +129,9 @@ class Meet(val a: Pet, val b: Pet, val kind: Together, var cx: Float, val gap: F
     // tag
     var it = 1               // who's "it" (chasing): 0 = a, 1 = b
     var runDir = -1f
+    // their story: friends, family, rivals, beef (null for two who just met)
+    var tie: Tie? = null
+    val bad get() = tie?.good == false
     // shared outcome
     var good = true
     var story: String? = null

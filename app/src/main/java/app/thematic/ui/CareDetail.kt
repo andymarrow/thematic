@@ -293,6 +293,8 @@ fun CareDetail(id: String, start: String? = null) {
             SpacerH(14.dp)
             Tray(member, c, mode, scrub, reps, onFeed = ::feed, onPlay = ::play, onRinse = ::rinse, onJump = ::jump)
             SpacerH(26.dp)
+            TheirStory(member, tint)
+            SpacerH(26.dp)
             Wardrobe(member, tint)
             SpacerH(26.dp)
             PersonalityAndFriends(member, tint)

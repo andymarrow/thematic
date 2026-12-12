@@ -96,12 +96,12 @@ fun PersonalityAndFriends(member: Member, tint: Color) {
     val inSquad = s.squad.any { it.memberId == member.id }
     val others = remember(s.squad, version) {
         s.squad.mapNotNull { it.member }.filter { it.id != member.id }
-            .map { o -> o to Care.bond(member.id, o.id, Social.spark(p, o.personality)) }
+            .map { o -> o to Care.bond(member.id, o.id, Social.start(app.thematic.world.Ties.between(member.id, o.id)?.tie, p, o.personality)) }
             .sortedByDescending { it.second.value }
     }
     SpacerH(12.dp)
     Column(Modifier.fillMaxWidth().themedEdge(shape).clip(shape).background(Ink.card).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text("Friends", style = Type.h3, color = Ink.ink)
+        Text("With your squad", style = Type.h3, color = Ink.ink)
         when {
             !inSquad -> Text("Add ${member.name} to your squad and they'll start making friends.", style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 4.dp))
             others.isEmpty() -> Text("${member.name} is on their own. Add a friend from any pack and they'll hang out.", style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 4.dp))
@@ -124,7 +124,7 @@ fun PersonalityAndFriends(member: Member, tint: Color) {
         Text("Lately", style = Type.h3, color = Ink.ink)
         if (lines.isEmpty()) {
             Text(
-                if (s.atHome != AtHome.FREE) "They get together when they're free to roam: Settings → At home → Free roam. Their stories show up here."
+                if (s.atHome != AtHome.FREE) "Drop them next to a friend on your home screen (or next to someone they can't stand) and see what happens. It all shows up here."
                 else "Nothing yet. Leave them roaming on your home screen and check back.",
                 style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 4.dp),
             )
