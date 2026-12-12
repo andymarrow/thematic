@@ -50,6 +50,9 @@ class UiShotsTest {
         rule.onAllNodesWithContentDescription(label).onFirst().performClick()
     }
 
+    /** Where a pack's card sits in the Sweet gallery: two header rows, then new packs first. */
+    private fun cardIndex(id: String) = 2 + app.thematic.character.Packs.all.sortedBy { if (it.isNew) 50 else 99 }.indexOfFirst { it.id == id }
+
     private fun click(text: String) {
         rule.onAllNodesWithText(text, substring = true, ignoreCase = true).onFirst().performClick()
     }
@@ -82,7 +85,7 @@ class UiShotsTest {
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(5)
         advance(1500)
         shot("05-gallery-scrolled")
-        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(0)
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(cardIndex("midnight"))
         advance(600)
         click("Midnight Mews")
         advance(2500)
@@ -133,6 +136,8 @@ class UiShotsTest {
         // the new packs
         tab("Packs")
         advance(1500)
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(cardIndex("heroes"))
+        advance(600)
         click("Pocket Heroes")
         advance(2500)
         shot("19-heroes")

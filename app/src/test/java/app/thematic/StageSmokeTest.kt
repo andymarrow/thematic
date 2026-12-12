@@ -18,6 +18,7 @@ import app.thematic.system.AnchorScanner
 import app.thematic.system.Bridge
 import app.thematic.system.Stage
 import org.junit.Assert.assertEquals
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +39,13 @@ class StageSmokeTest {
 
     private var stage: Stage? = null
     private var clock = 1_000_000_000L
+
+    /** Removing a window finishes on a later main-thread message: let it finish here, not in the next test. */
+    @After fun tidy() {
+        stage?.stop()
+        shadowOf(Looper.getMainLooper()).idle()
+        Store.update { it.copy(atHome = app.thematic.engine.AtHome.SPOTS) }
+    }
 
     private fun run(ms: Long) {
         val l = shadowOf(Looper.getMainLooper())
@@ -67,6 +75,7 @@ class StageSmokeTest {
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         Store.init(ctx)
         Store.wearPack("midnight")
+        Store.update { it.copy(atHome = app.thematic.engine.AtHome.SPOTS, live = true) }
         val stage = Stage(ctx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         stage.manualFrames = true
         this.stage = stage
@@ -140,7 +149,7 @@ class StageSmokeTest {
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         Store.init(ctx)
         Store.wearPack("midnight")
-        Store.update { it.copy(inApps = app.thematic.engine.InApps.HIDE, hideOnLockScreen = false) }
+        Store.update { it.copy(inApps = app.thematic.engine.InApps.HIDE, atHome = app.thematic.engine.AtHome.SPOTS, hideOnLockScreen = false) }
         val stage = Stage(ctx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         stage.manualFrames = true
         stage.isLaunchable = { it != "com.oplus.screenshot" }
@@ -169,7 +178,7 @@ class StageSmokeTest {
         // open an app: they step aside (default), quickly, and keep their spots
         stage.onForeground("com.whatsapp")
         run(400)
-        assertTrue("hidden inside apps", pets.all { it.mode == Mode.HIDDEN })
+        assertTrue("hidden inside apps: ${pets.joinToString { "${it.id}:${it.mode}/${it.vis}" }} | ${Store.settings.value.atHome} ${Store.settings.value.batterySaver}", pets.all { it.mode == Mode.HIDDEN })
         // a screenshot preview popping up is not an app: nothing changes
         stage.onForeground("com.oplus.screenshot")
         run(300)
@@ -219,12 +228,57 @@ class StageSmokeTest {
      * reads are noisy, so replay the worst of it for 20 s and require that nobody fades out,
      * nobody keeps falling, and everyone ends up settled and fully visible.
      */
+    /** Free roam, two friends in the middle of a game: opening an app still clears the screen at once. */
+    @Test
+    fun freeRoamersHideInsideAppsToo() {
+        val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+        Store.init(ctx)
+        Store.wearPack("midnight")
+        Store.update { it.copy(inApps = app.thematic.engine.InApps.HIDE, atHome = app.thematic.engine.AtHome.FREE, hideOnLockScreen = false) }
+        val stage = Stage(ctx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+        stage.manualFrames = true
+        stage.isLaunchable = { true }
+        stage.isHome = { it == "launcher" }
+        this.stage = stage
+        stage.start()
+        stage.world.knowsForeground = true
+        val dp = stage.world.dp
+        val sb = stage.profile.statusBarPx.toFloat()
+        val W = stage.world.width
+        val status = listOf(
+            Anchor("sb:clock", AnchorKind.CLOCK, RectF(16 * dp, sb * 0.25f, 52 * dp, sb * 0.75f)),
+            Anchor("sb:battery", AnchorKind.BATTERY, RectF(W - 40 * dp, sb * 0.3f, W - 18 * dp, sb * 0.7f)),
+        )
+        val icons = (0 until 8).map { i ->
+            val x = 30 * dp + (i % 4) * 90 * dp; val y = 480 * dp + (i / 4) * 110 * dp
+            Anchor("app:p$i", AnchorKind.APP_ICON, RectF(x, y, x + 56 * dp, y + 56 * dp), "p$i", "App $i")
+        }
+        val home = AnchorScanner.Result(status, true, sb.toInt(), icons, null, true, "launcher")
+        stage.onScan(home)
+        run(2500)
+        val pets = stage.engine.pets
+        var met = false
+        repeat(6) { if (!met) { met = stage.engine.startTogether(); run(1500) } }
+        assertTrue("two friends got together", met)
+        run(1500)
+        stage.onForeground("com.whatsapp")
+        run(400)
+        assertTrue("hidden inside apps: ${pets.joinToString { "${it.id}:${it.mode}/${it.vis}" }}", pets.all { it.mode == Mode.HIDDEN })
+        run(3000)
+        assertTrue("still hidden while the app is open", pets.all { it.mode == Mode.HIDDEN })
+        stage.onForeground("launcher")
+        stage.onScan(home)
+        run(1500)
+        assertTrue("back on the home screen: ${pets.joinToString { "${it.id}:${it.mode}/${it.vis}" }}", pets.all { it.mode != Mode.HIDDEN && it.vis > 0.99f })
+        stage.stop()
+    }
+
     @Test
     fun flakyPhoneSettlesOnce() {
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         Store.init(ctx)
         Store.wearPack("midnight")
-        Store.update { it.copy(inApps = app.thematic.engine.InApps.HIDE, hideOnLockScreen = false) }
+        Store.update { it.copy(inApps = app.thematic.engine.InApps.HIDE, atHome = app.thematic.engine.AtHome.SPOTS, hideOnLockScreen = false) }
         val stage = Stage(ctx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         stage.manualFrames = true
         stage.isLaunchable = { true }
