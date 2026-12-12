@@ -2696,6 +2696,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (bubble) drawBubbleOf(c, p)
     }
 
+    /** Just a puppet's bubble (drawn after the scenery's night tint so it stays bright). */
+    fun drawPuppetBubble(c: Canvas, p: Pet) { if (p.vis > 0.01f) drawBubbleOf(c, p) }
+
     private fun drawSize(p: Pet) = p.size * (0.9f + 0.1f * p.vis)
     private fun drawY(p: Pet) = p.y - (if (p.mode == Mode.ENTER && p.stance != Perch.CLING) (1f - p.vis) * 5f * dp else 0f)
 

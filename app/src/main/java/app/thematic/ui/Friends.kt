@@ -194,8 +194,8 @@ private fun BondBar(value: Int, color: Color) {
 }
 
 @Composable
-private fun rememberFace(m: Member): ImageBitmap? {
-    val px = (46 * LocalDensity.current.density).toInt()
+fun rememberFace(m: Member, sizeDp: Int = 46): ImageBitmap? {
+    val px = (sizeDp * LocalDensity.current.density).toInt()
     val img by produceState<ImageBitmap?>(null, m.id, px) {
         value = withContext(Dispatchers.Default) {
             runCatching { Portrait.snap(m, px, px, fill = 0.82f, at = 0.2f).asImageBitmap() }.getOrNull()

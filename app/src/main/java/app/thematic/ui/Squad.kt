@@ -145,7 +145,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
             SpacerH(16.dp)
             // everything else lives in Settings now: one place for the app's look, behaviour and permissions
             Row(
-                Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).squishy { Store.openTab.value = 3 }.padding(18.dp),
+                Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).squishy { Store.openTab.value = 4 }.padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("⚙️", style = Type.h2); SpacerW(12.dp)

@@ -70,7 +70,7 @@ fun App() {
         if (!settings.onboarded) return@LaunchedEffect
         Store.openRoute.value = null
         // back from a care page lands on the Care tab
-        Store.openTab.value = 2
+        Store.openTab.value = 3
         if (r.startsWith("tab:")) nav.popBackStack("main", inclusive = false)
         else nav.navigate(r) { popUpTo("main"); launchSingleTop = true }
     }
@@ -119,7 +119,8 @@ private fun MainTabs(scope: AnimatedVisibilityScope) {
             when (t) {
                 0 -> Gallery(scope)
                 1 -> SquadScreen(onBrowse = { tab = 0 })
-                2 -> CareScreen(onBrowse = { tab = 0 })
+                2 -> WorldScreen()
+                3 -> CareScreen(onBrowse = { tab = 0 })
                 else -> SettingsScreen()
             }
         }
@@ -129,9 +130,9 @@ private fun MainTabs(scope: AnimatedVisibilityScope) {
 
 @Composable
 private fun TabBar(sel: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
-    val items = listOf("Packs" to "🎨", "Squad" to "🐾", "Care" to "🍪", "Settings" to "⚙️")
+    val items = listOf("Packs" to "🎨", "Squad" to "🐾", "World" to "🏘️", "Care" to "🍪", "Settings" to "⚙️")
     // the selected tab gets room for its label; the others show just their icon
-    val wide = 120; val narrow = 64
+    val wide = 112; val narrow = 56
     val x by animateDpAsState((sel * narrow).dp, spring(dampingRatio = 0.6f, stiffness = 420f), label = "tabx")
     Box(
         modifier
