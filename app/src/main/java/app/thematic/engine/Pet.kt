@@ -8,7 +8,20 @@ import app.thematic.character.Pose
 import app.thematic.character.Prop
 import app.thematic.character.Spot
 
-enum class Mode { ENTER, PERCH, WALK, JUMP, FALL, DRAG, CLIMB, HIDDEN }
+enum class Mode { ENTER, PERCH, WALK, JUMP, FALL, DRAG, CLIMB, SHIMMY, MANTLE, FLOAT, HIDDEN }
+
+/** One paw holding on to a real place on screen (px). Moves to a new hold with a quick reach. */
+class Paw {
+    var on = false
+    var x = 0f; var y = 0f        // where it is now
+    var fx = 0f; var fy = 0f      // reaching from
+    var tx = 0f; var ty = 0f      // reaching to
+    var t = 1f                    // 0..1 reach progress (1 = holding)
+    var dur = 0.17f               // how long this reach takes (s)
+    fun hold(px: Float, py: Float) { on = true; x = px; y = py; fx = px; fy = py; tx = px; ty = py; t = 1f }
+    fun reach(px: Float, py: Float, time: Float = 0.17f) { fx = x; fy = y; tx = px; ty = py; t = 0f; dur = time }
+    val reaching get() = t < 1f
+}
 
 /** How a character holds on to its spot. */
 enum class Perch {
@@ -105,23 +118,78 @@ class Pet(var member: Member, val index: Int) {
     var joy = 75f
     var sinceTouch = 0f
 
+    // getting around (see Nav): what we're on and whether we're on our way somewhere
+    var surface = Surf.FLOOR
+    var surfId: String? = null
+    var stance = Perch.SIT           // how it holds on right now (the perch, or what the trip calls for)
+    var travel = false
+    var legWait = 0f                 // a breath between legs of a trip
+    var walkY = 0f
+    var snapBack = false             // arms snapping back after a pull
+    var restSurf = Surf.AIR          // what a fall came to rest on
+    var restId: String? = null
+    var tripT = 0f
+    var legs = 0
+    var landSurf = Surf.FLOOR        // where the current hop lands
+    var landId: String? = null
+    var jPre = 0f                    // anticipation crouch before a hop
+    var leapGrab = false             // this jump ends hanging from the bar
+    var climbSide = 1
+    var climbT = 0f        // time into the current reach-and-pull
+    var climbU = 0f        // 0..1 through it (poses read this)
+    var climbY0 = 0f       // where this pull started
+    var climbFrom = 0f     // where the whole climb started
+    var climbRest = 0f     // catching a breath halfway up a long climb
+    var climbRested = false
+    var mantleDir = 1                // 1 pull up into the status bar, -1 lower down to hang
+    var mantleX = 0f; var mantleY0 = 0f; var mantleY1 = 0f
+    var gripX = 0f; var gripY = 0f   // the hold we hang from (px)
+    var gripHalf = 0.2f              // half the distance between the paws on the bar (units)
+    val pawL = Paw()
+    val pawR = Paw()
+    var balloon = 0f                 // 0..1 balloon inflated (floating home)
+    var floatX = 0f; var floatY = 0f
+    var flyCape = false              // heroes fly instead of floating
+    var homeSize = 120f
+    var homeSurf = Surf.FLOOR
+    var homeId: String? = null
+    // free roam: a place picked for fun, visited for a while
+    var roam: Goal? = null
+    var roamPerch = Perch.SIT
+    var roamT = 0f
+
+    // tumbling (falls)
+    var ang = 0f; var angV = 0f      // body rotation (rad)
+    var restT = 0f
+    var bounces = 0
+    var impact = 0f
+    var getUp = 0f                   // 1 -> 0 while righting itself after a tumble
+    var getUpFrom = 0f
+    val ghost = HashSet<String>()    // icons we were dropped inside of: ignored until we're out
+
     // dragging
+    var pull = false                 // dragged while hanging: arms stretch, then let go
     var dragX = 0f; var dragY = 0f
     var dragPrevX = 0f
+    /** Where the finger holds the body (px above the feet), kept for the whole drag so nothing jumps. */
+    var grabOff = 0f
+    // smoothed on-screen velocity (px/s), whatever moved them: capes and scarves trail against it
+    var lastX = Float.NaN; var lastY = Float.NaN
+    var velX = 0f; var velY = 0f
     var dragVx = 0f
 
     val pose = Pose()
     val bounds = RectF()
 
     /** Approx top of the head on screen, for bubbles and food. */
-    fun headY(): Float = when (perch) {
-        Perch.HANG -> if (mode == Mode.PERCH) y - size * 0.95f else y - size * 0.85f
+    fun headY(): Float = when (stance) {
+        Perch.HANG -> if (mode == Mode.PERCH || mode == Mode.SHIMMY) y - size * 0.95f else y - size * 0.85f
         Perch.CLING -> y - size * 0.4f
         else -> y - size * 0.85f
     }
 
     fun headX(): Float = when {
-        mode == Mode.PERCH && perch == Perch.CLING -> x - clingSide * size * 0.5f
+        mode == Mode.PERCH && stance == Perch.CLING -> x - clingSide * size * 0.5f
         else -> x
     }
 

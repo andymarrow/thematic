@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import app.thematic.engine.AtHome
 import app.thematic.engine.InApps
 import kotlin.math.abs
 
@@ -52,13 +53,13 @@ fun SizePicker(value: Float, modifier: Modifier = Modifier, onPick: (Float) -> U
     }
 }
 
-/** Three stacked choices for what happens inside apps. */
+/** Stacked radio cards: one choice from a few, each with a title and a line of explanation. */
 @Composable
-fun InAppsPicker(value: InApps, onPick: (InApps) -> Unit) {
+fun <T> OptionPicker(options: List<T>, value: T, title: (T) -> String, blurb: (T) -> String, default: T? = null, emoji: ((T) -> String)? = null, onPick: (T) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        InApps.entries.forEach { opt ->
+        options.forEach { opt ->
             val on = opt == value
-            val border by animateColorAsState(if (on) Ink.accent else Ink.line, label = "inAppsBorder")
+            val border by animateColorAsState(if (on) Ink.accent else Ink.line, label = "optBorder")
             Row(
                 Modifier.fillMaxWidth().clip(Shapes.card).border(2.dp, border, Shapes.card)
                     .background(if (on) Ink.accent.copy(alpha = 0.08f) else Ink.card).squishy { onPick(opt) }.padding(14.dp),
@@ -71,12 +72,24 @@ fun InAppsPicker(value: InApps, onPick: (InApps) -> Unit) {
                 SpacerW(12.dp)
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(opt.title, style = Type.h3, color = Ink.ink)
-                        if (opt == InApps.HIDE) { SpacerW(8.dp); Tag("Default", Ink.accent) }
+                        if (emoji != null) { Text(emoji(opt), style = Type.body); SpacerW(6.dp) }
+                        Text(title(opt), style = Type.h3, color = Ink.ink)
+                        if (opt == default) { SpacerW(8.dp); Tag("Default", Ink.accent) }
                     }
-                    Text(opt.blurb, style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 2.dp))
+                    Text(blurb(opt), style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 2.dp))
                 }
             }
         }
     }
 }
+
+/** Three stacked choices for what happens inside apps. */
+@Composable
+fun InAppsPicker(value: InApps, onPick: (InApps) -> Unit) =
+    OptionPicker(InApps.entries, value, { it.title }, { it.blurb }, default = InApps.HIDE, onPick = onPick)
+
+/** What they do on the home screen: keep to their spots, or go wherever they like. */
+@Composable
+fun AtHomePicker(value: AtHome, onPick: (AtHome) -> Unit) =
+    OptionPicker(AtHome.entries, value, { it.title }, { it.blurb }, default = AtHome.SPOTS,
+        emoji = { if (it == AtHome.SPOTS) "🏠" else "🎈" }, onPick = onPick)

@@ -27,6 +27,8 @@ class AnchorScanner(private val apps: InstalledApps) {
         val keyboardTop: Int?,
         val launcherVisible: Boolean,
         val activePkg: String?,
+        /** The notification shade / quick settings is pulled down (a big SystemUI window). */
+        val shadeOpen: Boolean = false,
     )
 
     private val r = Rect()
@@ -41,6 +43,7 @@ class AnchorScanner(private val apps: InstalledApps) {
         var kbTop: Int? = null
         var launcherVisible = false
         var activePkg: String? = null
+        var shade = false
         val home = apps.homePackages
 
         for (w in windows) {
@@ -54,8 +57,10 @@ class AnchorScanner(private val apps: InstalledApps) {
                     try {
                         if (root.packageName?.toString() != "com.android.systemui") continue
                         w.getBoundsInScreen(r)
+                        // the pulled-down shade (Android 12+: its own window; older: the status bar window grows)
+                        if (r.height() > screenH * 0.42f && r.width() > screenW * 0.6f) shade = true
                         // the status bar window: hugs the top, as wide as the screen and not very tall
-                        if (r.top <= 0 && r.width() >= screenW * 0.9f && r.height() in 1..(statusBarH * 3)) {
+                        else if (r.top <= 0 && r.width() >= screenW * 0.9f && r.height() in 1..(statusBarH * 3)) {
                             sbFound = true
                             sbBottom = r.bottom.coerceAtMost(statusBarH * 2)
                             collectStatus(root, status, statusBarH, screenW, dp, 0)
@@ -79,7 +84,7 @@ class AnchorScanner(private val apps: InstalledApps) {
         return Result(
             status = dedupe(status), statusBarFound = sbFound, statusBarBottom = sbBottom,
             icons = icons.distinctBy { it.id }, keyboardTop = kbTop, launcherVisible = launcherVisible,
-            activePkg = activePkg,
+            activePkg = activePkg, shadeOpen = shade,
         )
     }
 

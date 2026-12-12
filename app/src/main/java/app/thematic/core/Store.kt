@@ -3,9 +3,11 @@ package app.thematic.core
 import android.content.Context
 import android.content.SharedPreferences
 import app.thematic.character.Member
+import app.thematic.character.Outfits
 import app.thematic.character.Packs
 import app.thematic.character.Spot
 import app.thematic.engine.Act
+import app.thematic.engine.AtHome
 import app.thematic.engine.Engine
 import app.thematic.engine.InApps
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +25,8 @@ data class Settings(
     val live: Boolean = false,
     val scale: Float = 1f,
     val inApps: InApps = InApps.HIDE,
+    val atHome: AtHome = AtHome.SPOTS,
+    val hideInShade: Boolean = true,
     val onAppIcons: Boolean = true,
     val reactNotifications: Boolean = true,
     val shakeToScatter: Boolean = true,
@@ -41,9 +45,13 @@ data class Settings(
     val deviceScanned: Boolean = false,
     val theme: String = "sweet",
     val themePicked: Boolean = false,
+    /** memberId -> outfit id (or Outfits.NONE for "plain, even during events"). */
+    val outfits: Map<String, String> = emptyMap(),
+    /** During Christmas, Halloween… everyone without a pick wears something seasonal. */
+    val seasonal: Boolean = true,
 ) {
     fun engineConfig() = Engine.Config(
-        scale = scale, inApps = inApps,
+        scale = scale, inApps = inApps, atHome = atHome,
         disabled = disabled, favorites = favorites,
     )
 }
@@ -80,6 +88,9 @@ object Store {
         if (::sp.isInitialized) return
         sp = ctx.applicationContext.getSharedPreferences("thematic", Context.MODE_PRIVATE)
         _settings.value = load()
+        // the wardrobe: every engine in this process dresses its characters through here
+        Engine.dress = { m -> Outfits.dress(m.look, outfitOf(m)) }
+        Engine.dressVersion++
         _stats.value = Stats(
             pets = sp.getInt("st.pets", 0), feeds = sp.getInt("st.feeds", 0),
             notifications = sp.getInt("st.notifs", 0), charges = sp.getInt("st.charges", 0),
@@ -98,6 +109,8 @@ object Store {
         live = sp.getBoolean("live", false),
         scale = sp.getFloat("scale2", 1f),
         inApps = runCatching { InApps.valueOf(sp.getString("inApps", null)!!) }.getOrDefault(InApps.HIDE),
+        atHome = runCatching { AtHome.valueOf(sp.getString("atHome", null)!!) }.getOrDefault(AtHome.SPOTS),
+        hideInShade = sp.getBoolean("hideShade", true),
         onAppIcons = sp.getBoolean("onAppIcons", true),
         reactNotifications = sp.getBoolean("reactNotifs", true),
         shakeToScatter = sp.getBoolean("shake", true),
@@ -116,17 +129,25 @@ object Store {
         deviceScanned = sp.getBoolean("scanned", false),
         theme = sp.getString("theme", "sweet") ?: "sweet",
         themePicked = sp.getBoolean("themePicked", false),
+        outfits = sp.getString("outfits", "")!!.split('|').mapNotNull { e ->
+            val i = e.indexOf('='); if (i <= 0) null else e.substring(0, i) to e.substring(i + 1)
+        }.toMap(),
+        seasonal = sp.getBoolean("seasonal", true),
     )
 
     fun update(f: (Settings) -> Settings) {
-        val n = f(_settings.value)
+        val was = _settings.value
+        val n = f(was)
         _settings.value = n
+        if (n.outfits != was.outfits || n.seasonal != was.seasonal) Engine.dressVersion++
         sp.edit()
             .putString("pack", n.packId)
             .putString("squad", n.squad.joinToString("|") { "${it.memberId}@${it.spot.name}" })
             .putBoolean("live", n.live)
             .putFloat("scale2", n.scale)
             .putString("inApps", n.inApps.name)
+            .putString("atHome", n.atHome.name)
+            .putBoolean("hideShade", n.hideInShade)
             .putBoolean("onAppIcons", n.onAppIcons)
             .putBoolean("reactNotifs", n.reactNotifications)
             .putBoolean("shake", n.shakeToScatter)
@@ -145,7 +166,17 @@ object Store {
             .putBoolean("scanned", n.deviceScanned)
             .putString("theme", n.theme)
             .putBoolean("themePicked", n.themePicked)
+            .putString("outfits", n.outfits.entries.joinToString("|") { "${it.key}=${it.value}" })
+            .putBoolean("seasonal", n.seasonal)
             .apply()
+    }
+
+    /** What this character is wearing right now (their pick, or the season's). */
+    fun outfitOf(m: app.thematic.character.Member, s: Settings = _settings.value): app.thematic.character.Outfit? =
+        Outfits.pick(m, s.outfits, if (s.seasonal) Outfits.seasonOn() else null)
+
+    fun setOutfit(memberId: String, outfitId: String?) = update { s ->
+        s.copy(outfits = if (outfitId == null) s.outfits - memberId else s.outfits + (memberId to outfitId))
     }
 
     fun wearPack(packId: String) {

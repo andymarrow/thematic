@@ -42,6 +42,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     data class Config(
         val scale: Float = 1f,
         val inApps: InApps = InApps.HIDE,
+        val atHome: AtHome = AtHome.SPOTS,
         val disabled: Set<Act> = emptySet(),
         val favorites: List<String> = DEFAULT_FAVORITES,
     )
@@ -100,10 +101,19 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         pets.clear()
         members.forEachIndexed { i, (m, spot) ->
             val p = old[m.id] ?: Pet(m, i).also { it.mode = Mode.HIDDEN; it.vis = 0f; it.appearDelay = i * 0.09f }
-            p.member = m; p.look = m.look; p.spot = spot
+            p.member = m; p.look = dress(m); p.spot = spot
             pets.add(p)
         }
         lastPlan = -1
+        dressSeen = dressVersion
+    }
+
+    private var dressSeen = -1
+
+    /** Put everyone's current outfit on (the wardrobe or the season changed). */
+    fun redress() {
+        for (p in pets) p.look = dress(p.member)
+        dressSeen = dressVersion
     }
 
     fun isBusy(): Boolean = pets.any { it.mode != Mode.HIDDEN && (it.mode != Mode.PERCH || it.act != Act.IDLE && it.act != Act.SLEEP || it.vis < 1f) } || fx.active
@@ -174,25 +184,27 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun planAll() {
         val usedAnchors = HashSet<String>()
         val usedIcons = HashSet<String>()
+        val usedStrip = ArrayList<FloatArray>()
         // keyboard pet
         keyboardPet = if (world.keyboardTop != null && (config.inApps == InApps.FOLLOW || !world.knowsForeground)) {
             keyboardPet?.takeIf { it in pets } ?: pets.firstOrNull { it.spot == Spot.APPS || it.spot == Spot.ROAM }
                 ?: pets.firstOrNull { it.spot == Spot.NOTIFICATIONS } ?: pets.lastOrNull()
         } else null
 
-        var rowCursor = Float.NaN
-        val clockSide = world.clockSide()
         pins?.let { pin ->
             if (pin.isEmpty()) return
             for (p in pets) {
                 val (px, py) = pin[pets.indexOf(p) % pin.size]
-                p.perch = Perch.SIT; p.targetSize = pinSize; p.iconId = null
+                p.perch = Perch.SIT; p.homeSize = pinSize; p.iconId = null
+                p.homeSurf = Surf.AIR; p.homeId = null
                 if (p.mode != Mode.WALK) { p.homeX = px; p.homeY = py }
                 p.homeValid = true
             }
             return
         }
         val inApp = world.knowsForeground && !world.onHomeScreen
+        // everyone's own seat first, then the places roamers are visiting (they never take a seat)
+        for (p in pets) if (p.spot == Spot.APPS) p.iconId?.let { usedIcons += it }
         for (p in pets) {
             p.homeValid = false
             if (world.hideAll || world.landscape) continue
@@ -200,60 +212,18 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (inApp && config.inApps == InApps.STATUS_BAR && (p.spot == Spot.APPS || p.spot == Spot.ROAM)) continue
             if (p === keyboardPet && world.keyboardTop != null) {
                 p.perch = Perch.SIT
-                p.targetSize = sitSize() * 0.85f
+                p.homeSize = sitSize() * 0.85f
                 p.homeX = world.width - 44f * dp
                 p.homeY = world.keyboardTop!! + 4f * dp
+                p.homeSurf = Surf.KEYS; p.homeId = null
                 p.homeValid = true
                 continue
             }
             when (p.spot) {
                 Spot.BATTERY -> planHang(p, listOf(AnchorKind.BATTERY, AnchorKind.SIGNAL, AnchorKind.WIFI), usedAnchors)
                 Spot.SIGNAL -> planHang(p, listOf(AnchorKind.WIFI, AnchorKind.SIGNAL, AnchorKind.BATTERY), usedAnchors)
-                Spot.CLOCK, Spot.NOTIFICATIONS -> {
-                    val size = tinySize(p)
-                    p.targetSize = size
-                    val w = halfW(p, size) * 2f
-                    val gap = 3f * dp
-                    if (rowCursor.isNaN()) {
-                        val clock = world.status(AnchorKind.CLOCK)
-                        rowCursor = when {
-                            clock == null -> 24f * dp
-                            clockSide == 1 -> clock.rect.left - gap
-                            else -> clock.rect.right + gap
-                        }
-                    }
-                    if (p.spot == Spot.NOTIFICATIONS) {
-                        world.status(AnchorKind.NOTIFS)?.let { n ->
-                            rowCursor = if (clockSide == 1) min(rowCursor, n.rect.left - gap) else max(rowCursor, n.rect.right + gap)
-                        }
-                    }
-                    var cx = if (clockSide == 1) rowCursor - w / 2f else rowCursor + w / 2f
-                    // keep clear of the camera hole
-                    world.cutout?.let { cut ->
-                        if (cx + w / 2f > cut.left - gap && cx - w / 2f < cut.right + gap) {
-                            cx = if (clockSide == 1) cut.left - gap - w / 2f else cut.right + gap + w / 2f
-                        }
-                    }
-                    rowCursor = if (clockSide == 1) cx - w / 2f - gap else cx + w / 2f + gap
-                    p.perch = if (p.spot == Spot.CLOCK) Perch.NAP else Perch.SIT
-                    p.homeX = cx
-                    p.homeY = world.statusBarH - 1f * dp
-                    p.homeValid = true
-                }
-                Spot.CAMERA -> {
-                    val size = tinySize(p) * 1.05f
-                    p.targetSize = size
-                    val cut = world.cutout
-                    p.perch = Perch.ORBIT
-                    if (cut != null && cut.width() < world.width * 0.5f) {
-                        p.homeX = cut.right + 3f * dp + halfW(p, size)
-                        p.homeY = world.statusBarH - 1f * dp
-                    } else {
-                        p.homeX = world.width / 2f
-                        p.homeY = world.statusBarH - 1f * dp
-                    }
-                    p.homeValid = true
-                }
+                Spot.CLOCK, Spot.NOTIFICATIONS -> planStrip(p, usedStrip, usedAnchors)
+                Spot.CAMERA -> planCamera(p)
                 Spot.APPS -> {
                     if (world.onHomeScreen && world.appIcons.isNotEmpty()) planIcon(p, usedIcons)
                     else if (!world.onHomeScreen) planCling(p, 1)
@@ -262,47 +232,161 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 }
                 Spot.ROAM -> if (world.onHomeScreen) planFloor(p) else planCling(p, -1)
             }
+            if (p.homeValid) applyRoam(p, usedIcons)
         }
     }
 
+    /** Free roam: a visit somewhere fun overrides home for a while (see [pickRoam]). */
+    private fun applyRoam(p: Pet, usedIcons: HashSet<String>) {
+        val r = p.roam ?: return
+        if (!world.onHomeScreen || p === keyboardPet) { p.roam = null; return }
+        when (r.surf) {
+            Surf.ICON -> {
+                val ic = world.appIcons.firstOrNull { it.id == r.id }
+                if (ic == null || ic.id in usedIcons) { p.roam = null; return }
+                usedIcons += ic.id
+                p.perch = Perch.SIT; p.homeSize = sitSize()
+                p.homeX = ic.rect.centerX(); p.homeY = ic.rect.top + 5f * dp
+                p.homeSurf = Surf.ICON; p.homeId = ic.id
+            }
+            Surf.FLOOR -> {
+                p.perch = Perch.SIT; p.homeSize = sitSize()
+                p.homeX = r.x.coerceIn(halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp); p.homeY = world.floorY()
+                p.homeSurf = Surf.FLOOR; p.homeId = null
+            }
+            Surf.CEIL -> setHang(p, r.x, world.ceilY(), 16f * dp)
+            else -> p.roam = null
+        }
+    }
+
+    /** Hang from an icon in the status bar (battery, Wi-Fi, signal). */
     private fun planHang(p: Pet, kinds: List<AnchorKind>, used: HashSet<String>) {
-        val size = hangSize()
-        p.targetSize = size
-        p.perch = Perch.HANG
         var a: Anchor? = null
         for (k in kinds) {
             val c = world.status(k) ?: continue
             if (c.id !in used) { a = c; break }
         }
-        val reach = renderer.hangReach(p.look, handsUp)
         if (a != null) {
             used.add(a.id)
             p.anchorId = a.id
-            // paws grip the bottom edge of the icon; the body dangles below the bar
-            p.homeX = a.rect.centerX().coerceIn(halfW(p, size) + 3f * dp, world.width - halfW(p, size) - 3f * dp)
-            p.homeY = max(a.rect.bottom, world.statusBarH * 0.8f) + (reach - 0.05f) * size
+            // both paws on the icon's lower edge: really holding it, never the empty air under it
+            val gy = (a.rect.bottom - 1f * dp).coerceIn(world.statusBarH * 0.5f, world.statusBarH * 1.1f)
+            setHang(p, a.rect.centerX(), gy, a.rect.width())
         } else {
             // no icon found: hang from the right side of the status bar
             p.anchorId = null
-            p.homeX = world.width - (p.index + 1) * 60f * dp
-            p.homeY = world.statusBarH + reach * size - 4f * dp
+            setHang(p, world.width - (p.index + 1) * 60f * dp, world.ceilY(), 14f * dp)
         }
+    }
+
+    /**
+     * A dead hang: paws side by side on the hold (about the hold's width apart), body straight below.
+     * Home is where the feet are when hanging still; the grip is [Engine.hangLen] above that.
+     */
+    private fun setHang(p: Pet, gx: Float, gy: Float, gripW: Float) {
+        val size = hangSize()
+        p.homeSize = size
+        p.perch = Perch.HANG
+        p.gripHalf = (gripW / size * 0.42f).coerceIn(0.13f, 0.24f)
+        p.homeX = gx.coerceIn(halfW(p, size) + 3f * dp, world.width - halfW(p, size) - 3f * dp)
+        p.homeY = gy + hangLen(p, size)
+        p.homeSurf = Surf.CEIL; p.homeId = null
         p.homeValid = true
+    }
+
+    /** The camera hole: hang from its lower rim (below the bar, so never on top of the clock next to it). */
+    private fun planCamera(p: Pet) {
+        val cut = world.cutout?.takeIf { it.top < world.statusBarH && it.width() < world.width * 0.5f }
+        p.anchorId = "camera"
+        if (cut != null) setHang(p, cut.centerX(), min(cut.bottom, world.statusBarH) - 0.5f * dp, min(cut.width(), 20f * dp))
+        else setHang(p, world.width / 2f, world.ceilY(), 14f * dp)
+    }
+
+    /**
+     * A seat in the status bar that covers nothing: not the clock, not a notification icon, not the
+     * camera hole, not the rounded corners. As close to the clock (or the notifications) as it gets.
+     * If the bar is full, hang under the clock instead of sitting on top of anything.
+     */
+    private fun planStrip(p: Pet, used: ArrayList<FloatArray>, usedAnchors: HashSet<String>) {
+        val size = tinySize(p)
+        val w = halfW(p, size) * 2f
+        val gap = 4f * dp
+        val clock = world.status(AnchorKind.CLOCK)
+        var refL = clock?.rect?.left ?: (24f * dp)
+        var refR = clock?.rect?.right ?: (24f * dp)
+        if (p.spot == Spot.NOTIFICATIONS) {
+            val left = (clock?.rect?.centerX() ?: 0f) < world.width / 2f
+            val near = world.statusExtras.filter { (it.centerX() < world.width / 2f) == left }
+            if (near.isNotEmpty()) { refL = min(refL, near.minOf { it.left }); refR = max(refR, near.maxOf { it.right }) }
+            world.status(AnchorKind.NOTIFS)?.let { n -> if (n.rect.width() < world.width * 0.35f) { refL = min(refL, n.rect.left); refR = max(refR, n.rect.right) } }
+        }
+        var best = Float.NaN
+        var bestD = Float.MAX_VALUE
+        for (iv in stripFree(used)) {
+            val lo = iv[0] + gap + w / 2f
+            val hi = iv[1] - gap - w / 2f
+            if (hi < lo) continue
+            val cx = when {
+                lo >= refR -> lo
+                hi <= refL -> hi
+                else -> ((refL + refR) / 2f).coerceIn(lo, hi)
+            }
+            val d = when { cx >= refR -> cx - refR; cx <= refL -> refL - cx; else -> 0f }
+            if (d < bestD) { bestD = d; best = cx }
+        }
+        if (best.isNaN()) {
+            val a = clock?.takeIf { it.id !in usedAnchors }
+            if (a != null) usedAnchors += a.id
+            setHang(p, a?.rect?.centerX() ?: (world.width * 0.3f), (a?.rect?.bottom ?: world.ceilY()) - 1f * dp, a?.rect?.width() ?: (14f * dp))
+            return
+        }
+        used += floatArrayOf(best - w / 2f - gap, best + w / 2f + gap)
+        p.homeSize = size
+        p.perch = if (p.spot == Spot.CLOCK) Perch.NAP else Perch.SIT
+        p.homeX = best
+        p.homeY = world.statusBarH - 1f * dp
+        p.homeSurf = Surf.STRIP; p.homeId = null
+        p.homeValid = true
+    }
+
+    /** Stretches of the status bar with nothing drawn in them. */
+    private fun stripFree(used: List<FloatArray>): List<FloatArray> {
+        val margin = max(14f * dp, world.statusBarH * 0.5f)    // rounded screen corners
+        var free: List<FloatArray> = listOf(floatArrayOf(margin, world.width - margin))
+        fun cut(l: Float, r: Float) {
+            val next = ArrayList<FloatArray>()
+            for (iv in free) {
+                if (r <= iv[0] || l >= iv[1]) { next += iv; continue }
+                if (l > iv[0]) next += floatArrayOf(iv[0], l)
+                if (r < iv[1]) next += floatArrayOf(r, iv[1])
+            }
+            free = next
+        }
+        val pad = 3f * dp
+        for (a in world.statusAnchors) {
+            if (a.kind == AnchorKind.NOTIFS && a.rect.width() > world.width * 0.35f) continue
+            cut(a.rect.left - pad, a.rect.right + pad)
+        }
+        for (r in world.statusExtras) cut(r.left - pad, r.right + pad)
+        world.cutout?.let { if (it.top < world.statusBarH) cut(it.left - 5f * dp, it.right + 5f * dp) }
+        for (u in used) cut(u[0], u[1])
+        return free
     }
 
     private fun planIcon(p: Pet, used: HashSet<String>) {
         val size = sitSize()
-        p.targetSize = size
+        p.homeSize = size
         p.perch = Perch.SIT
         var icon = world.appIcons.firstOrNull { it.id == p.iconId }
         // our icon left the screen (page swipe): stay in the same grid cell if the new page has an
         // icon there, so they ride along with the page instead of vanishing or leaping
         if (icon == null && p.iconId != null && p.mode != Mode.HIDDEN) {
+            used.remove(p.iconId)
             icon = world.appIcons.filter { it.id !in used }
                 .minByOrNull { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) }
                 ?.takeIf { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) < 40f * dp }
         }
-        if (icon == null || icon.id in used) {
+        if (icon == null || (icon.id in used && icon.id != p.iconId)) {
             val free = world.appIcons.filter { it.id !in used }
             icon = config.favorites.firstNotNullOfOrNull { f -> free.firstOrNull { it.pkg == f } }
                 ?: free.getOrNull((p.index * 3) % max(1, free.size))
@@ -312,22 +396,24 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.iconId = icon.id
         p.homeX = icon.rect.centerX()
         p.homeY = icon.rect.top + 5f * dp
+        p.homeSurf = Surf.ICON; p.homeId = icon.id
         p.homeValid = true
     }
 
     private fun planFloor(p: Pet) {
-        p.targetSize = sitSize()
+        p.homeSize = sitSize()
         p.perch = Perch.SIT
         if (p.mode != Mode.WALK && !(p.homeX > 0f && p.homeY >= world.floorY() - 1f && p.homeX < world.width)) {
             p.homeX = world.width * (0.15f + 0.7f * ((p.index * 0.37f + 0.2f) % 1f))
         }
         p.homeY = world.floorY()
+        p.homeSurf = Surf.FLOOR; p.homeId = null
         p.homeValid = true
     }
 
     private fun planCling(p: Pet, side: Int) {
         val size = clingSize()
-        p.targetSize = size
+        p.homeSize = size
         p.perch = Perch.CLING
         p.clingSide = side
         val idx = pets.filter { it.spot == p.spot }.indexOf(p).coerceAtLeast(0)
@@ -335,6 +421,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         var y = world.height * (if (side == 1) 0.42f else 0.58f) + idx * 90f * dp
         world.keyboardTop?.let { kt -> if (y > kt - 40f * dp) y = kt - 60f * dp - idx * 80f * dp }
         p.homeY = y
+        p.homeSurf = Surf.AIR; p.homeId = null
         p.homeValid = true
     }
 
@@ -347,6 +434,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     fun step(dtIn: Float) {
         val dt = dtIn.coerceIn(0f, 0.05f)
         time += dt
+        if (dressSeen != dressVersion) redress()
         fx.scale = ((if (pins != null) pinSize else sitSize()) / (42f * dp)).coerceIn(0.55f, 1.6f)
         sinceAnyTouch += dt
         stepTilt(dt)
@@ -362,6 +450,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.modeT += dt
         p.actT += dt
         p.sinceTouch += dt
+        if (p.travel) p.tripT += dt
         // needs
         p.hunger = (p.hunger - dt * 0.0055f).coerceIn(0f, 100f)
         p.joy = (p.joy - dt * 0.0035f).coerceIn(0f, 100f)
@@ -381,7 +470,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             p.vis -= dt * 6.5f
             if (p.vis <= 0f) {
                 p.vis = 0f
-                p.mode = Mode.HIDDEN; p.modeT = 0f; p.stranded = false
+                p.mode = Mode.HIDDEN; p.modeT = 0f; p.stranded = false; p.travel = false
                 p.appearDelay = 0.02f + (p.index % 6) * 0.04f
             }
             return
@@ -389,12 +478,20 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             return
         }
 
+        // what we're doing right now decides the stance (a hanger walking home stands, a sitter on the bar hangs)
+        p.stance = if (p.travel || p.mode == Mode.SHIMMY || p.mode == Mode.CLIMB) when (p.surface) {
+            Surf.CEIL -> Perch.HANG
+            Surf.STRIP -> if (p.homeSurf == Surf.STRIP) p.perch else Perch.SIT
+            else -> Perch.SIT
+        } else p.perch
         // size eases towards its target (status bar <-> app icon sizes)
+        if (p.travel) p.targetSize = travelSize(p) else if (p.mode != Mode.FALL && p.mode != Mode.DRAG) p.targetSize = p.homeSize
         p.size += (p.targetSize - p.size) * (1f - Math.pow(0.0005, dt.toDouble()).toFloat())
         if (p.mode == Mode.ENTER) {
             p.appear = (p.appear + dt * 4.2f).coerceAtMost(1f)
             p.vis = Fx.easeOutCubic(p.appear)
             p.x = p.homeX; p.y = p.homeY
+            if (p.stance == Perch.HANG) holdBar(p, p.x, p.y - hangLen(p))
             if (p.appear >= 1f) { p.vis = 1f; p.mode = Mode.PERCH; p.modeT = 0f; p.kick(0.35f) }
         } else if (p.vis < 1f) {
             p.vis = (p.vis + dt * 4f).coerceAtMost(1f)
@@ -407,15 +504,19 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Mode.FALL -> stepFall(p, dt)
             Mode.DRAG -> stepDrag(p, dt)
             Mode.CLIMB -> stepClimb(p, dt)
+            Mode.SHIMMY -> stepShimmy(p, dt)
+            Mode.MANTLE -> stepMantle(p, dt)
+            Mode.FLOAT -> stepFloat(p, dt)
             else -> {}
         }
+        stepPaws(p, dt)
 
         // act expiry & thinking
         if (p.actDur > 0f && p.actT >= p.actDur) { p.setAct(moodAct(p), 0f) }
         demo?.let { d -> if (p.act != d.act && p.mode == Mode.PERCH && p.recover <= 0f) p.setAct(d.act, 5f, d.prop, null, d.text, d.tint) }
         if (p.recover > 0f) p.recover -= dt
         p.think -= dt
-        if (demo == null && p.think <= 0f && p.mode == Mode.PERCH && p.recover <= 0f) {
+        if (demo == null && p.think <= 0f && p.mode == Mode.PERCH && p.recover <= 0f && !p.travel && !p.snapBack) {
             if (p.actDur <= 0f || p.act == Act.IDLE) think(p)
             p.think = thinkDelay(p)
         }
@@ -442,52 +543,73 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.lookY += (p.lookTY - p.lookY) * min(1f, dt * 6f)
 
         actFx(p, dt)
+        if (!p.lastX.isNaN() && dt > 0f) {
+            val k = min(1f, dt * 10f)
+            p.velX += ((p.x - p.lastX) / dt - p.velX) * k
+            p.velY += ((p.y - p.lastY) / dt - p.velY) * k
+        }
+        p.lastX = p.x; p.lastY = p.y
         buildPose(p)
         p.pose.dirt = p.dirt; p.pose.chub = p.chub
         bounds(p, p.bounds)
     }
 
+    private fun travelSize(p: Pet): Float = when {
+        p.mode == Mode.MANTLE -> p.targetSize
+        p.surface == Surf.STRIP -> tinySize(p)
+        p.surface == Surf.CEIL || p.surface == Surf.WALL -> hangSize()
+        else -> sitSize()
+    }
+
     /** Quietly fade in at home: no puffs, no sparkles, no pop. */
     private fun appear(p: Pet) {
         p.mode = Mode.ENTER; p.modeT = 0f; p.appear = 0f; p.vis = 0f
-        p.size = p.targetSize
+        p.size = p.homeSize; p.targetSize = p.homeSize
         p.x = p.homeX; p.y = p.homeY; p.vx = 0f; p.vy = 0f
         p.spin = 0f; p.squash = 0f; p.squashV = 0f; p.swingV = 0f
         p.swing = if (p.perch == Perch.HANG) atan2(gx, gy) else 0f
         p.wandered = false; p.teleport = false
         p.bubble = null
+        p.travel = false; p.surface = p.homeSurf; p.surfId = p.homeId
+        p.ang = 0f; p.angV = 0f; p.getUp = 0f; p.balloon = 0f; p.pull = false; p.snapBack = false
+        p.stance = p.perch
+        freePaws(p)
     }
 
     private fun stepPerch(p: Pet, dt: Float) {
         if (p.stranded) { stepStranded(p, dt); return }
+        if (p.getUp > 0f) p.getUp = (p.getUp - dt * 1.7f).coerceAtLeast(0f)
+        // on the way somewhere: a breath between legs (a landing squash, a dizzy moment)
+        if (p.travel) {
+            p.legWait -= dt
+            if (p.stance == Perch.HANG) stepHang(p, dt)
+            else p.swing += (atan2(gx, gy) * 0.25f - p.swing) * min(1f, dt * 4f)
+            if (p.legWait <= 0f && p.getUp <= 0f) nextLeg(p)
+            return
+        }
+        if (p.snapBack) { springHome(p, dt); return }
         val dx = p.homeX - p.x
         val dy = p.homeY - p.y
         val d = hypot(dx, dy)
-        if (d > 36f * dp && p.recover <= 0f) {
-            // knocked off, or the spot itself moved (new notification icons, a new home page):
-            // hop over there. Never a fade: fades only mean "hidden on purpose".
-            note?.invoke("hop ${p.member.name} ${(d / dp).toInt()}dp")
-            jumpTo(p, p.homeX, p.homeY, spin = false)
+        if (d > 36f * dp && p.recover <= 0f && p.getUp <= 0f) {
+            // knocked off, dropped somewhere, or the spot itself moved (a new home page, more notification
+            // icons): make the way there on foot, the way a real little creature would. Never a fade.
+            note?.invoke("trip ${p.member.name} ${(d / dp).toInt()}dp ${p.surface}->${p.homeSurf}")
+            goHome(p)
             return
         }
         val f = 1f - Math.pow(0.0004, dt.toDouble()).toFloat()
         p.x += dx * f; p.y += dy * f
 
         when (p.perch) {
-            Perch.HANG -> {
-                // pendulum hanging straight down relative to real gravity
-                val target = atan2(gx, gy)
-                val acc = -14f * sin(p.swing - target) - 1.6f * p.swingV
-                p.swingV += acc * dt
-                p.swing += p.swingV * dt
-            }
+            Perch.HANG -> stepHang(p, dt)
             Perch.SIT -> {
                 // tilt the phone and sitters slide around
-                if (abs(gx) > 0.42f && p.spot == Spot.ROAM && world.onHomeScreen) {
+                if (abs(gx) > 0.42f && p.spot == Spot.ROAM && world.onHomeScreen && p.roam == null) {
                     p.homeX = (p.homeX + gx * 260f * dp * dt).coerceIn(halfW(p), world.width - halfW(p))
                     p.facing = sign(gx)
                     if (p.act == Act.IDLE) p.setAct(Act.SURPRISED, 0.8f)
-                } else if (tiltHeld && p.iconId != null && p.recover <= 0f) {
+                } else if (tiltHeld && p.homeSurf == Surf.ICON && p.recover <= 0f) {
                     // the phone is held sideways: slip off the icon once, then stay down until it's upright
                     fall(p, gx * 300f * dp, -100f * dp)
                     p.stranded = true
@@ -496,6 +618,76 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 p.swing += (atan2(gx, gy) * 0.25f - p.swing) * min(1f, dt * 4f)
             }
             else -> p.swing += (atan2(gx, gy) * 0.2f - p.swing) * min(1f, dt * 4f)
+        }
+        // free roam: stay a while, then somewhere else (or home)
+        if (p.roam != null && d < 12f * dp) {
+            p.roamT -= dt
+            if (p.roamT <= 0f) {
+                if (Random.nextFloat() < 0.45f || !roamAllowed(p)) { p.roam = null; lastPlan = -1 } else pickRoam(p)
+            }
+        }
+    }
+
+    /**
+     * Hanging: a pendulum from the hold, slower for bigger characters, with a little breathing sway so
+     * it's never frozen. Both paws stay on the hold.
+     */
+    private fun stepHang(p: Pet, dt: Float) {
+        val target = atan2(gx, gy)
+        val L = max(hangLen(p), 4f * dp)
+        val k = 22f * sqrt(28f * dp / L)
+        val drive = 0.35f * sin(time * 1.3f + p.index)
+        val acc = -k * sin(p.swing - target) - 1.3f * p.swingV + drive
+        p.swingV += acc * dt
+        p.swing += p.swingV * dt
+        holdBar(p, p.x, p.y - L)
+    }
+
+    /** Both paws on a bar at (cx, gy), side by side. A paw that's far off reaches over instead of jumping. */
+    private fun holdBar(p: Pet, cx: Float, gy: Float) {
+        val gh = p.gripHalf * p.size
+        placePaw(p, p.pawL, cx - gh, gy)
+        placePaw(p, p.pawR, cx + gh, gy)
+    }
+
+    private fun placePaw(p: Pet, paw: Paw, x: Float, y: Float) {
+        if (!paw.on) { paw.hold(x, y); return }
+        if (paw.reaching) { paw.tx = x; paw.ty = y; return }
+        if (hypot(paw.x - x, paw.y - y) > 0.3f * p.size) paw.reach(x, y) else paw.hold(x, y)
+    }
+
+    private fun freePaws(p: Pet) { p.pawL.on = false; p.pawR.on = false }
+
+    /** Paws moving to a new hold: lift off, travel, land on it. */
+    private fun stepPaws(p: Pet, dt: Float) {
+        stepPaw(p, p.pawL, dt); stepPaw(p, p.pawR, dt)
+    }
+
+    private fun stepPaw(p: Pet, paw: Paw, dt: Float) {
+        if (!paw.on || !paw.reaching) return
+        paw.t = min(1f, paw.t + dt / max(0.04f, paw.dur))
+        val e = paw.t * paw.t * (3f - 2f * paw.t)
+        paw.x = paw.fx + (paw.tx - paw.fx) * e
+        paw.y = paw.fy + (paw.ty - paw.fy) * e
+        val arc = sin(paw.t * PI.toFloat()) * 0.12f * p.size
+        if (p.mode == Mode.CLIMB) paw.x -= p.climbSide * arc else paw.y += arc
+    }
+
+    /** Let go of the pull: the arms snap back and the body boings up under the hold. */
+    private fun springHome(p: Pet, dt: Float) {
+        val k = 150f; val c = 9f
+        p.vx += ((p.homeX - p.x) * k - c * p.vx) * dt
+        p.vy += ((p.homeY - p.y) * k - c * p.vy) * dt
+        p.x += p.vx * dt; p.y += p.vy * dt
+        val L = hangLen(p)
+        val gxm = p.homeX; val gym = p.homeY - L
+        // hang along the stretched arms
+        val target = atan2(p.x - gxm, max(1f, p.y - gym))
+        p.swingV += (-30f * sin(p.swing - target) - 4f * p.swingV) * dt
+        p.swing += p.swingV * dt
+        holdBar(p, gxm, gym)
+        if (hypot(p.homeX - p.x, p.homeY - p.y) < 1.5f * dp && hypot(p.vx, p.vy) < 40f * dp) {
+            p.snapBack = false; p.vx = 0f; p.vy = 0f
         }
     }
 
@@ -507,7 +699,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 p.stranded = false
                 p.setAct(Act.GIGGLE, 0.7f)
                 p.recover = 0f
-                jumpTo(p, p.homeX, p.homeY, spin = false)
+                // back on their feet: drop from wherever they ended up (a wall, a corner) and head home
+                p.travel = true; p.tripT = 0f; p.legs = 0; p.legWait = 0.25f
+                if (abs(p.y - world.floorY()) > 4f * dp) fall(p, 0f, 0f)
             }
             return
         }
@@ -525,100 +719,572 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.swing += (atan2(gx, gy) * 0.35f - p.swing) * min(1f, dt * 4f)
     }
 
+    // ------------------------------------------------------------------
+    // Getting around: walk, hop, leap, climb, shimmy, pull up, float
+    // ------------------------------------------------------------------
+
+    private fun hangLen(p: Pet, size: Float = p.size) = renderer.hangLength(p.look) * size
+    private fun bodyR(p: Pet) = bodyH(p) * 0.5f
+    /** Where paws hold the screen's edge: just inside it, so the whole paw stays on screen. */
+    private fun wallX(p: Pet, side: Int): Float {
+        val inset = 0.1f * p.size + 1f * dp
+        return if (side < 0) inset else world.width - inset
+    }
+
+    private fun roamAllowed(p: Pet) = world.onHomeScreen && pins == null && p !== keyboardPet &&
+        (config.atHome == AtHome.FREE || p.spot == Spot.ROAM)
+
+    /** Free roam: somewhere fun to be for a while: an app icon, a spot on the dock line, a swing from the bar. */
+    private fun pickRoam(p: Pet) {
+        if (!roamAllowed(p)) return
+        val r = Random.nextFloat()
+        val climby = p.member.personality == Personality.ENERGETIC || p.member.personality == Personality.PLAYFUL
+        val taken = HashSet<String>()
+        for (q in pets) if (q !== p) { q.iconId?.let { taken += it }; q.homeId?.let { taken += it } }
+        val icons = world.appIcons.filter { it.id !in taken }
+        p.roam = when {
+            r < (if (climby) 0.34f else 0.18f) -> Goal(Surf.CEIL, world.width * (0.14f + Random.nextFloat() * 0.72f), world.ceilY())
+            r < 0.78f && icons.isNotEmpty() -> icons.random().let { Goal(Surf.ICON, it.rect.centerX(), it.rect.top + 5f * dp, it.id) }
+            else -> Goal(Surf.FLOOR, world.width * (0.1f + Random.nextFloat() * 0.8f), world.floorY())
+        }
+        p.roamT = 7f + Random.nextFloat() * 14f
+        lastPlan = -1
+        note?.invoke("roam ${p.member.name} -> ${p.roam?.surf}")
+    }
+
+    /** Start a trip home (or to a roam spot). Spots that aren't on the home screen's "map" keep the old hop. */
+    private fun goHome(p: Pet) {
+        if (pins != null || p.homeSurf == Surf.AIR || p.stance == Perch.CLING) { jumpTo(p, p.homeX, p.homeY, spin = false); return }
+        p.travel = true; p.tripT = 0f; p.legs = 0; p.legWait = 0f
+        nextLeg(p)
+    }
+
+    private fun ledges(p: Pet): List<Ledge> {
+        val hw = halfW(p, sitSize())
+        val out = ArrayList<Ledge>()
+        val kt = world.keyboardTop
+        if (kt != null) out += Ledge(Surf.KEYS, null, kt + 4f * dp, hw + 2f * dp, world.width - hw - 2f * dp)
+        else out += Ledge(Surf.FLOOR, null, world.floorY(), hw + 2f * dp, world.width - hw - 2f * dp)
+        if (world.onHomeScreen && kt == null) for (ic in world.appIcons) {
+            val inset = ic.rect.width() * 0.22f
+            out += Ledge(Surf.ICON, ic.id, ic.rect.top + 5f * dp, ic.rect.left + inset, ic.rect.right - inset)
+        }
+        return out
+    }
+
+    private fun limits(p: Pet) = Nav.Limits(
+        dp = dp, width = world.width, ceilY = world.ceilY(),
+        reach = (renderer.hangLength(p.look) + 0.05f) * sitSize(), edge = halfW(p, hangSize()) + 4f * dp,
+    )
+
+    /** Decide and start the next leg of the trip, from wherever we are now. */
+    private fun nextLeg(p: Pet) {
+        if (!p.travel) { p.mode = Mode.PERCH; p.modeT = 0f; return }
+        p.legs++
+        p.mode = Mode.PERCH; p.modeT = 0f
+        val goal = Goal(p.homeSurf, p.homeX, p.homeY, p.homeId)
+        if (p.legs > 26 || p.tripT > 40f) { note?.invoke("float ${p.member.name} (long way)"); startFloat(p); return }
+        val near = 3f * dp
+        when (p.surface) {
+            Surf.CEIL -> when (goal.surf) {
+                Surf.CEIL -> if (abs(p.x - goal.x) < near) arrive(p) else startShimmy(p, goal.x)
+                Surf.STRIP -> if (abs(p.x - goal.x) < near) startMantle(p, 1) else startShimmy(p, goal.x)
+                else -> letGo(p)
+            }
+            Surf.STRIP -> when (goal.surf) {
+                Surf.STRIP -> when {
+                    abs(p.x - goal.x) < near -> arrive(p)
+                    abs(p.x - goal.x) < 70f * dp -> startWalk(p, goal.x, world.statusBarH - 1f * dp)
+                    else -> startMantle(p, -1)   // far along the bar: drop down and go hand over hand underneath
+                }
+                Surf.CEIL -> startMantle(p, -1)
+                else -> { p.surface = Surf.AIR; fall(p, (if (goal.x > p.x) 1f else -1f) * 90f * dp, -160f * dp) }
+            }
+            Surf.WALL, Surf.AIR -> letGo(p)
+            else -> {
+                val all = ledges(p)
+                val from = all.firstOrNull { it.same(p.surface, p.surfId) && abs(it.y - p.y) < 8f * dp }
+                    ?: all.filter { p.x >= it.l - 6f * dp && p.x <= it.r + 6f * dp && abs(it.y - p.y) < 8f * dp }.minByOrNull { abs(it.y - p.y) }
+                if (from == null) {
+                    // not on anything we know (the page changed under us): drop and look again
+                    p.surface = Surf.AIR
+                    fall(p, (world.width / 2f - p.x).sign * 60f * dp, -80f * dp)
+                    return
+                }
+                p.surface = from.surf; p.surfId = from.id
+                when (val s = Nav.plan(from, p.x, goal, all, limits(p))) {
+                    Step.Arrived -> arrive(p)
+                    is Step.Walk -> startWalk(p, s.x, from.y)
+                    is Step.Hop -> hopTo(p, s.to, s.x)
+                    is Step.Leap -> leapTo(p, s.x)
+                    is Step.Climb -> startClimb(p, s.side)
+                    Step.Fly -> startFloat(p)
+                }
+            }
+        }
+    }
+
+    private fun arrive(p: Pet) {
+        p.travel = false
+        p.mode = Mode.PERCH; p.modeT = 0f
+        p.surface = p.homeSurf; p.surfId = p.homeId
+        p.wandered = false
+        if (p.perch != Perch.HANG) freePaws(p)
+        if (p.legs > 3 && Random.nextFloat() < 0.5f && allowed(Act.CELEBRATE)) p.setAct(Act.CELEBRATE, 0.9f)
+        p.kick(1.2f)
+    }
+
+    private fun letGo(p: Pet) {
+        p.surface = Surf.AIR
+        fall(p, 0f, 20f * dp)
+    }
+
+    private fun walkSpeed(p: Pet) = when (p.member.personality) {
+        Personality.ENERGETIC -> 125f
+        Personality.SLEEPY -> 58f
+        Personality.PLAYFUL -> 100f
+        else -> 80f
+    } * dp
+
+    private fun startWalk(p: Pet, x: Float, y: Float) {
+        p.walkTo = x; p.walkY = y
+        p.walkSpeed = walkSpeed(p)
+        p.mode = Mode.WALK; p.modeT = 0f
+    }
+
     private fun stepWalk(p: Pet, dt: Float) {
         val dx = p.walkTo - p.x
-        if (abs(dx) < 4f * dp) {
+        if (abs(dx) < 3f * dp) {
             p.mode = Mode.PERCH; p.modeT = 0f
-            p.homeX = p.x
+            if (p.travel) p.legWait = 0.06f else p.homeX = p.x
             return
         }
         p.facing = sign(dx)
         p.x += sign(dx) * min(abs(dx), p.walkSpeed * dt)
         p.walkPhase += dt * p.walkSpeed / (p.size * 0.12f)
-        p.y += (p.homeY - p.y) * min(1f, dt * 10f)
+        val ty = if (p.travel) p.walkY else p.homeY
+        p.y += (ty - p.y) * min(1f, dt * 10f)
     }
 
-    fun jumpTo(p: Pet, tx: Float, ty: Float, spin: Boolean) {
+    private fun hopTo(p: Pet, to: Ledge, x: Float) {
+        p.landSurf = to.surf; p.landId = to.id
+        jumpTo(p, x, to.y, spin = false, pre = 0.13f)
+    }
+
+    /** Jump straight up for the status bar and catch it at the top of the jump. */
+    private fun leapTo(p: Pet, x: Float) {
+        val ty = world.ceilY() + hangLen(p, hangSize())
+        jumpTo(p, x, ty, spin = false, pre = 0.2f)
+        p.leapGrab = true
+        p.jDur = (0.28f + (p.y - ty) / (1100f * dp)).coerceIn(0.28f, 0.55f)
+    }
+
+    fun jumpTo(p: Pet, tx: Float, ty: Float, spin: Boolean, pre: Float = 0f) {
+        freePaws(p)
         p.jx0 = p.x; p.jy0 = p.y; p.jx1 = tx; p.jy1 = ty
         val d = hypot(tx - p.x, ty - p.y)
         p.jDur = (0.32f + d / (2400f * dp)).coerceIn(0.32f, 0.95f)
         p.jH = 30f * dp + d * 0.22f + max(0f, p.y - ty) * 0.15f
         p.jumpSpin = if (spin) 1f else 0f
+        p.jPre = pre; p.leapGrab = false
         p.mode = Mode.JUMP; p.modeT = 0f
-        p.facing = if (tx >= p.x) 1f else -1f
-        p.kick(-1.2f)
+        p.facing = if (abs(tx - p.x) < 1f) p.facing else if (tx >= p.x) 1f else -1f
+        if (pre <= 0f) p.kick(-1.2f) else p.kick(1.4f)   // stretch now, or crouch first
     }
 
     private fun stepJump(p: Pet, dt: Float) {
-        val t = (p.modeT / p.jDur).coerceAtMost(1f)
-        val e = t * t * (3f - 2f * t)
-        p.x = p.jx0 + (p.jx1 - p.jx0) * e
-        p.y = p.jy0 + (p.jy1 - p.jy0) * t - 4f * p.jH * t * (1f - t)
+        // anticipation: crouch (the pose squashes), then spring
+        if (p.modeT < p.jPre) return
+        if (p.jPre > 0f && p.modeT - dt < p.jPre) p.kick(-2f)
+        val t = ((p.modeT - p.jPre) / p.jDur).coerceIn(0f, 1f)
+        if (p.leapGrab) {
+            // fastest at take-off, slowing right to a stop at the bar: that's where the paws catch it
+            val e = 1f - (1f - t) * (1f - t)
+            p.x = p.jx0 + (p.jx1 - p.jx0) * t
+            p.y = p.jy0 + (p.jy1 - p.jy0) * e
+        } else {
+            val e = t * t * (3f - 2f * t)
+            p.x = p.jx0 + (p.jx1 - p.jx0) * e
+            p.y = p.jy0 + (p.jy1 - p.jy0) * t - 4f * p.jH * t * (1f - t)
+        }
         p.spin = p.jumpSpin * t * 360f
         if (t >= 1f) {
             p.mode = Mode.PERCH; p.modeT = 0f; p.spin = 0f
+            if (p.leapGrab) {
+                p.leapGrab = false
+                p.surface = Surf.CEIL; p.surfId = null
+                p.size = hangSize()
+                holdBar(p, p.x, world.ceilY())
+                p.swing = 0f; p.swingV = (p.jx1 - p.jx0).sign * 1.6f
+                p.kick(1.2f)
+                p.legWait = 0.3f
+                return
+            }
             p.wandered = false
             p.kick(2.2f)
             p.swingV += (p.jx1 - p.jx0).sign * 2f
             fx.spawn(FxKind.PUFF, p.x, p.y, p.size * 0.35f) { max = 0.35f }
+            if (p.travel) { p.surface = p.landSurf; p.surfId = p.landId; p.legWait = 0.14f }
+            else if (hypot(p.x - p.homeX, p.y - p.homeY) < 10f * dp) { p.surface = p.homeSurf; p.surfId = p.homeId }
         }
     }
 
+    private fun startClimb(p: Pet, side: Int) {
+        p.mode = Mode.CLIMB; p.modeT = 0f
+        p.climbSide = side; p.surface = Surf.WALL; p.surfId = null
+        p.size = hangSize()
+        val wx = wallX(p, side)
+        val L = hangLen(p)
+        // one paw high, one at the shoulder; the first reach starts at once
+        p.pawL.hold(wx, p.y - L * 0.55f)
+        p.pawR.hold(wx, p.y - L * 0.9f)
+        p.climbY0 = p.y; p.climbFrom = p.y; p.climbRest = 0f; p.climbRested = false
+        p.facing = side.toFloat()
+        climbReach(p)
+        p.kick(-1f)
+    }
+
+    private fun climbTimes(p: Pet) =
+        if (p.member.personality == Personality.ENERGETIC) floatArrayOf(0.075f, 0.11f) else floatArrayOf(0.09f, 0.13f)
+
+    private fun climbRise(p: Pet) = 0.7f * p.size
+
+    /** The lower paw goes up past the other, to where it will be at full stretch once the body has pulled up. */
+    private fun climbReach(p: Pet) {
+        val (reachT, pullT) = climbTimes(p).let { it[0] to it[1] }
+        val L = hangLen(p)
+        val low = if (p.pawL.y > p.pawR.y) p.pawL else p.pawR
+        val ty = max(world.ceilY() + 1f * dp, p.climbY0 - climbRise(p) * 0.85f - L * 0.86f)
+        low.reach(wallX(p, p.climbSide), ty, reachT + pullT * 0.35f)
+        p.climbT = 0f
+    }
+
+    /**
+     * Hand over hand up the screen's edge, the way a cartoon shins up a pole: reach (the body sags on the
+     * other arm), pull (the body rises a hand's span, ease in and out), the legs kick in turn. A long climb
+     * gets a breather halfway.
+     */
+    private fun stepClimb(p: Pet, dt: Float) {
+        val side = p.climbSide
+        val hw = halfW(p)
+        val gap = hw + 0.14f * p.size
+        val bodyX = if (side < 0) gap else world.width - gap
+        p.x += (bodyX - p.x) * min(1f, dt * 8f)
+        p.facing = side.toFloat()
+        p.swing += (0f - p.swing) * min(1f, dt * 6f)
+        val L = hangLen(p)
+        val top = world.ceilY() + L
+        val (reachT, pullT) = climbTimes(p).let { it[0] to it[1] }
+        if (p.climbRest > 0f) {
+            // hold on with both paws, legs dangling, puff
+            p.climbRest -= dt
+            p.climbU = 0f
+            if (p.climbRest <= 0f) { p.setAct(moodAct(p), 0f); climbReach(p) }
+            return
+        }
+        p.climbT += dt
+        if (p.climbT < reachT) {
+            p.climbU = p.climbT / reachT * 0.4f
+            p.y = p.climbY0 + 0.04f * p.size * sin(p.climbT / reachT * PI.toFloat())
+        } else {
+            val u = ((p.climbT - reachT) / pullT).coerceIn(0f, 1f)
+            p.climbU = 0.4f + 0.6f * u
+            val e = u * u * (3f - 2f * u)
+            val to = max(top, p.climbY0 - climbRise(p))
+            p.y = p.climbY0 + (to - p.climbY0) * e
+            p.walkPhase = (p.walkPhase.toInt()).toFloat() + e      // legs swap once per pull
+            if (u >= 1f) {
+                p.climbY0 = p.y
+                p.walkPhase = p.walkPhase.toInt().toFloat() + 1f
+                if (p.y <= top + 0.5f) {
+                    // made it: hands go onto the bar's edge, a little swing, and hang there
+                    p.y = top
+                    p.surface = Surf.CEIL; p.surfId = null
+                    holdBar(p, p.x, world.ceilY())
+                    p.swing = 0f; p.swingV = -side * 2.4f
+                    p.mode = Mode.PERCH; p.modeT = 0f; p.legWait = 0.3f
+                    p.kick(1f)
+                    return
+                }
+                val total = p.climbFrom - top
+                if (!p.climbRested && total > world.height * 0.45f && p.y < p.climbFrom - total * 0.5f &&
+                    p.member.personality != Personality.ENERGETIC) {
+                    p.climbRested = true
+                    p.climbRest = 0.9f
+                    p.setAct(Act.TIRED, 0.9f)
+                    return
+                }
+                climbReach(p)
+            }
+        }
+        if (p.modeT > 40f) letGo(p)
+    }
+
+    private fun startShimmy(p: Pet, x: Float) {
+        p.mode = Mode.SHIMMY; p.modeT = 0f
+        p.walkTo = x
+        if (!p.pawL.on || !p.pawR.on) holdBar(p, p.x, world.ceilY())
+    }
+
+    /** Hand over hand along the underside of the status bar. */
+    private fun stepShimmy(p: Pet, dt: Float) {
+        val L = hangLen(p)
+        val ceil = world.ceilY()
+        val dx = p.walkTo - p.x
+        val dir = if (dx >= 0f) 1f else -1f
+        p.facing = dir
+        val reaching = p.pawL.reaching || p.pawR.reaching
+        val base = (if (p.member.personality == Personality.ENERGETIC) 125f else 95f) * dp
+        p.x += dir * min(abs(dx), (if (reaching) base * 0.5f else base) * dt)
+        p.y += (ceil + L - p.y) * min(1f, dt * 8f)
+        // the body trails the hands a little and rocks with each pull
+        val lean = -dir * 0.14f
+        p.swingV += (-26f * sin(p.swing - lean) - 3f * p.swingV) * dt
+        p.swing += p.swingV * dt
+        p.walkPhase += dt * 7f
+        val stride = 0.5f * p.size
+        if (!reaching) {
+            val back = if ((p.pawL.x - p.pawR.x) * dir < 0f) p.pawL else p.pawR
+            if ((p.x - back.x) * dir > stride * 0.35f) { back.reach(p.x + dir * stride * 0.6f, ceil); p.swingV += dir * 0.5f }
+        }
+        if (abs(dx) < 2f * dp && !reaching) {
+            p.mode = Mode.PERCH; p.modeT = 0f; p.legWait = 0.12f
+        }
+    }
+
+    private fun startMantle(p: Pet, dir: Int) {
+        p.mode = Mode.MANTLE; p.modeT = 0f; p.mantleDir = dir
+        p.mantleX = p.x
+        p.mantleY0 = p.y
+        p.mantleY1 = if (dir > 0) world.statusBarH - 1f * dp else world.ceilY() + hangLen(p, hangSize())
+        if (dir < 0) holdBar(p, p.x, world.ceilY())
+        p.kick(if (dir > 0) -1.2f else 1f)
+    }
+
+    /** Pull up into the status bar (or lower down from it to hang underneath). */
+    private fun stepMantle(p: Pet, dt: Float) {
+        val dur = 0.7f
+        val t = (p.modeT / dur).coerceAtMost(1f)
+        val up = p.mantleDir > 0
+        // slow effortful start, quick finish (and a tiny hop up into the seat)
+        val e = if (up) t * t * (3f - 2f * t) else 1f - (1f - t) * (1f - t)
+        p.x += (p.mantleX - p.x) * min(1f, dt * 10f)
+        p.y = p.mantleY0 + (p.mantleY1 - p.mantleY0) * e - (if (up) sin(t * PI.toFloat()) * 4f * dp else 0f)
+        p.targetSize = if (up == (t > 0.55f)) tinySize(p) else hangSize()
+        p.swing += (0f - p.swing) * min(1f, dt * 8f)
+        val ceil = world.ceilY()
+        if (up) { if (t < 0.72f) holdBar(p, p.mantleX, ceil) else freePaws(p) } else holdBar(p, p.mantleX, ceil)
+        if (t >= 1f) {
+            p.mode = Mode.PERCH; p.modeT = 0f
+            p.surface = if (up) Surf.STRIP else Surf.CEIL; p.surfId = null
+            if (up) freePaws(p)
+            p.kick(1.5f); p.legWait = 0.12f
+        }
+    }
+
+    /** Heroes fly. Everyone else ties on a balloon. */
+    private fun hasCape(p: Pet) = app.thematic.character.Outfits.hasCape(p.look)
+
+    private fun startFloat(p: Pet) {
+        p.mode = Mode.FLOAT; p.modeT = 0f
+        freePaws(p)
+        p.balloon = 0f
+        p.flyCape = hasCape(p)
+        when (p.homeSurf) {
+            Surf.CEIL, Surf.STRIP -> { p.floatX = p.homeX; p.floatY = world.ceilY() + hangLen(p, hangSize()) }
+            else -> { p.floatX = p.homeX; p.floatY = p.homeY }
+        }
+        p.vx = 0f; p.vy = 0f
+        p.surface = Surf.AIR
+    }
+
+    private fun stepFloat(p: Pet, dt: Float) {
+        if (!p.flyCape && p.balloon < 1f) {
+            // blowing it up first
+            p.balloon = min(1f, p.balloon + dt * 1.6f)
+            if (p.balloon < 1f) return
+        }
+        val dx = p.floatX - p.x; val dy = p.floatY - p.y
+        val d = hypot(dx, dy)
+        val top = (if (p.flyCape) 560f else 170f) * dp
+        val sp = min(top, 30f * dp + d * (if (p.flyCape) 3f else 1.5f))
+        if (d > 0.5f) {
+            val a = min(1f, dt * (if (p.flyCape) 4f else 2f))
+            p.vx += (dx / d * sp - p.vx) * a
+            p.vy += (dy / d * sp - p.vy) * a
+        }
+        p.x += p.vx * dt; p.y += p.vy * dt
+        if (!p.flyCape) p.x += sin(time * 1.9f + p.index) * 10f * dp * dt
+        if (abs(p.vx) > 6f * dp) p.facing = sign(p.vx)
+        p.swing += ((-p.vx / (900f * dp)).coerceIn(-0.4f, 0.4f) - p.swing) * min(1f, dt * 3f)
+        if (d < 4f * dp || p.modeT > 12f) {
+            if (!p.flyCape) {
+                val b = balloonAt(p)
+                fx.spawn(FxKind.BALLOON, b[0], b[1], p.size * 0.3f) {
+                    vy = -90f * dp; vx = p.facing * 25f * dp; max = 3.2f; color = balloonColor(p)
+                }
+            }
+            p.balloon = 0f; p.vx = 0f; p.vy = 0f
+            p.x = p.floatX; p.y = p.floatY
+            when (p.homeSurf) {
+                Surf.CEIL, Surf.STRIP -> {
+                    p.surface = Surf.CEIL; p.surfId = null
+                    holdBar(p, p.x, world.ceilY())
+                    p.mode = Mode.PERCH; p.modeT = 0f; p.legWait = 0.3f
+                }
+                else -> { p.surface = p.homeSurf; p.surfId = p.homeId; p.mode = Mode.PERCH; p.modeT = 0f; p.legWait = 0.1f; p.kick(1.6f) }
+            }
+        }
+    }
+
+    private val balloonPt = FloatArray(2)
+
+    /** Where the balloon floats (centre), above the paw holding its string. */
+    private fun balloonAt(p: Pet): FloatArray {
+        val s = p.size
+        balloonPt[0] = p.x + p.facing * 0.45f * s + sin(time * 1.7f + p.index) * 0.08f * s
+        balloonPt[1] = p.y - (bodyH(p) / s + 0.95f) * s
+        return balloonPt
+    }
+
+    private fun balloonColor(p: Pet): Int = when (p.index % 4) {
+        0 -> 0xFFFF6B8B.toInt(); 1 -> 0xFF7FB2FF.toInt(); 2 -> 0xFFFFC93C.toInt(); else -> 0xFF7ED37F.toInt()
+    }
+
+    // ------------------------------------------------------------------
+    // Falling: a squishy ball that bounces off app icons, rolls and tumbles
+    // ------------------------------------------------------------------
+
     fun fall(p: Pet, vx: Float, vy: Float) {
+        p.ang = if (p.mode == Mode.DRAG) -p.swing else 0f
+        freePaws(p)
         p.vx = vx; p.vy = vy
         p.wandered = true
         p.mode = Mode.FALL; p.modeT = 0f
-        p.iconId = p.iconId // keep preference
+        p.restT = 0f; p.bounces = 0; p.impact = 0f; p.getUp = 0f
+        p.angV = vx / max(bodyR(p), 1f) * 0.3f + (Random.nextFloat() - 0.5f) * 2f
+        p.balloon = 0f; p.pull = false; p.snapBack = false
+        p.surface = Surf.AIR
+        // dropped right inside an icon: fall through it instead of popping out sideways
+        p.ghost.clear()
+        if (world.onHomeScreen) {
+            val r = bodyR(p)
+            for (ic in world.appIcons) if (iconHit(ic, p.x, p.y - r, r) != null) p.ghost += ic.id
+        }
+    }
+
+    private val hitN = FloatArray(3)
+
+    /** Pet circle vs a (round-ish) app icon: normal + depth, or null. */
+    private fun iconHit(ic: Anchor, cx: Float, cy: Float, r: Float): FloatArray? {
+        val ir = min(ic.rect.width(), ic.rect.height()) * 0.5f
+        val dx = cx - ic.rect.centerX(); val dy = cy - ic.rect.centerY()
+        val d = hypot(dx, dy)
+        if (d >= r + ir || d < 0.001f) return null
+        hitN[0] = dx / d; hitN[1] = dy / d; hitN[2] = r + ir - d
+        return hitN
     }
 
     private fun stepFall(p: Pet, dt: Float) {
         val g = 2600f * dp
-        p.vx += gx * g * dt
-        p.vy += gy * g * dt
-        p.vx *= (1f - 0.4f * dt)
-        val prevY = p.y
-        p.x += p.vx * dt
-        p.y += p.vy * dt
-        p.spin += p.vx * dt * 0.25f
-        val hw = halfW(p)
-        if (p.x < hw) { p.x = hw; p.vx = abs(p.vx) * 0.45f; p.kick(1.5f); wallHit(p) }
-        if (p.x > world.width - hw) { p.x = world.width - hw; p.vx = -abs(p.vx) * 0.45f; p.kick(1.5f); wallHit(p) }
-        val top = bodyH(p) + 4f * dp
-        if (p.y < top) { p.y = top; p.vy = abs(p.vy) * 0.3f }
-        if (p.vy > 0f) {
-            var landY = world.floorY()
-            if (world.onHomeScreen) {
-                for (ic in world.appIcons) {
-                    val ly = ic.rect.top + 5f * dp
-                    if (prevY <= ly && p.y >= ly && p.x > ic.rect.left - 4f * dp && p.x < ic.rect.right + 4f * dp) { landY = ly; break }
-                }
-            }
-            world.keyboardTop?.let { kt -> if (prevY <= kt + 4f * dp && p.y >= kt + 4f * dp) landY = min(landY, kt + 4f * dp) }
-            if (p.y >= landY) land(p, landY)
+        val r = max(bodyR(p), 2f)
+        val speed = hypot(p.vx, p.vy)
+        val n = (speed * dt / (r * 0.45f)).toInt().coerceIn(1, 6)
+        val h = dt / n
+        var touching = false
+        var floorish = false
+        repeat(n) {
+            p.vx += gx * g * h; p.vy += gy * g * h
+            p.vx *= (1f - 0.12f * h); p.vy *= (1f - 0.05f * h)
+            p.x += p.vx * h; p.y += p.vy * h
+            p.ang += p.angV * h
+            val c = collide(p, r)
+            if (c > 0) touching = true
+            if (c > 1) floorish = true
         }
-        if (p.modeT > 6f) land(p, world.floorY())
+        // rolling resistance on whatever is underneath
+        if (floorish) { val k = 1f - min(1f, 1.6f * dt); p.vx *= k; p.angV *= k }
+        p.spin = Math.toDegrees(p.ang.toDouble()).toFloat()
+        val slow = hypot(p.vx, p.vy) < 45f * dp && abs(p.angV) < 2.8f
+        p.restT = if (touching && slow) p.restT + dt else 0f
+        if (p.restT > 0.16f || p.modeT > 9f) settle(p)
+    }
+
+    /** Keep the ball out of everything. 0 = free, 1 = touching, 2 = resting on something below. */
+    private fun collide(p: Pet, r: Float): Int {
+        var res = 0
+        var cx = p.x; var cy = p.y - r
+        val floor = world.keyboardTop?.let { it + 4f * dp } ?: world.floorY()
+        if (cy + r > floor) { cy = floor - r; p.x = cx; p.y = cy + r; contact(p, 0f, -1f, 0.32f, r, if (world.keyboardTop != null) Surf.KEYS else Surf.FLOOR, null); res = 2 }
+        val ceil = world.ceilY() + 2f * dp
+        if (cy - r < ceil) { cy = ceil + r; p.x = cx; p.y = cy + r; contact(p, 0f, 1f, 0.3f, r, Surf.AIR, null); res = max(res, 1) }
+        if (cx - r < 0f) { cx = r; p.x = cx; p.y = cy + r; contact(p, 1f, 0f, 0.48f, r, Surf.AIR, null); res = max(res, if (abs(gx) > 0.5f) 2 else 1) }
+        if (cx + r > world.width) { cx = world.width - r; p.x = cx; p.y = cy + r; contact(p, -1f, 0f, 0.48f, r, Surf.AIR, null); res = max(res, if (abs(gx) > 0.5f) 2 else 1) }
+        if (world.onHomeScreen && world.keyboardTop == null) for (ic in world.appIcons) {
+            if (ic.id in p.ghost) {
+                if (iconHit(ic, cx, cy, r) == null) p.ghost.remove(ic.id)
+                continue
+            }
+            val h = iconHit(ic, cx, cy, r) ?: continue
+            val nx = h[0]; val ny = h[1]
+            cx += nx * h[2]; cy += ny * h[2]
+            p.x = cx; p.y = cy + r
+            contact(p, nx, ny, 0.45f, r, Surf.ICON, ic.id)
+            res = max(res, if (ny < -0.6f) 2 else 1)
+        }
+        p.x = cx; p.y = cy + r
+        return res
+    }
+
+    private fun contact(p: Pet, nx: Float, ny: Float, e: Float, r: Float, surf: Surf, id: String?) {
+        if (ny < -0.5f) { p.restSurf = surf; p.restId = id }
+        val vn = p.vx * nx + p.vy * ny
+        if (vn >= 0f) return
+        val hit = -vn
+        val ee = if (hit < 110f * dp) 0f else e
+        p.vx -= (1f + ee) * vn * nx
+        p.vy -= (1f + ee) * vn * ny
+        // friction turns sliding into rolling (a solid ball: a third of the slip goes, two thirds become spin)
+        val tx = -ny; val ty = nx
+        val vt = p.vx * tx + p.vy * ty
+        val slip = vt - p.angV * r
+        val k = 0.5f
+        p.vx -= slip * k / 3f * tx; p.vy -= slip * k / 3f * ty
+        p.angV += slip * k * (2f / 3f) / r
+        if (hit > 420f * dp) {
+            p.bounces++
+            p.impact = max(p.impact, hit)
+            p.kick(min(4f, hit / (500f * dp)))
+            val px = p.x - nx * r; val py = p.y - r - ny * r
+            fx.spawn(FxKind.PUFF, px, py, p.size * 0.22f) { vx = tx * 60f * dp; vy = ty * 60f * dp; max = 0.35f }
+            if (hit > 1700f * dp) fx.burst(FxKind.STAR, px, py, fx.d(9f * dp), 3, 180f * dp)
+        }
+    }
+
+    /** Came to rest: get back on your feet (dizzy after a big one), then head home on foot. */
+    private fun settle(p: Pet) {
+        p.vx = 0f; p.vy = 0f
+        p.mode = Mode.PERCH; p.modeT = 0f
+        p.surface = p.restSurf; p.surfId = p.restId
+        if (p.surface == Surf.AIR) p.surface = Surf.FLOOR
+        val a = (p.ang - (2.0 * PI).toFloat() * Math.round(p.ang / (2.0 * PI)).toFloat())
+        p.getUpFrom = a
+        p.getUp = if (abs(a) > 0.12f) 1f else 0f
+        p.ang = 0f; p.angV = 0f; p.spin = 0f
+        p.swing = 0f
+        val big = p.impact > 1500f * dp || p.bounces >= 4
+        if (tiltHeld) p.stranded = true
+        if (big && !p.stranded) { p.setAct(Act.DIZZY, 2f); p.recover = 2.2f } else p.recover = 0.5f
+        p.legWait = if (big) 2.2f else 0.5f
+        // floor dwellers just live where they land
+        if (p.homeSurf == Surf.FLOOR && p.surface == Surf.FLOOR && p.roam == null) { p.homeX = p.x; p.homeY = world.floorY() }
+        p.travel = !p.stranded && hypot(p.homeX - p.x, p.homeY - p.y) > 10f * dp
+        if (p.travel) { p.tripT = 0f; p.legs = 0 }
+        p.restSurf = Surf.AIR; p.restId = null
     }
 
     private fun wallHit(p: Pet) {
         if (abs(p.vx) > 900f * dp) fx.burst(FxKind.STAR, p.x, p.y - bodyH(p) * 0.6f, fx.d(10f * dp), 4, 220f * dp)
-    }
-
-    private fun land(p: Pet, ly: Float) {
-        if (tiltHeld) p.stranded = true
-        val impact = p.vy
-        p.y = ly
-        p.vy = 0f; p.vx = 0f; p.spin = 0f
-        p.mode = Mode.PERCH; p.modeT = 0f
-        p.homeX = p.x; p.homeY = ly
-        p.kick(min(4f, 1.5f + impact / (600f * dp)))
-        fx.spawn(FxKind.PUFF, p.x - halfW(p) * 0.6f, ly, p.size * 0.3f) { vx = -40f * dp; max = 0.4f }
-        fx.spawn(FxKind.PUFF, p.x + halfW(p) * 0.6f, ly, p.size * 0.3f) { vx = 40f * dp; max = 0.4f }
-        if (impact > 1500f * dp) {
-            p.setAct(Act.DIZZY, 2.2f)
-            p.recover = 2.4f
-        } else {
-            p.recover = 1.0f
-        }
     }
 
     // ------------------------------------------------------------------
@@ -661,7 +1327,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     fun doubleTap(p: Pet) {
         touched(p)
-        if (p.mode == Mode.PERCH && p.perch != Perch.HANG && p.perch != Perch.CLING) {
+        if (p.mode == Mode.PERCH && p.stance != Perch.HANG && p.stance != Perch.CLING) {
             p.setAct(Act.SPIN, 0.9f)
             jumpTo(p, p.x, p.y, spin = true)
             p.jH = 70f * dp
@@ -674,9 +1340,16 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     fun pickUp(p: Pet, x: Float, y: Float) {
         touched(p)
+        // grabbed while hanging on: the paws keep holding and the arms stretch (see stepDrag)
+        val hanging = p.stance == Perch.HANG && (p.mode == Mode.PERCH || p.mode == Mode.SHIMMY) && p.pawL.on && p.pawR.on
+        p.travel = false; p.stranded = false; p.getUp = 0f; p.balloon = 0f; p.snapBack = false
+        if (!hanging) freePaws(p)
+        p.pull = hanging
         p.mode = Mode.DRAG; p.modeT = 0f
         p.wandered = true; p.teleport = false; p.vis = max(p.vis, 0.6f)
         p.dragX = x; p.dragY = y; p.dragPrevX = x
+        // hold the body where the finger landed (clamped to the body), not snapped to the head
+        p.grabOff = (p.y - y).coerceIn(bodyH(p) * 0.25f, bodyH(p) * 1.02f)
         p.setAct(if (p.joy > 50f) Act.GIGGLE else Act.SURPRISED, 0f)
         p.kick(-2f)
     }
@@ -687,13 +1360,34 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     private fun stepDrag(p: Pet, dt: Float) {
         val tx = p.dragX
-        val ty = p.dragY + bodyH(p) * 1.02f
+        val ty = p.dragY + p.grabOff
         val vx = (p.dragX - p.dragPrevX) / max(dt, 0.001f)
         p.dragPrevX = p.dragX
         p.dragVx += (vx - p.dragVx) * min(1f, dt * 10f)
         p.x += (tx - p.x) * min(1f, dt * 22f)
         p.y += (ty - p.y) * min(1f, dt * 22f)
-        val target = atan2(gx, gy) - (p.dragVx / (3000f * dp)).coerceIn(-1.2f, 1.2f)
+        var target = atan2(gx, gy) - (p.dragVx / (3000f * dp)).coerceIn(-1.2f, 1.2f)
+        if (p.pull) {
+            // still holding on: noodle arms from the hold to the body. Past ~2x their reach the paws slip off.
+            val gxm = (p.pawL.x + p.pawR.x) / 2f
+            val gym = (p.pawL.y + p.pawR.y) / 2f
+            val shoulderY = p.y - renderer.shoulderHeight(p.look) * p.size
+            val stretch = hypot(p.x - gxm, shoulderY - gym) / p.size
+            val rest = renderer.hangLength(p.look) - renderer.shoulderHeight(p.look)
+            if (stretch > rest * 2.3f + 0.35f) {
+                // boing! let go
+                p.pull = false
+                freePaws(p)
+                p.kick(3.5f)
+                p.swingV += (if (p.x > gxm) -1f else 1f) * 3f
+                fx.burst(FxKind.STAR, gxm, gym + 4f * dp, fx.d(9f * dp), 4, 170f * dp)
+                p.setAct(Act.SURPRISED, 0.9f)
+            } else {
+                // the body lines up along the stretched arms; the more stretch, the more worried the face
+                target = atan2(p.x - gxm, max(1f, p.y - gym))
+                if (stretch > rest * 1.6f && p.act != Act.SURPRISED) p.setAct(Act.SURPRISED, 0f)
+            }
+        }
         p.swingV += (-16f * sin(p.swing - target) - 2.2f * p.swingV) * dt
         p.swing += p.swingV * dt
     }
@@ -702,7 +1396,39 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val maxV = 5200f * dp
         val l = hypot(vx, vy)
         val k = if (l > maxV) maxV / l else 1f
-        p.iconId = null
+        if (p.pull) {
+            // never let go: the arms snap back and the body boings up under the hold
+            p.pull = false
+            p.mode = Mode.PERCH; p.modeT = 0f
+            p.vx = vx * k * 0.15f; p.vy = vy * k * 0.15f
+            p.snapBack = true
+            p.setAct(Act.GIGGLE, 0.9f)
+            return
+        }
+        // dropped gently onto an app: icon sitters move in there, roamers visit for a while
+        if (l < 900f * dp && world.onHomeScreen && (p.spot == Spot.APPS || p.spot == Spot.ROAM || config.atHome == AtHome.FREE)) {
+            val ic = world.appIcons.firstOrNull { ic ->
+                p.x >= ic.rect.left && p.x <= ic.rect.right && p.y >= ic.rect.top - 40f * dp && p.y <= ic.rect.top + ic.rect.height() * 0.6f &&
+                    pets.none { q -> q !== p && (q.iconId == ic.id || q.homeId == ic.id) }
+            }
+            if (ic != null) {
+                if (p.spot == Spot.APPS) { p.iconId = ic.id; p.roam = null }
+                else { p.roam = Goal(Surf.ICON, ic.rect.centerX(), ic.rect.top + 5f * dp, ic.id); p.roamT = 25f }
+                lastPlan = -1
+                p.landSurf = Surf.ICON; p.landId = ic.id
+                jumpTo(p, ic.rect.centerX(), ic.rect.top + 5f * dp, spin = false)
+                p.jH = 10f * dp; p.jDur = 0.24f
+                p.setAct(Act.GIGGLE, 0.8f)
+                return
+            }
+        }
+        // let go right next to its hold: grab it again
+        if (p.perch == Perch.HANG && l < 900f * dp && hypot(p.x - p.homeX, p.y - p.homeY) < 34f * dp) {
+            p.mode = Mode.PERCH; p.modeT = 0f
+            p.surface = Surf.CEIL; p.snapBack = true; p.vx = 0f; p.vy = 0f
+            holdBar(p, p.homeX, p.homeY - hangLen(p))
+            return
+        }
         p.setAct(if (l > 1400f * dp) Act.SURPRISED else Act.IDLE, 0f)
         fall(p, vx * k, vy * k)
     }
@@ -829,16 +1555,22 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val pers = p.member.personality
         if (p.hunger < 35f && r < 0.25f && allowed(Act.HUNGRY)) { p.setAct(Act.HUNGRY, 5f, Prop.SIGN, text = "feed me!"); return }
         if (p.joy < 25f && r < 0.2f && allowed(Act.BORED)) { p.setAct(Act.BORED, 4f); return }
-        when (p.perch) {
+        // free roam: off somewhere fun now and then (the trip itself is the show)
+        if (roamAllowed(p) && p.roam == null && Random.nextFloat() < (if (p.spot == Spot.ROAM) 0.22f else 0.3f)) { pickRoam(p); return }
+        when (p.stance) {
             Perch.HANG -> when {
-                r < 0.22f -> { p.swingV += (if (Random.nextBoolean()) 1f else -1f) * (2f + Random.nextFloat() * 2f) }
-                r < 0.36f && allowed(Act.WAVE) -> p.setAct(Act.WAVE, 2f)
+                p.spot == Spot.CAMERA && r < 0.3f && allowed(Act.SWAT) -> p.setAct(Act.SWAT, 2.6f)
+                p.spot == Spot.CAMERA && r < 0.42f && allowed(Act.POSE) -> p.setAct(Act.POSE, 2f)
+                r < 0.2f -> { p.swingV += (if (Random.nextBoolean()) 1f else -1f) * (2f + Random.nextFloat() * 2f); p.kick(0.6f) }
+                r < 0.27f -> { p.pawR.reach(p.pawR.x, p.pawR.y) }   // shift the grip, like real hands do
+                r < 0.38f && allowed(Act.WAVE) -> p.setAct(Act.WAVE, 2f)
                 r < 0.46f && allowed(Act.YAWN) -> p.setAct(Act.YAWN, 1.6f)
-                r < 0.4f && (pers == Personality.PLAYFUL || pers == Personality.ENERGETIC) && time - lastDrop > 90f -> {
+                r < 0.52f && (pers == Personality.PLAYFUL || pers == Personality.ENERGETIC) && time - lastDrop > 150f && pins == null -> {
                     lastDrop = time
-                    // let go, then jump back up
+                    // let go for fun, bounce down, then make the way back up
                     p.setAct(Act.SURPRISED, 0.6f)
-                    fall(p, (Random.nextFloat() - 0.5f) * 200f * dp, -200f * dp)
+                    fall(p, (Random.nextFloat() - 0.5f) * 200f * dp, -60f * dp)
+                    p.travel = false
                 }
                 r < 0.7f && allowed(Act.LOVE) -> p.setAct(Act.PEEK, 2.5f)
                 else -> { p.lookTX = if (Random.nextBoolean()) -1f else 1f; p.lookTY = 0.8f }
@@ -867,12 +1599,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     p.walkSpeed = (if (pers == Personality.ENERGETIC) 120f else 70f) * dp
                     p.mode = Mode.WALK; p.modeT = 0f
                 }
-                p.spot == Spot.ROAM && world.onHomeScreen && r < 0.65f -> {
-                    val side = if (p.x < world.width / 2f) -1 else 1
-                    p.clingSide = side
-                    p.mode = Mode.CLIMB; p.modeT = 0f
-                    p.x = if (side == 1) world.width - halfW(p) * 0.2f else halfW(p) * 0.2f
-                }
+                p.spot == Spot.ROAM && world.onHomeScreen && r < 0.65f -> pickRoam(p)
                 r < 0.72f && allowed(Act.DANCE) -> p.setAct(Act.DANCE, 3f)
                 r < 0.8f && allowed(Act.PLAY) -> p.setAct(Act.PLAY, 4f, Prop.YARN, tint = p.look.accent)
                 r < 0.88f && allowed(Act.WAVE) -> p.setAct(Act.WAVE, 1.8f)
@@ -891,14 +1618,6 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
     }
 
-    private fun stepClimb(p: Pet, dt: Float) {
-        p.y -= 60f * dp * dt
-        p.walkPhase += dt * 9f
-        if (p.modeT > 2.5f + p.index || p.y < world.height * 0.35f) {
-            jumpTo(p, (world.width / 2f) + (Random.nextFloat() - 0.5f) * world.width * 0.5f, world.floorY(), spin = Random.nextBoolean())
-            p.homeX = p.jx1
-        }
-    }
 
     // ------------------------------------------------------------------
     // Events
@@ -1034,7 +1753,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     fun shake() {
         for (p in pets) {
             if (p.mode == Mode.HIDDEN || p.mode == Mode.DRAG) continue
-            if (p.perch == Perch.CLING) { p.kick(3f); p.setAct(Act.DIZZY, 1.6f); continue }
+            if (p.stance == Perch.CLING) { p.kick(3f); p.setAct(Act.DIZZY, 1.6f); continue }
             p.iconId = null
             fall(p, (Random.nextFloat() - 0.5f) * 900f * dp, -(300f + Random.nextFloat() * 500f) * dp)
             p.setAct(Act.SURPRISED, 0f)
@@ -1096,17 +1815,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (airplane && p.spot == Spot.SIGNAL) po.hat = Hat.GOGGLES
         if (charging && p.spot == Spot.BATTERY && battery >= 100) po.hat = Hat.CROWN
         val holdable: Boolean
+        val center = bodyR(p) / p.size     // pivot for tumbling and righting
 
         when (p.mode) {
-            Mode.PERCH, Mode.ENTER -> when (p.perch) {
+            Mode.PERCH, Mode.ENTER -> when (p.stance) {
                 Perch.HANG -> {
-                    po.armL = 174f; po.armR = 168f
-                    po.armLenL = 0.56f + sin(t * 1.3f) * 0.02f; po.armLenR = 0.56f + cos(t * 1.3f) * 0.02f
-                    po.walk = t * 3f; po.walkAmt = 0.35f
-                    po.tilt = -Math.toDegrees(p.swing.toDouble()).toFloat()
-                    po.pivotY = renderer.hangReach(p.look, po)
-                    po.squash = po.squash * 0.5f - 0.1f
-                    po.eyes = Eyes.OPEN; po.mouth = Mouth.CAT
+                    // a dead hang: both paws on the hold, long arms, body heavy and pear-shaped underneath,
+                    // legs loose and trailing the swing a beat behind
+                    hangPose(p, po, t)
                     holdable = false
                 }
                 Perch.NAP -> {
@@ -1118,7 +1834,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     holdable = true
                 }
                 Perch.SIT, Perch.ORBIT -> {
-                    po.walk = t * 2f; po.walkAmt = if (p.iconId != null) 0.25f else 0f
+                    po.walk = t * 2f; po.walkAmt = if (p.homeSurf == Surf.ICON && !p.travel) 0.25f else 0f
                     po.tilt = -Math.toDegrees(p.swing.toDouble()).toFloat()
                     holdable = true
                 }
@@ -1138,38 +1854,127 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 holdable = true
             }
             Mode.JUMP -> {
-                val tt = (p.modeT / p.jDur).coerceIn(0f, 1f)
-                po.armL = 140f; po.armR = 140f
-                po.squash = p.squash - 0.15f * sin(tt * PI.toFloat())
-                po.tilt = p.spin * p.facing
-                po.pivotY = bodyH(p) / p.size * 0.5f
-                po.eyes = Eyes.HAPPY; po.mouth = Mouth.BIG
+                val pre = p.modeT < p.jPre
+                if (pre) {
+                    // wind-up: crouch low, arms back, eyes on where we're going
+                    val k = (p.modeT / max(p.jPre, 0.01f)).coerceIn(0f, 1f)
+                    po.squash += 0.32f * k
+                    po.armL = -25f; po.armR = -25f
+                    po.lookX = p.facing * 0.7f; po.lookY = if (p.jy1 < p.jy0) -0.8f else 0.4f
+                    po.eyes = Eyes.OPEN; po.mouth = Mouth.FLAT
+                } else {
+                    val tt = ((p.modeT - p.jPre) / p.jDur).coerceIn(0f, 1f)
+                    if (p.leapGrab) {
+                        // reaching for the bar the whole way up
+                        po.armL = 172f; po.armR = 168f; po.armLenL = 0.2f + 0.3f * tt; po.armLenR = 0.2f + 0.3f * tt
+                        po.squash = p.squash - 0.2f
+                        po.dangle = 0.6f
+                        po.eyes = Eyes.WIDE; po.mouth = Mouth.OPEN; po.lookY = -1f
+                    } else {
+                        // up: stretched and reaching; over the top: tucked; down: legs ready
+                        po.armL = 150f - 60f * tt; po.armR = 150f - 60f * tt
+                        po.squash = p.squash - 0.15f * sin(tt * PI.toFloat())
+                        po.eyes = Eyes.HAPPY; po.mouth = Mouth.BIG
+                        po.lookY = if (tt > 0.5f) 0.8f else -0.4f
+                    }
+                    po.tilt = p.spin * p.facing
+                    po.pivotY = center
+                }
                 holdable = false
             }
             Mode.FALL -> {
+                // tumbling: arms and legs flailing, spinning with the roll
                 po.armL = 120f + sin(t * 18f) * 40f; po.armR = 120f + cos(t * 18f) * 40f
-                po.walk = t * 16f; po.walkAmt = 1f
-                po.eyes = Eyes.WIDE; po.mouth = Mouth.OPEN
-                po.tilt = p.spin
-                po.pivotY = bodyH(p) / p.size * 0.5f
+                po.walk = t * 16f; po.walkAmt = 0.8f; po.dangle = 0.5f
+                po.eyes = if (p.bounces > 2) Eyes.DIZZY else Eyes.WIDE; po.mouth = Mouth.OPEN
+                po.tilt = Math.toDegrees(p.ang.toDouble()).toFloat()
+                po.pivotY = center
                 holdable = false
             }
             Mode.DRAG -> {
                 po.armL = 15f + sin(t * 9f) * 15f; po.armR = 15f + cos(t * 9f) * 15f
-                po.walk = t * 14f; po.walkAmt = 0.9f
+                po.walk = t * 14f; po.walkAmt = 0.9f; po.dangle = 0.7f
+                po.legSwing = (-p.swingV * 0.03f).coerceIn(-0.1f, 0.1f)
                 po.tilt = -Math.toDegrees(p.swing.toDouble()).toFloat()
                 po.pivotY = bodyH(p) / p.size * 1.0f
                 po.eyes = if (p.joy > 50f) Eyes.HAPPY else Eyes.WIDE
                 po.mouth = if (p.joy > 50f) Mouth.BIG else Mouth.OPEN
+                if (p.pull) { po.squash = p.squash - 0.12f; po.eyes = Eyes.WIDE; po.mouth = Mouth.WAVY }
                 holdable = false
             }
             Mode.CLIMB -> {
-                po.tilt = if (p.clingSide == 1) -90f else 90f
-                po.walk = p.walkPhase; po.walkAmt = 1f
-                po.armL = 160f + sin(p.walkPhase) * 20f; po.armR = 160f - sin(p.walkPhase) * 20f
+                // upright against the edge, leaning in, looking up; feet scrabble for grip
+                // lean into the edge; stretch long on the reach, bunch up at the top of each pull
+                val u = p.climbU
+                po.tilt = p.climbSide * (8f + 7f * sin(u * PI.toFloat()))
+                po.pivotY = center
+                po.facing = p.climbSide.toFloat()
+                po.squash += if (u < 0.4f) -0.1f * sin(u / 0.4f * PI.toFloat()) else 0.07f * sin((u - 0.4f) / 0.6f * PI.toFloat())
+                po.walk = p.walkPhase * PI.toFloat(); po.walkAmt = if (p.climbRest > 0f) 0f else 0.9f
+                po.dangle = if (p.climbRest > 0f) 1f else 0.45f
+                // feet push against the wall, in turn
+                po.legSwing = if (p.climbRest > 0f) 0.04f else 0.1f + 0.05f * sin(p.walkPhase * PI.toFloat())
+                po.lookY = -1f; po.lookX = 0.6f
+                po.eyes = Eyes.OPEN; po.mouth = Mouth.FLAT
+                po.squash -= 0.06f
+                holdable = false
+            }
+            Mode.SHIMMY -> {
+                hangPose(p, po, t)
+                po.walk = p.walkPhase; po.walkAmt = 0.7f
+                po.lookX = 1f; po.lookY = -0.2f
+                po.eyes = Eyes.OPEN; po.mouth = Mouth.CAT
+                holdable = false
+            }
+            Mode.MANTLE -> {
+                val tt = (p.modeT / 0.7f).coerceIn(0f, 1f)
+                val up = p.mantleDir > 0
+                // effort: stretched while pulling, a squash as it plops into the seat
+                po.squash = p.squash + (if (up) (if (tt < 0.7f) -0.12f else 0.15f * sin((tt - 0.7f) / 0.3f * PI.toFloat())) else -0.08f)
+                po.dangle = if (up) (1f - tt) else tt
+                po.walk = t * 10f; po.walkAmt = if (up) 0.8f * (1f - tt) else 0.3f
+                po.eyes = if (up && tt < 0.7f) Eyes.CLOSED else Eyes.OPEN
+                po.mouth = if (up && tt < 0.7f) Mouth.FLAT else Mouth.CAT
+                po.lookY = -0.6f
+                holdable = false
+            }
+            Mode.FLOAT -> {
+                if (p.flyCape) {
+                    // hero flight: laid out along the way we're going, one fist forward
+                    val sp = hypot(p.vx, p.vy)
+                    val lean = (sp / (500f * dp)).coerceIn(0f, 1f) * 62f
+                    po.tilt = p.facing * lean
+                    po.pivotY = center
+                    po.armR = 172f; po.armLenR = 0.12f; po.armL = 25f
+                    po.dangle = 0.8f; po.legSwing = -p.facing * 0.05f
+                    po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG
+                    po.lookX = 1f
+                } else {
+                    // one paw up on the balloon string, the rest just dangling along for the ride
+                    val inflating = p.balloon < 1f
+                    po.armR = if (inflating) 40f else 172f; po.armLenR = if (inflating) 0.05f else 0.16f
+                    po.armL = 25f + sin(t * 2f) * 12f
+                    po.dangle = if (inflating) 0f else 1f
+                    po.legSwing = sin(t * 1.7f) * 0.05f
+                    po.tilt = -Math.toDegrees(p.swing.toDouble()).toFloat()
+                    po.pivotY = bodyH(p) / p.size
+                    po.eyes = if (inflating) Eyes.CLOSED else Eyes.HAPPY
+                    po.mouth = if (inflating) Mouth.OPEN else Mouth.CAT
+                    po.lookY = -0.6f
+                    if (inflating) po.blush = 1f
+                }
                 holdable = false
             }
             Mode.HIDDEN -> { holdable = false }
+        }
+        // getting back up after a tumble: roll back onto the feet with a wobble
+        if (p.getUp > 0f && p.mode == Mode.PERCH) {
+            val g = p.getUp
+            po.tilt = Math.toDegrees(p.getUpFrom.toDouble()).toFloat() * g * g + sin((1f - g) * 15f) * 7f * g
+            po.pivotY = center
+            po.squash += 0.12f * sin(g * PI.toFloat())
+            po.eyes = if (p.act == Act.DIZZY) Eyes.DIZZY else Eyes.CLOSED
+            po.mouth = Mouth.WAVY
         }
 
         // ------ act layer ------
@@ -1179,35 +1984,35 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Act.SLEEP -> {
                 po.eyes = Eyes.CLOSED; po.mouth = if (sin(t * 1.5f) > 0.6f) Mouth.OPEN else Mouth.SMILE
                 po.squash += sin(t * 1.6f) * 0.04f; po.earDroop = 0.45f; po.blush = 0.5f
-                if (p.perch != Perch.HANG) po.walkAmt = 0f
+                if (p.stance != Perch.HANG) po.walkAmt = 0f
             }
             Act.EAT -> { po.eyes = Eyes.HAPPY; po.mouth = Mouth.NOM; po.blush = 1f }
             Act.DANCE -> {
                 val beat = t * 2f * PI.toFloat() * 2f
                 po.squash += sin(beat) * 0.08f
-                if (p.perch != Perch.HANG) { po.tilt += sin(beat / 2f) * 9f; po.armL = 90f + sin(beat) * 70f; po.armR = 90f - sin(beat) * 70f }
+                if (p.stance != Perch.HANG) { po.tilt += sin(beat / 2f) * 9f; po.armL = 90f + sin(beat) * 70f; po.armR = 90f - sin(beat) * 70f }
                 else po.walkAmt = 1f
                 po.eyes = Eyes.HAPPY; po.mouth = Mouth.CAT
             }
             Act.WAVE -> {
-                if (p.perch != Perch.HANG && p.mode == Mode.PERCH) po.armR = 150f + sin(at * 14f) * 22f
+                if (p.stance != Perch.HANG && p.mode == Mode.PERCH) po.armR = 150f + sin(at * 14f) * 22f
                 else { po.armR = 120f + sin(at * 14f) * 30f; po.armLenR = 0.15f }
                 po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG
             }
             Act.CELEBRATE -> {
-                if (p.perch != Perch.HANG) { po.armL = 165f; po.armR = 165f; po.lift = abs(sin(at * 9f)) * 0.15f }
+                if (p.stance != Perch.HANG) { po.armL = 165f; po.armR = 165f; po.lift = abs(sin(at * 9f)) * 0.15f }
                 po.eyes = Eyes.STAR; po.mouth = Mouth.BIG
             }
             Act.TIRED -> {
                 po.eyes = Eyes.TIRED; po.mouth = Mouth.FROWN; po.sweat = 1f; po.earDroop = 0.8f
-                if (p.perch == Perch.HANG) { po.armR = 20f; po.armLenR = 0f; po.walkAmt = 0.08f }
+                if (p.stance == Perch.HANG) { po.armR = 20f; po.armLenR = 0f; po.walkAmt = 0.08f }
             }
             Act.EXHAUSTED -> {
                 po.eyes = if (sin(t * 0.8f) > 0f) Eyes.X else Eyes.TIRED; po.mouth = Mouth.WAVY; po.sweat = 1f; po.earDroop = 1f
-                if (p.perch == Perch.HANG) { po.armR = 10f; po.armLenR = 0f; po.walkAmt = 0f; po.armLenL = 0.6f }
+                if (p.stance == Perch.HANG) { po.armR = 10f; po.armLenR = 0f; po.walkAmt = 0f; po.armLenL = 0.6f }
                 else po.squash += 0.12f
             }
-            Act.ALERT, Act.SURPRISED -> { po.eyes = Eyes.WIDE; po.mouth = Mouth.OPEN; if (p.perch != Perch.HANG && p.mode == Mode.PERCH) { po.armL = 120f; po.armR = 120f } }
+            Act.ALERT, Act.SURPRISED -> { po.eyes = Eyes.WIDE; po.mouth = Mouth.OPEN; if (p.stance != Perch.HANG && p.mode == Mode.PERCH) { po.armL = 120f; po.armR = 120f } }
             Act.LOVE -> { po.eyes = Eyes.HEART; po.mouth = Mouth.CAT; po.blush = 1f }
             Act.DIZZY -> { po.eyes = Eyes.DIZZY; po.mouth = Mouth.WAVY; po.tilt += sin(t * 6f) * 10f }
             Act.BORED -> { po.eyes = Eyes.TIRED; po.mouth = Mouth.FLAT; po.lookX = -p.facing * 0.8f; po.earDroop = 0.5f }
@@ -1219,11 +2024,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             }
             Act.SEARCH -> { po.eyes = Eyes.OPEN; po.lookX = sin(at * 1.5f); po.lookY = -0.5f; po.mouth = Mouth.WAVY }
             Act.SHIVER -> { po.shiver = 1f; po.eyes = Eyes.SAD; po.mouth = Mouth.WAVY }
-            Act.POSE -> { po.eyes = Eyes.WINK; po.mouth = Mouth.TONGUE; if (p.perch != Perch.HANG) po.armR = 160f }
+            Act.POSE -> { po.eyes = Eyes.WINK; po.mouth = Mouth.TONGUE; if (p.stance != Perch.HANG) po.armR = 160f }
             Act.THINK -> { po.eyes = Eyes.OPEN; po.lookY = -1f; po.lookX = 0.6f; po.mouth = Mouth.FLAT }
             Act.STRETCH -> {
                 val s = sin((at / 2f).coerceAtMost(1f) * PI.toFloat())
-                if (p.perch != Perch.HANG) { po.armL = 175f; po.armR = 175f; po.armLenL = 0.1f * s; po.armLenR = 0.1f * s }
+                if (p.stance != Perch.HANG) { po.armL = 175f; po.armR = 175f; po.armLenL = 0.1f * s; po.armLenR = 0.1f * s }
                 po.squash -= 0.25f * s; po.eyes = Eyes.CLOSED; po.mouth = Mouth.YAWN
             }
             Act.YAWN -> { po.eyes = Eyes.CLOSED; po.mouth = Mouth.YAWN; po.squash -= 0.06f }
@@ -1247,22 +2052,24 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Act.WORKOUT -> {
                 // determined, sweaty, fists up
                 po.eyes = Eyes.ANGRY; po.mouth = if (p.mode == Mode.JUMP) Mouth.OPEN else Mouth.FLAT; po.sweat = 0.8f
-                if (p.perch != Perch.HANG) { po.armL = 140f + sin(at * 10f) * 25f; po.armR = 140f - sin(at * 10f) * 25f }
+                if (p.stance != Perch.HANG) { po.armL = 140f + sin(at * 10f) * 25f; po.armR = 140f - sin(at * 10f) * 25f }
             }
             Act.STUFFED -> {
                 // can't eat another bite: puffed cheeks, paws on the belly
                 po.eyes = Eyes.TIRED; po.mouth = Mouth.WAVY; po.squash += 0.08f + sin(at * 2f) * 0.02f; po.blush = 1f
-                if (p.perch != Perch.HANG) { po.armL = -40f; po.armR = -40f; po.armLenL = 0.05f; po.armLenR = 0.05f }
+                if (p.stance != Perch.HANG) { po.armL = -40f; po.armR = -40f; po.armLenL = 0.05f; po.armLenR = 0.05f }
             }
             Act.SWAT -> {
                 val swat = sin(at * 8f)
-                val toward = world.cutout?.let { sign(it.centerX() - p.x) } ?: 1f
+                val toward = world.cutout?.let { val d = it.centerX() - p.x; if (abs(d) < 4f * dp) p.facing else sign(d) } ?: p.facing
                 po.facing = toward
-                po.armR = 110f + swat * 50f; po.eyes = Eyes.SPARKLE; po.mouth = Mouth.CAT; po.lookX = 1f; po.lookY = -1f
+                if (p.stance == Perch.HANG) { po.armR = 168f + swat * 12f; po.armLenR = 0.3f + 0.12f * swat }
+                else po.armR = 110f + swat * 50f
+                po.eyes = Eyes.SPARKLE; po.mouth = Mouth.CAT; po.lookX = 1f; po.lookY = -1f
             }
             Act.PEEK -> {
                 po.eyes = Eyes.SPARKLE; po.mouth = Mouth.CAT
-                if (p.perch == Perch.CLING) po.lift = (sin(at * 2f) * 0.5f + 0.5f) * 0.18f
+                if (p.stance == Perch.CLING) po.lift = (sin(at * 2f) * 0.5f + 0.5f) * 0.18f
                 else po.tilt += sin(at * 2.5f) * 8f
             }
             Act.READ -> { po.lookY = 0.8f; po.eyes = if (sin(at * 2f) > 0.97f) Eyes.CLOSED else Eyes.OPEN; po.mouth = Mouth.SMILE }
@@ -1277,8 +2084,65 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 po.armL = -68f; po.armR = -68f; po.armLenL = 0.15f; po.armLenR = 0.15f
             }
         }
+        // hanging on by one paw while the other waves, bats or droops
+        val freeR = p.stance == Perch.HANG && p.mode == Mode.PERCH &&
+            (p.act == Act.WAVE || p.act == Act.TIRED || p.act == Act.EXHAUSTED || p.act == Act.SWAT || p.act == Act.POSE)
+        if (freeR) po.tilt += 5f * po.facing
+        // capes, cloaks and scarf tails trail against the motion and lift when they're airborne
+        if (p.look.wear.isNotEmpty()) {
+            val ref = 700f * dp
+            val sp = hypot(p.velX, p.velY)
+            po.wind = (-(p.velX / ref) * po.facing).coerceIn(-1f, 1f)
+            po.windUp = when (p.mode) {
+                Mode.FALL, Mode.JUMP, Mode.FLOAT, Mode.DRAG -> (sp / ref).coerceIn(0f, 1f)
+                Mode.WALK -> 0.12f
+                else -> 0f
+            }
+            if (p.mode == Mode.FLOAT && p.flyCape) { po.windUp = max(po.windUp, 0.85f); if (abs(po.wind) < 0.3f) po.wind = -0.6f }
+        }
+        pinPaws(p, po, freeR)
         po.alpha = 1f
     }
+
+    /** Hanging (at home or on the way): long arms up to the hold, a heavy pear-shaped body, loose legs. */
+    private fun hangPose(p: Pet, po: app.thematic.character.Pose, t: Float) {
+        po.walk = t * 2.6f; po.walkAmt = 0.18f
+        po.tilt = -Math.toDegrees(p.swing.toDouble()).toFloat()
+        po.pivotY = renderer.hangLength(p.look)
+        po.squash = po.squash * 0.5f - 0.12f
+        po.dangle = 1f
+        po.legSwing = (-p.swingV * 0.035f).coerceIn(-0.12f, 0.12f)
+        po.eyes = Eyes.OPEN; po.mouth = Mouth.CAT
+        po.lookY = max(po.lookY, 0.15f)
+        po.earDroop = max(po.earDroop, 0.15f)
+    }
+
+    private val loc = FloatArray(2)
+
+    /** Paws holding real things on screen: pin them there in the body's own frame (arms stretch to reach). */
+    private fun pinPaws(p: Pet, po: app.thematic.character.Pose, freeR: Boolean) {
+        val a = p.pawL; val b = p.pawR
+        if (!a.on && !b.on) return
+        val s = drawSize(p); val y = drawY(p)
+        var ax = 0f; var ay = 0f; var bx = 0f; var by = 0f
+        if (a.on) { renderer.toLocal(po, p.x, y, s, a.x, a.y, loc); ax = loc[0]; ay = loc[1] }
+        if (b.on) { renderer.toLocal(po, p.x, y, s, b.x, b.y, loc); bx = loc[0]; by = loc[1] }
+        // whichever paw is further left in the body's frame belongs to the left arm
+        if (a.on && b.on) {
+            if (ax <= bx) { po.gripL = true; po.gLX = ax; po.gLY = ay; po.gripR = true; po.gRX = bx; po.gRY = by }
+            else { po.gripL = true; po.gLX = bx; po.gLY = by; po.gripR = true; po.gRX = ax; po.gRY = ay }
+        } else if (a.on) {
+            if (ax < 0f) { po.gripL = true; po.gLX = ax; po.gLY = ay } else { po.gripR = true; po.gRX = ax; po.gRY = ay }
+        } else {
+            if (bx < 0f) { po.gripL = true; po.gLX = bx; po.gLY = by } else { po.gripR = true; po.gRX = bx; po.gRY = by }
+        }
+        if (freeR) po.gripR = false
+        // climbing: the arm holding lower on the wall is the near one, drawn over the body
+        if (p.mode == Mode.CLIMB && po.gripL && po.gripR) po.gripFront = if (po.gLY > po.gRY) -1 else 1
+    }
+
+    private fun drawSize(p: Pet) = p.size * (0.9f + 0.1f * p.vis)
+    private fun drawY(p: Pet) = p.y - (if (p.mode == Mode.ENTER && p.stance != Perch.CLING) (1f - p.vis) * 5f * dp else 0f)
 
     // ------------------------------------------------------------------
     // Drawing
@@ -1289,53 +2153,129 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val w = max(halfW(p) * 1.1f, 18f * dp)
         val h = bodyH(p)
         when {
-            p.mode == Mode.PERCH && p.perch == Perch.HANG -> out.set(p.x - w, p.y - renderer.hangReach(p.look, p.pose) * s - 4f * dp, p.x + w, p.y + 6f * dp)
-            p.mode == Mode.PERCH && p.perch == Perch.CLING ->
+            (p.mode == Mode.PERCH || p.mode == Mode.SHIMMY) && p.stance == Perch.HANG ->
+                out.set(p.x - w, p.y - (renderer.hangLength(p.look) + 0.08f) * s, p.x + w, p.y + 6f * dp)
+            p.mode == Mode.PERCH && p.stance == Perch.CLING ->
                 if (p.clingSide == 1) out.set(p.x - h * 1.25f, p.y - w, p.x, p.y + w) else out.set(p.x, p.y - w, p.x + h * 1.25f, p.y + w)
             else -> out.set(p.x - w, p.y - max(h * 1.3f, 36f * dp), p.x + w, p.y + 0.1f * s)
         }
     }
 
-    fun draw(c: Canvas) {
-        for (p in pets) {
-            if (p.mode == Mode.HIDDEN || p.vis <= 0.01f) continue
-            // fade + a touch of scale and settle: calm, like a widget easing in
-            val pop = 0.9f + 0.1f * p.vis
-            val s = p.size * pop
-            if (s < 1f) continue
-            val settle = if (p.mode == Mode.ENTER && p.perch != Perch.CLING) (1f - p.vis) * 5f * dp else 0f
-            // shadow when standing on something
-            if ((p.mode == Mode.PERCH || p.mode == Mode.WALK) && p.perch == Perch.SIT && p.y > world.statusBarH * 1.5f) {
-                val sw = halfW(p) * 0.8f * pop
-                tmpRect.set(p.x - sw, p.y - sw * 0.14f, p.x + sw, p.y + sw * 0.14f)
-                shadow.alpha = (0x22 * p.vis).toInt()
-                c.drawOval(tmpRect, shadow)
-            }
-            p.pose.alpha = p.vis
-            renderer.draw(c, p.look, p.pose, p.x, p.y - settle, s, time)
-            if (p.vis < 0.95f) continue
-            // bubbles for things the character can't hold
-            val needBubble = p.actProp != Prop.NONE && p.pose.prop == Prop.NONE && p.act != Act.IDLE
-            val textBubble = p.actText != null && p.actProp == Prop.NONE
-            if (needBubble || textBubble || (p.act == Act.DELIVER && p.actIcon != null && p.pose.prop == Prop.NONE)) {
-                val b = bubble
-                b.prop = if (needBubble) (if (p.actProp == Prop.PLUG) Prop.BATTERY else p.actProp) else Prop.NONE
-                b.icon = p.actIcon; b.text = p.actText; b.tint = p.actTint
-                b.life = p.actT; b.max = if (p.actDur > 0f) p.actDur else 3f
-                val bs = max(20f * dp, p.size * 0.62f)
-                val bx = (p.headX() + p.size * 0.55f * (if (p.x > world.width * 0.7f) -1f else 1f)).coerceIn(bs, world.width - bs)
-                var by = p.headY() - bs * 0.35f
-                if (p.perch == Perch.HANG && p.mode == Mode.PERCH) by = p.y + bs * 1.2f
-                if (p.perch == Perch.NAP || (p.perch == Perch.SIT && p.y < world.statusBarH * 1.6f)) by = world.statusBarH + bs * 1.3f
-                fx.drawBubble(c, b, bx, by, bs, time)
-            }
+    /** The body itself (px), no touch slop: what must stay clear of the clock and status icons. */
+    fun bodyBox(p: Pet, out: RectF) {
+        val w = halfW(p)
+        out.set(p.x - w, p.y - bodyH(p), p.x + w, p.y)
+    }
+
+    /**
+     * Everything a character's drawing can cover (px): ears, hats, stretched arms, a balloon, a tumble.
+     * Hosts that give each character its own window size it from this.
+     */
+    fun visualBounds(p: Pet, out: RectF) {
+        val s = drawSize(p)
+        val r = max(bodyH(p), halfW(p) * 2f) * 0.5f
+        val cy = drawY(p) - r
+        // a generous circle around the body covers any tilt, tumble or squash
+        val R = r * 1.75f + 6f * dp
+        out.set(p.x - R, cy - R, p.x + R, cy + R)
+        if (p.stance == Perch.HANG || p.mode == Mode.SHIMMY || p.mode == Mode.MANTLE || p.mode == Mode.CLIMB) {
+            out.top = min(out.top, p.y - (renderer.hangLength(p.look) + 0.25f) * s)
         }
+        for (paw in arrayOf(p.pawL, p.pawR)) if (paw.on) out.union(paw.x - 0.15f * s, paw.y - 0.15f * s, paw.x + 0.15f * s, paw.y + 0.15f * s)
+        if (p.balloon > 0f) { val b = balloonAt(p); out.union(b[0] - 0.45f * s, b[1] - 0.5f * s, b[0] + 0.45f * s, b[1] + 0.5f * s) }
+    }
+
+    /** Everything: characters, their bubbles and the effects (the in-app previews and the a11y overlay). */
+    fun draw(c: Canvas) {
+        for (p in pets) drawPet(c, p)
+        drawOverlays(c)
+    }
+
+    /** Bubbles and particles only (a host that draws each character in its own window draws these on top). */
+    fun drawOverlays(c: Canvas) {
+        for (p in pets) drawBubbleOf(c, p)
         fx.draw(c)
+    }
+
+    fun drawPet(c: Canvas, p: Pet) {
+        if (p.mode == Mode.HIDDEN || p.vis <= 0.01f) return
+        // fade + a touch of scale and settle: calm, like a widget easing in
+        val s = drawSize(p)
+        if (s < 1f) return
+        // shadow when standing on something
+        if ((p.mode == Mode.PERCH || p.mode == Mode.WALK) && p.stance == Perch.SIT && p.y > world.statusBarH * 1.5f && p.getUp <= 0f) {
+            val sw = halfW(p) * 0.8f * (0.9f + 0.1f * p.vis)
+            tmpRect.set(p.x - sw, p.y - sw * 0.14f, p.x + sw, p.y + sw * 0.14f)
+            shadow.alpha = (0x22 * p.vis).toInt()
+            c.drawOval(tmpRect, shadow)
+        }
+        if (p.balloon > 0.02f && !p.flyCape) drawBalloon(c, p)
+        p.pose.alpha = p.vis
+        renderer.draw(c, p.look, p.pose, p.x, drawY(p), s, time)
+    }
+
+    private fun drawBubbleOf(c: Canvas, p: Pet) {
+        if (p.mode == Mode.HIDDEN || p.vis < 0.95f) return
+        // bubbles for things the character can't hold
+        val needBubble = p.actProp != Prop.NONE && p.pose.prop == Prop.NONE && p.act != Act.IDLE
+        val textBubble = p.actText != null && p.actProp == Prop.NONE
+        if (needBubble || textBubble || (p.act == Act.DELIVER && p.actIcon != null && p.pose.prop == Prop.NONE)) {
+            val b = bubble
+            b.prop = if (needBubble) (if (p.actProp == Prop.PLUG) Prop.BATTERY else p.actProp) else Prop.NONE
+            b.icon = p.actIcon; b.text = p.actText; b.tint = p.actTint
+            b.life = p.actT; b.max = if (p.actDur > 0f) p.actDur else 3f
+            val bs = max(20f * dp, p.size * 0.62f)
+            val bx = (p.headX() + p.size * 0.55f * (if (p.x > world.width * 0.7f) -1f else 1f)).coerceIn(bs, world.width - bs)
+            var by = p.headY() - bs * 0.35f
+            if (p.stance == Perch.HANG && p.mode == Mode.PERCH) by = p.y + bs * 1.2f
+            if (p.stance == Perch.NAP || (p.stance == Perch.SIT && p.y < world.statusBarH * 1.6f)) by = world.statusBarH + bs * 1.3f
+            fx.drawBubble(c, b, bx, by, bs, time)
+        }
+    }
+
+    private val balloonFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val balloonLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val balloonPath = android.graphics.Path()
+
+    /** A party balloon on a string, tied to the raised paw. Grows while being blown up. */
+    private fun drawBalloon(c: Canvas, p: Pet) {
+        val s = drawSize(p)
+        val b = balloonAt(p)
+        val k = Fx.easeOutBack(p.balloon.coerceIn(0f, 1f))
+        val rx = 0.3f * s * k; val ry = 0.36f * s * k
+        // the paw: up and to the side
+        val hx = p.x + p.facing * 0.42f * s
+        val hy = p.y - (renderer.shoulderHeight(p.look) + 0.27f) * s
+        val bx = if (p.balloon < 1f) hx + p.facing * 0.1f * s else b[0]
+        val by = if (p.balloon < 1f) hy - (0.15f * s + ry) else b[1]
+        balloonLine.color = 0xFF6B5A7A.toInt(); balloonLine.strokeWidth = max(1f, 0.025f * s)
+        balloonPath.reset(); balloonPath.moveTo(hx, hy)
+        balloonPath.quadTo((hx + bx) / 2f + sin(time * 3f) * 0.06f * s, (hy + by + ry) / 2f, bx, by + ry)
+        c.drawPath(balloonPath, balloonLine)
+        val col = balloonColor(p)
+        balloonFill.color = col
+        tmpRect.set(bx - rx, by - ry, bx + rx, by + ry)
+        c.drawOval(tmpRect, balloonFill)
+        // knot
+        balloonPath.reset()
+        balloonPath.moveTo(bx, by + ry * 0.92f); balloonPath.lineTo(bx - 0.05f * s * k, by + ry + 0.07f * s * k); balloonPath.lineTo(bx + 0.05f * s * k, by + ry + 0.07f * s * k); balloonPath.close()
+        c.drawPath(balloonPath, balloonFill)
+        balloonLine.color = app.thematic.character.Colors.darken(col, 0.35f); balloonLine.strokeWidth = max(1f, 0.035f * s)
+        c.drawOval(tmpRect, balloonLine)
+        // shine
+        balloonFill.color = 0x88FFFFFF.toInt()
+        tmpRect.set(bx - rx * 0.55f, by - ry * 0.7f, bx - rx * 0.15f, by - ry * 0.15f)
+        c.drawOval(tmpRect, balloonFill)
     }
 
     private val bubble = Bubble()
 
     companion object {
+        /** What a character looks like today: the app puts the wardrobe in here (outfits, seasons). */
+        @Volatile var dress: (Member) -> app.thematic.character.Look = { it.look }
+        /** Bumped when outfits change, so every engine (previews and the overlay) redresses its pets. */
+        @Volatile var dressVersion = 0
+
         val DEFAULT_FAVORITES = listOf(
             "com.instagram.android", "com.anthropic.claude", "com.facebook.katana", "com.whatsapp",
             "com.zhiliaoapp.musically", "com.google.android.youtube", "com.spotify.music", "com.google.android.gm",

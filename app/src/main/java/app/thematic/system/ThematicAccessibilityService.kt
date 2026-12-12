@@ -49,6 +49,8 @@ class ThematicAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         e ?: return
         val s = stage ?: return
+        // window add/remove events usually carry no package: the shade opening is one of them
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && e.packageName == null) { scheduleScan(40); return }
         val pkg = e.packageName?.toString() ?: return
         when (e.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -56,9 +58,10 @@ class ThematicAccessibilityService : AccessibilityService() {
                 // floating windows and our own overlay windows fire this event too
                 if (pkg != "com.android.systemui" && pkg != packageName &&
                     (pkg in homePkgs || s.apps.isActivity(pkg, e.className?.toString()))) s.onForeground(pkg)
-                scheduleScan(120)
+                scheduleScan(if (pkg == "com.android.systemui") 0 else 120)
             }
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> scheduleScan(150)
+            // the shade being pulled down shows up as SystemUI windows changing: look right away
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> scheduleScan(if (pkg == "com.android.systemui") 0 else 150)
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 // the status bar ticks every second; only re-read it now and then
                 val now = SystemClock.uptimeMillis()
@@ -93,7 +96,7 @@ class ThematicAccessibilityService : AccessibilityService() {
         if (scanQueued) return
         scanQueued = true
         val since = SystemClock.uptimeMillis() - lastScan
-        val wait = maxOf(delay, 280L - since).coerceAtLeast(0L)
+        val wait = maxOf(delay, (if (delay == 0L) 160L else 280L) - since).coerceAtLeast(0L)
         main.postDelayed({ scanQueued = false; scan() }, wait)
     }
 

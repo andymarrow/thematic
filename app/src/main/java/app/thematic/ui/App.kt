@@ -40,6 +40,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -117,7 +119,8 @@ private fun MainTabs(scope: AnimatedVisibilityScope) {
             when (t) {
                 0 -> Gallery(scope)
                 1 -> SquadScreen(onBrowse = { tab = 0 })
-                else -> CareScreen(onBrowse = { tab = 0 })
+                2 -> CareScreen(onBrowse = { tab = 0 })
+                else -> SettingsScreen()
             }
         }
         TabBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
@@ -126,8 +129,10 @@ private fun MainTabs(scope: AnimatedVisibilityScope) {
 
 @Composable
 private fun TabBar(sel: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
-    val items = listOf("Packs" to "🎨", "My squad" to "🐾", "Care" to "🍪")
-    val x by animateDpAsState((sel * 104).dp, spring(dampingRatio = 0.6f, stiffness = 420f), label = "tabx")
+    val items = listOf("Packs" to "🎨", "Squad" to "🐾", "Care" to "🍪", "Settings" to "⚙️")
+    // the selected tab gets room for its label; the others show just their icon
+    val wide = 120; val narrow = 64
+    val x by animateDpAsState((sel * narrow).dp, spring(dampingRatio = 0.6f, stiffness = 420f), label = "tabx")
     Box(
         modifier
             .navigationBarsPadding()
@@ -138,17 +143,20 @@ private fun TabBar(sel: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
             .background(Ink.strong)
             .padding(6.dp),
     ) {
-        Box(Modifier.offset(x = x).size(104.dp, 48.dp).clip(Shapes.pill).background(Ink.sun))
+        Box(Modifier.offset(x = x).size(wide.dp, 48.dp).clip(Shapes.pill).background(Ink.sun))
         Row {
             items.forEachIndexed { i, (label, emoji) ->
+                val w by animateDpAsState((if (i == sel) wide else narrow).dp, spring(dampingRatio = 0.7f, stiffness = 420f), label = "tabw")
                 Box(
-                    Modifier.width(104.dp).height(48.dp).squishy { onSelect(i) },
+                    Modifier.width(w).height(48.dp).squishy { onSelect(i) }.semantics { contentDescription = label },
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(emoji, style = Type.body)
-                        SpacerW(6.dp)
-                        Text(hd(label), style = Type.small, color = if (i == sel) Ink.onSun else Ink.onStrong)
+                        if (i == sel) {
+                            SpacerW(6.dp)
+                            Text(hd(label), style = Type.small, color = Ink.onSun, maxLines = 1)
+                        }
                     }
                 }
             }

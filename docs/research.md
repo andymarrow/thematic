@@ -203,6 +203,30 @@ Left out on purpose: pets that die, get sick or run away; streak-loss pop-ups; s
 
 Numbers: food drops 4.5 points an hour, cleanliness 2.6, fun 3.5, so a full friend gets peckish in about 7 hours and grubby in about 10. Weight goes up only when you feed a full tummy (+9) or give treats; ten jumps take off 16. XP per action is capped per day (feeding 16, baths 24, play 20, workouts 30, home-screen pats 10). Levels start at 15·n·(n−1) XP.
 
+## 9. Motion, new packs and outfits (v0.4)
+
+Goal: drops, climbs and hangs that feel like a small animal with weight; more packs people recognise as a *type* (heroes, princesses, cars, houses, drinks) without copying any franchise; clothes for the season. 24 searches on Pinterest and Dribbble, about 375 images looked at, 32 kept. The searches for superheroes and princesses returned almost only Marvel, DC and Disney fan art. None of it was kept, and the searches were redone with generic wording. Cars with eyes in the windshield were rejected for the same reason.
+
+| Reference | Principle taken | Where it shows up |
+| --- | --- | --- |
+| [Desktop-pet action template (Pinterest)](https://i.pinimg.com/originals/18/93/b7/1893b7d344f887fee81562e67071b649.jpg) | The standard action list: fall → splat → crawl, held by the cursor (limp, legs swinging), wall climb in side view with alternating limbs, ceiling crawl, grab an edge | Drop physics with a splat and dust-off; the way home walks, climbs the wall side-on and shimmies along the top |
+| [Cat hanging on a wire (Pinterest)](https://i.pinimg.com/originals/f9/19/76/f91976672aaea9ce1d81d4fe11d38a35.jpg) | Both arms hook over the bar just outside the cheeks; the body hangs straight and pear-shaped; the weight is all in the arms | Two-handed grip on the battery and clock, pendulum body, legs dangling a beat behind |
+| [Peek over an edge (Pinterest)](https://i.pinimg.com/originals/84/28/cf/8428cf0b42a0d15f64fc37b71266332d.jpg) | Head half over the line, two paws on it | Hands land on the status bar edge before the body arrives |
+| [Cat hero with a cape and a diamond emblem (Pinterest)](https://i.pinimg.com/originals/58/33/e7/5833e766ca02c061fe8ab00ed7f92b3f.png) | A hero reads from three shapes: cape, mask, emblem. Two are enough. | Pocket Heroes: capes plus masks or an emblem with a bolt, star or heart (never a letter or a logo) |
+| [Flying bunny hero (Pinterest)](https://i.pinimg.com/originals/c7/64/d3/c764d3253b05b94d614687c690b34a99.jpg) | When flying, the cape streams flat behind with a wavy hem | Capes turn into a flag with the character's speed; floating home lifts them right up |
+| [Cat knight (Dribbble)](https://cdn.dribbble.com/userupload/47190502/file/df887d084979216dc63ef8d7873b3f79.png) | The sword is longer than the body; muted teal cloak | Pudding the knight: helmet, cloak, sword slung over the shoulder |
+| [Pastel princess sheet (Pinterest)](https://i.pinimg.com/originals/f9/7e/22/f97e22964c57a81545c83d8930d0146e.jpg) | One hue family per princess; tiara, bell skirt, bow | Frost & Fable: Lumi in ice blue, Rosa in pink |
+| [Bubble car with headlights (Pinterest)](https://i.pinimg.com/originals/6b/70/4b/6b704bee6e63a7b9160d431d110a3ec9.png) | The face sits on the front panel between round yellow headlights; the windshield stays a window; warm brown tyres | Tiny Garage: dot eyes between headlight discs, bumper grin, cabin dome |
+| [Side-view car stickers (Pinterest)](https://i.pinimg.com/originals/8f/b2/a5/8fb2a5215e8d152a7c2358a564184274.jpg) | A body motif is enough to tell the cars apart | Racing stripes, checker band, flower stamp |
+| [House with a face in the gable (Pinterest)](https://i.pinimg.com/originals/b3/ae/52/b3ae52fd5e7139d46cd7a8f538b914a9.png) | Pentagon, thick overhanging roof band, face above the door; the door is not the mouth | Cozy Street: roof band (snow on Snowcap), face high on the wall, door below |
+| [Boba cup (Pinterest)](https://i.pinimg.com/originals/4c/25/c7/4c25c71f022d7e88b42f7ea64e355823.jpg) | Trapezoid cup, lid band, leaning straw; one extra shape names the drink | Boba Café: pearls, fizz, sleeve band, whipped top |
+| [Reindeer in a santa hat (Pinterest)](https://i.pinimg.com/originals/03/a6/85/03a685e56cbb48605e60ac77a7d09551.jpg) | Hat low with the tip flopping to one side; antlers from behind the fur band; chunky scarf; bell | Santa, reindeer and snow-day outfits |
+| [Ugly sweater penguin (Pinterest)](https://i.pinimg.com/originals/6f/60/14/6f6014c3f0d468abb62f2d3e420cc304.jpg) | Collar and hem bands, tiny cream glyph rows on deep red or green | Christmas sweater |
+| [Pumpkin in a witch hat (Pinterest)](https://i.pinimg.com/originals/8a/bf/55/8abf55e8d8c2e4fad4a344cc0a09284e.jpg) | Wide brim, crown leaning back with a bent tip, band and buckle | Witch hat and the starry cloak |
+| [Ghost sheet costume (Dribbble)](https://cdn.dribbble.com/userupload/49475798/file/555e7644360ee2e2a261634aa9e00812.png) | Eye holes, wavy hem, feet showing so it reads as a costume | Ghost sheet outfit |
+
+Numbers: climbing is a reach-then-pull cycle (reach 0.09 s, pull 0.13 s; energetic characters 0.075 s and 0.11 s), rising 0.7 of the character's size per pull, with a 0.9 s rest halfway on long climbs. Seats keep a 4 dp gap from the clock and notification icons.
+
 ---
 
 ## Sources

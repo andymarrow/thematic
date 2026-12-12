@@ -13,7 +13,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR, BUBBLE }
+enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR, BUBBLE, BALLOON }
 
 class Particle {
     var kind = FxKind.HEART
@@ -103,6 +103,7 @@ class Fx {
                 p.vy += p.gravity * dt
                 p.x += p.vx * dt; p.y += p.vy * dt
                 p.rot += p.vr * dt
+                if (p.kind == FxKind.BALLOON) p.x += sin(p.life * 2.4f) * p.size * 0.5f * dt
                 if (p.kind == FxKind.Z || p.kind == FxKind.NOTE || p.kind == FxKind.HEART) {
                     p.vx *= 0.98f
                     p.x += sin(p.life * 5f) * p.size * 0.6f * dt
@@ -214,6 +215,23 @@ class Fx {
                 c.drawArc(rect, 20f, 70f, false, stroke)
                 fill.color = withA(0xFFFFFFFF.toInt(), a * 0.9f * (1f - pop)); c.drawCircle(p.x - r * 0.35f, p.y - r * 0.38f, r * 0.17f, fill)
             }
+            FxKind.BALLOON -> {
+                // a balloon let go of: drifts up and away, string trailing
+                val col = if (p.color != 0) p.color else 0xFFFF6B8B.toInt()
+                val rx = s * 0.5f; val ry = s * 0.6f
+                stroke.color = withA(0xFF6B5A7A.toInt(), a); stroke.strokeWidth = s * 0.04f
+                path.reset(); path.moveTo(p.x, p.y + ry)
+                path.quadTo(p.x + sin(p.life * 4f) * s * 0.3f, p.y + ry + s * 0.6f, p.x - sin(p.life * 3f) * s * 0.2f, p.y + ry + s * 1.2f)
+                c.drawPath(path, stroke)
+                fill.color = withA(col, a)
+                rect.set(p.x - rx, p.y - ry, p.x + rx, p.y + ry)
+                c.drawOval(rect, fill)
+                stroke.color = withA(darker(col), a); stroke.strokeWidth = s * 0.05f
+                c.drawOval(rect, stroke)
+                fill.color = withA(0xFFFFFFFF.toInt(), a * 0.55f)
+                rect.set(p.x - rx * 0.55f, p.y - ry * 0.7f, p.x - rx * 0.15f, p.y - ry * 0.15f)
+                c.drawOval(rect, fill)
+            }
             FxKind.EXCLAIM, FxKind.QUESTION, FxKind.DOTS -> {
                 val pop = (p.life / 0.18f).coerceAtMost(1f)
                 val sc = 0.6f + 0.4f * pop + 0.12f * sin(p.life * 10f) * (1f - pop)
@@ -301,6 +319,8 @@ class Fx {
         }
         path.close()
     }
+
+    private fun darker(c: Int): Int = app.thematic.character.Colors.darken(c, 0.35f)
 
     private fun withA(c: Int, a: Float): Int {
         val base = (c ushr 24) and 0xFF

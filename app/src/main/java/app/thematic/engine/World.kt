@@ -24,6 +24,12 @@ enum class InApps(val title: String, val blurb: String) {
     FOLLOW("Follow me", "They peek in from the screen edges and react to what you do"),
 }
 
+/** What the squad does on the home screen. */
+enum class AtHome(val title: String, val blurb: String) {
+    SPOTS("Stay on their spots", "Battery, clock and app-icon buddies stay put and play where they are"),
+    FREE("Free roam", "They wander, hop across your apps, climb the walls and swing from the status bar, then head home"),
+}
+
 class World {
     var width = 1080f
     var height = 2400f
@@ -32,6 +38,8 @@ class World {
     var navBarH = 0f
     var cutout: RectF? = null
     var statusAnchors: List<Anchor> = emptyList()
+    /** Everything else drawn in the status bar (notification icons, alarm, VPN…): never sit on these. */
+    var statusExtras: List<RectF> = emptyList()
     var appIcons: List<Anchor> = emptyList()
     var keyboardTop: Float? = null
     var onHomeScreen = false
@@ -50,6 +58,8 @@ class World {
         return statusAnchors.firstOrNull { it.id == id } ?: appIcons.firstOrNull { it.id == id }
     }
     fun floorY() = height - navBarH - 2f * dp
+    /** The underside of the status bar: what characters hang from and shimmy along. */
+    fun ceilY() = statusBarH
     fun clockSide(): Int { // -1 clock is on the left, 1 on the right, 0 centre
         val c = status(AnchorKind.CLOCK) ?: return -1
         val cx = c.rect.centerX() / width

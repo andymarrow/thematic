@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
@@ -90,7 +91,7 @@ class CareShotsTest {
         rule.mainClock.autoAdvance = false
         rule.setContent { ThematicTheme { App() } }
         advance(1500)
-        tap("Care")
+        rule.onAllNodesWithContentDescription("Care").onFirst().performClick()
         advance(2500)
         shot("01-overview")
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(5)
@@ -162,7 +163,7 @@ class CareShotsTest {
         for (t in listOf("arcade", "street", "paper", "sweet")) {
             Store.update { it.copy(theme = t) }
             advance(300)
-            tap("Care")
+            rule.onAllNodesWithContentDescription("Care").onFirst().performClick()
             advance(2000)
             shot("t-$t-1-overview")
             rule.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(5)

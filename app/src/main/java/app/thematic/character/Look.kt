@@ -5,7 +5,32 @@ import android.graphics.Bitmap
 enum class Species(val label: String) {
     CAT("Cat"), BUNNY("Bunny"), BEAR("Bear"), FROG("Frog"), GHOST("Ghost"), BLOB("Slime"),
     DINO("Dino"), PENGUIN("Penguin"), FOX("Fox"), AXOLOTL("Axolotl"), CHICK("Chick"),
+    // v0.4: little people (heroes, royals, knights), bubble cars, cottages and café cups
+    PERSON("Tiny human"), CAR("Car"), HOUSE("House"), CUP("Cup"),
 }
+
+/** Hair for the little people: a cap over the top of the head, sometimes with more behind. */
+enum class Hair { NONE, BOB, PIGTAILS, SPIKY, BUN, LONG, CURLY }
+
+/** Clothes and costume pieces. Each is drawn on top of (or behind) any body. */
+enum class Wear {
+    CAPE,        // behind, flaring from the shoulders; capes can fly
+    CLOAK,       // longer and heavier than a cape (knights, witches); color2 = star dots or lining
+    MASK,        // band across the eyes, tails at the back
+    EMBLEM_BOLT, EMBLEM_STAR, EMBLEM_HEART,  // a badge on the chest; color2 = badge, color = glyph
+    SKIRT,       // bell skirt from the waist; color2 = waist bow
+    SASH,        // royal sash, shoulder to hip
+    SCARF,       // wrapped at the neck with a knotted tail; color2 = stripes
+    SWEATER,     // knit pullover with a row of stitched diamonds; color2 = pattern
+    BELL,        // collar with a jingle bell
+    VAMPIRE,     // tall collar; color2 = lining
+    SHEET,       // a bedsheet ghost costume
+    SWORD,       // over the shoulder, behind
+    BOWTIE,
+    APRON,       // café / bakery
+}
+
+data class Worn(val wear: Wear, val color: Int, val color2: Int = color)
 
 enum class ArtStyle(val label: String, val blurb: String) {
     STICKER("Sticker", "Bold outline, die-cut border"),
@@ -16,7 +41,11 @@ enum class ArtStyle(val label: String, val blurb: String) {
 
 enum class Marking { NONE, BELLY, PANDA, TABBY, SOCKS, SPOTS, MUZZLE, TUXEDO }
 
-enum class Hat { NONE, BOW, NIGHTCAP, CROWN, PARTY, HEADPHONES, LEAF, FLOWER, GOGGLES, BEANIE }
+enum class Hat {
+    NONE, BOW, NIGHTCAP, CROWN, PARTY, HEADPHONES, LEAF, FLOWER, GOGGLES, BEANIE,
+    // v0.4 wardrobe
+    SANTA, ELF, ANTLERS, WITCH, PUMPKIN, TIARA, ROSES, HELMET, WHIP, EARMUFFS,
+}
 
 enum class Eyes { OPEN, SPARKLE, HAPPY, CLOSED, WIDE, DIZZY, X, HEART, STAR, SAD, TIRED, WINK, ANGRY, DOT }
 
@@ -43,7 +72,13 @@ data class Look(
     val cheek: Int = 0xFFFF8FA3.toInt(),
     val hat: Hat = Hat.NONE,
     val hatColor: Int = 0xFFFF6B8B.toInt(),
-)
+    val hair: Hair = Hair.NONE,
+    val hairColor: Int = 0xFF5B3A29.toInt(),
+    val wear: List<Worn> = emptyList(),
+) {
+    fun wears(w: Wear) = wear.any { it.wear == w }
+    fun worn(w: Wear) = wear.firstOrNull { it.wear == w }
+}
 
 /**
  * One frame of animation. The engine mutates a Pose every frame and the renderer
@@ -82,6 +117,14 @@ class Pose {
     var sweat = 0f           // 0..1 sweat drop
     var dirt = 0f            // 0..1 grubby smudges (care)
     var chub = 0f            // 0..1 rounder body (care)
+    // paws holding on to something: local unit coords (same frame as the body, before tilt/facing)
+    var gripL = false; var gLX = 0f; var gLY = 0f
+    var gripR = false; var gRX = 0f; var gRY = 0f
+    var gripFront = 0        // -1/1: that gripping arm stays in front of the body (the near arm on a climb)
+    var dangle = 0f          // 0..1 legs hang loose (hanging, floating, falling)
+    var legSwing = 0f        // sideways lag of dangling legs (units)
+    var wind = 0f            // capes & scarves trail this way (local x, -1..1)
+    var windUp = 0f          // 0..1 capes lift (flying, falling)
 
     fun reset() {
         squash = 0f; tilt = 0f; pivotY = 0f; lift = 0f; lookX = 0f; lookY = 0f
@@ -91,6 +134,7 @@ class Pose {
         tail = 0f; blush = 0.7f; facing = 1f
         prop = Prop.NONE; propIcon = null; propText = null; propTint = 0
         hat = null; alpha = 1f; holding = false; shiver = 0f; sweat = 0f; dirt = 0f; chub = 0f
+        gripL = false; gripR = false; gripFront = 0; dangle = 0f; legSwing = 0f; wind = 0f; windUp = 0f
     }
 
     fun copyFrom(o: Pose) {
@@ -101,6 +145,8 @@ class Pose {
         blush = o.blush; facing = o.facing; prop = o.prop; propIcon = o.propIcon; propText = o.propText
         propTint = o.propTint; hat = o.hat; alpha = o.alpha; holding = o.holding; shiver = o.shiver; sweat = o.sweat
         dirt = o.dirt; chub = o.chub
+        gripL = o.gripL; gLX = o.gLX; gLY = o.gLY; gripR = o.gripR; gRX = o.gRX; gRY = o.gRY
+        gripFront = o.gripFront; dangle = o.dangle; legSwing = o.legSwing; wind = o.wind; windUp = o.windUp
     }
 }
 

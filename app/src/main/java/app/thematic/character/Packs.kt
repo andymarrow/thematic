@@ -39,12 +39,20 @@ data class Pack(
 object Packs {
     private const val INK = 0xFF2B2235.toInt()
     private const val PINK = 0xFFFF9DB0.toInt()
+    private fun w(wear: Wear, color: Long, color2: Long = color) = Worn(wear, color.toInt(), color2.toInt())
+
+    // skin tones for the little people
+    private const val SKIN1 = 0xFFFFDCC2
+    private const val SKIN2 = 0xFFF1C08E
+    private const val SKIN3 = 0xFFC88A5A
+    private const val SKIN4 = 0xFF8D5A3B
 
     private fun m(
         pack: String, name: String, species: Species, body: Long, accent: Long, spot: Spot, p: Personality, bio: String,
         style: ArtStyle, mark: Long = accent, marking: Marking = Marking.NONE, eye: Long = INK.toLong() and 0xFFFFFFFFL,
         faceInk: Long? = null, cheek: Long = 0xFFFF8FA3, hat: Hat = Hat.NONE, hatColor: Long = 0xFFFF6B8B,
         outline: Long = INK.toLong() and 0xFFFFFFFFL,
+        hair: Hair = Hair.NONE, hairColor: Long = 0xFF3B2A22, wear: List<Worn> = emptyList(),
     ) = Member(
         id = "$pack.${name.lowercase()}",
         name = name,
@@ -52,6 +60,7 @@ object Packs {
             species = species, body = body.toInt(), accent = accent.toInt(), mark = mark.toInt(), marking = marking,
             style = style, outline = outline.toInt(), eye = eye.toInt(), faceInk = (faceInk ?: outline).toInt(),
             cheek = cheek.toInt(), hat = hat, hatColor = hatColor.toInt(),
+            hair = hair, hairColor = hairColor.toInt(), wear = wear,
         ),
         spot = spot, personality = p, bio = bio,
     )
@@ -76,6 +85,105 @@ object Packs {
             ),
         ),
         Pack(
+            "heroes", "Pocket Heroes", "Tiny capes, big hearts. Saving your battery one percent at a time.",
+            0xFF2E3A8C.toInt(), 0xFFFFF6EC.toInt(), 0xFFFFC93C.toInt(), ArtStyle.STICKER,
+            listOf(
+                m("heroes", "Zap", Species.PERSON, SKIN2, 0xFFE8434F, Spot.BATTERY, Personality.ENERGETIC,
+                    "Charges up on your battery. Literally. Flies home when you drop him.", ArtStyle.STICKER,
+                    mark = 0xFFFFC93C, hair = Hair.SPIKY, hairColor = 0xFF2B2235,
+                    wear = listOf(w(Wear.CAPE, 0xFF27315C), w(Wear.EMBLEM_BOLT, 0xFFE8434F, 0xFFFFC93C))),
+                m("heroes", "Nova", Species.PERSON, SKIN4, 0xFF7A5CFF, Spot.NOTIFICATIONS, Personality.PLAYFUL,
+                    "Delivers your messages at the speed of light. Mask on, always.", ArtStyle.STICKER,
+                    mark = 0xFFFFC93C, hair = Hair.BUN, hairColor = 0xFF2B1D16, cheek = 0xFFE86F8A,
+                    wear = listOf(w(Wear.CAPE, 0xFF2EC4B6), w(Wear.MASK, 0xFF2EC4B6), w(Wear.EMBLEM_STAR, 0xFF7A5CFF, 0xFFFFC93C))),
+                m("heroes", "Biscuit", Species.BEAR, 0xFFC58B5C, 0xFFE8C8A6, Spot.CLOCK, Personality.SLEEPY,
+                    "Captain Biscuit guards the clock. Mostly by napping on it.", ArtStyle.STICKER,
+                    mark = 0xFFE8C8A6, marking = Marking.MUZZLE,
+                    wear = listOf(w(Wear.CAPE, 0xFFE8434F), w(Wear.MASK, 0xFF27315C))),
+                m("heroes", "Shadow", Species.CAT, 0xFF2B2B38, 0xFFFF9DB0, Spot.APPS, Personality.CURIOUS,
+                    "Leaps between your apps like rooftops. Heart of gold.", ArtStyle.STICKER,
+                    eye = 0xFFFFD35C, faceInk = 0xFFFFC2CF,
+                    wear = listOf(w(Wear.CAPE, 0xFF7A5CFF), w(Wear.EMBLEM_HEART, 0xFFFF7AA8, 0xFFFFFFFF))),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "court", "Frost & Fable", "Snow royals, a shy knight, and a dragon who's mostly a puppy.",
+            0xFFC9D8FF.toInt(), INK, 0xFF7C8CF8.toInt(), ArtStyle.STICKER,
+            listOf(
+                m("court", "Lumi", Species.PERSON, SKIN1, 0xFFA6D8FF, Spot.CLOCK, Personality.SWEET,
+                    "Keeps your clock frosty and perfectly on time.", ArtStyle.STICKER,
+                    mark = 0xFFFFFFFF, hair = Hair.BOB, hairColor = 0xFF3B2A4A, hat = Hat.TIARA, hatColor = 0xFF8FD3FF,
+                    wear = listOf(w(Wear.SKIRT, 0xFFA6D8FF, 0xFFFFFFFF))),
+                m("court", "Rosa", Species.PERSON, SKIN3, 0xFFEB9AD8, Spot.APPS, Personality.PLAYFUL,
+                    "Tends your home screen like a rose garden.", ArtStyle.STICKER,
+                    mark = 0xFFFFD45C, hair = Hair.CURLY, hairColor = 0xFF3B2416, hat = Hat.ROSES, hatColor = 0xFFFF5C8A,
+                    cheek = 0xFFE86F8A, wear = listOf(w(Wear.SKIRT, 0xFFEB9AD8, 0xFFFFD45C))),
+                m("court", "Pudding", Species.PERSON, SKIN2, 0xFFC9D1DB, Spot.BATTERY, Personality.SHY,
+                    "Sir Pudding. Very brave. Guards your battery from 1%.", ArtStyle.STICKER,
+                    mark = 0xFF8A5A3B, hat = Hat.HELMET, hatColor = 0xFFC9D1DB,
+                    wear = listOf(w(Wear.CLOAK, 0xFF4A6061), w(Wear.SWORD, 0xFFDDE3EA, 0xFFFFC93C))),
+                m("court", "Sprout", Species.DINO, 0xFF8FD6C0, 0xFFDDF5EC, Spot.ROAM, Personality.ENERGETIC,
+                    "A baby dragon. Breathes bubbles, not fire.", ArtStyle.STICKER,
+                    hat = Hat.CROWN, hatColor = 0xFFFFC93C),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "garage", "Tiny Garage", "Beep beep! Little cars that park on your status bar.",
+            0xFFFFD35C.toInt(), INK, 0xFFE8434F.toInt(), ArtStyle.STICKER,
+            listOf(
+                m("garage", "Zoom", Species.CAR, 0xFFE8434F, 0xFFFFFFFF, Spot.BATTERY, Personality.ENERGETIC,
+                    "A little racer who refuels on your battery.", ArtStyle.STICKER,
+                    mark = 0xFFFFFFFF, marking = Marking.BELLY),
+                m("garage", "Beep", Species.CAR, 0xFFFFC93C, 0xFFFFFFFF, Spot.NOTIFICATIONS, Personality.PLAYFUL,
+                    "Delivers your notifications door to door.", ArtStyle.STICKER, marking = Marking.TABBY),
+                m("garage", "Bubbles", Species.CAR, 0xFF9FE3D0, 0xFFFFFFFF, Spot.CLOCK, Personality.SLEEPY,
+                    "A bubble car who naps on the clock with a flower on top.", ArtStyle.STICKER,
+                    hat = Hat.FLOWER, hatColor = 0xFFFF9DB0),
+                m("garage", "Rumble", Species.CAR, 0xFF5B8DEF, 0xFFFFFFFF, Spot.ROAM, Personality.CURIOUS,
+                    "Off-road explorer. Climbs your screen edges, wheels and all.", ArtStyle.STICKER),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "street", "Cozy Street", "Little houses with big hearts. Chimneys puff when they're happy.",
+            0xFFFFE3C9.toInt(), INK, 0xFFE07B39.toInt(), ArtStyle.LINE,
+            listOf(
+                m("street", "Cottie", Species.HOUSE, 0xFFFFE9D6, 0xFFE8434F, Spot.BATTERY, Personality.PLAYFUL,
+                    "A cottage who hangs off your battery. Don't ask how.", ArtStyle.LINE,
+                    mark = 0xFF7FB8FF, eye = 0xFF5B4636),
+                m("street", "Mossy", Species.HOUSE, 0xFFD9F0C9, 0xFF5BAE6E, Spot.APPS, Personality.SWEET,
+                    "A garden cottage that sits on your favourite apps.", ArtStyle.LINE,
+                    mark = 0xFF8A5A3B, marking = Marking.BELLY, eye = 0xFF5B4636),
+                m("street", "Timber", Species.HOUSE, 0xFFD9A577, 0xFF6B4A3A, Spot.CLOCK, Personality.SLEEPY,
+                    "A log cabin that dozes on your clock by the fire.", ArtStyle.LINE,
+                    mark = 0xFF3E6B5A, marking = Marking.TABBY, eye = 0xFF5B4636),
+                m("street", "Snowcap", Species.HOUSE, 0xFFF4F7FA, 0xFF7FB8FF, Spot.NOTIFICATIONS, Personality.SHY,
+                    "Brings your messages through the snow.", ArtStyle.LINE,
+                    mark = 0xFFE8434F, marking = Marking.SPOTS, eye = 0xFF5B4636),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "cafe", "Boba Café", "Sip, sip, hooray. Your favourite drinks, now with feelings.",
+            0xFFE9D3B0.toInt(), INK, 0xFF8A5A3B.toInt(), ArtStyle.STICKER,
+            listOf(
+                m("cafe", "Taro", Species.CUP, 0xFFC4A2DB, 0xFFFFFFFF, Spot.BATTERY, Personality.PLAYFUL,
+                    "A taro boba hanging off your battery. The pearls jiggle.", ArtStyle.STICKER,
+                    mark = 0xFFFF7AA8, marking = Marking.SPOTS),
+                m("cafe", "Matcha", Species.CUP, 0xFF9CCB7A, 0xFFFFFFFF, Spot.CLOCK, Personality.SLEEPY,
+                    "A calm matcha latte. Very zen about the time.", ArtStyle.STICKER, mark = 0xFF5BAE6E),
+                m("cafe", "Mocha", Species.CUP, 0xFF8A5A3B, 0xFFFFFFFF, Spot.NOTIFICATIONS, Personality.ENERGETIC,
+                    "Hot coffee, hot gossip. Brings every notification.", ArtStyle.STICKER,
+                    mark = 0xFFE9D3B0, hat = Hat.WHIP, faceInk = 0xFF2B2235),
+                m("cafe", "Fizz", Species.CUP, 0xFFFFB38A, 0xFFFFFFFF, Spot.APPS, Personality.SWEET,
+                    "A peach soda that bubbles on your apps.", ArtStyle.STICKER,
+                    mark = 0xFF7FD6F0, marking = Marking.TABBY),
+            ),
+            isNew = true,
+        ),
+        Pack(
             "bakery", "Bunny Bakery", "Soft little loaves with ears. Freshly baked daily.",
             0xFFFFD9C7.toInt(), INK, 0xFFFF7A9A.toInt(), ArtStyle.LINE,
             listOf(
@@ -89,7 +197,6 @@ object Packs {
                 m("bakery", "Latte", Species.BUNNY, 0xFFD9B391, 0xFFFFD3B8, Spot.BATTERY, Personality.SHY,
                     "Hugs the battery. Gets sleepy when it does.", ArtStyle.LINE, eye = 0xFF5B4636),
             ),
-            isNew = true,
         ),
         Pack(
             "pond", "Pond Party", "Ribbit. Splash. Peep. A whole pond on your status bar.",
@@ -177,7 +284,6 @@ object Packs {
                 m("bits", "Gel", Species.BLOB, 0xFF5BC0FF, 0xFFBFE8FF, Spot.APPS, Personality.SWEET,
                     "Bounces from icon to icon.", ArtStyle.PIXEL),
             ),
-            isNew = true,
         ),
         Pack(
             "foxden", "Fox Den", "Fluffy tails, mischievous grins.",

@@ -1,5 +1,8 @@
 package app.thematic.ui
 
+import app.thematic.core.Store
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -289,6 +292,8 @@ fun CareDetail(id: String, start: String? = null) {
             Gauges(c, mode) { mode = it }
             SpacerH(14.dp)
             Tray(member, c, mode, scrub, reps, onFeed = ::feed, onPlay = ::play, onRinse = ::rinse, onJump = ::jump)
+            SpacerH(26.dp)
+            Wardrobe(member, tint)
             SpacerH(26.dp)
             Memories(member, c, tint) { m -> shownMemory = m to false }
             SpacerH(22.dp)
@@ -814,5 +819,59 @@ private fun Fact(emoji: String, big: String, label: String, modifier: Modifier) 
             Text(big, style = Type.h3, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(label, style = Type.tiny, color = Ink.soft)
         }
+    }
+}
+
+// ---------------------------------------------------------------- wardrobe
+
+/** What this character wears: the season's pick, plain, or any outfit. Each tile shows them in it. */
+@Composable
+private fun Wardrobe(member: Member, tint: Color) {
+    val s by Store.settings.collectAsState()
+    val pick = s.outfits[member.id]
+    val season = remember { app.thematic.character.Outfits.seasonOn() }
+    val order = remember(season) {
+        buildList {
+            season?.let { addAll(app.thematic.character.Outfits.of(it)) }
+            addAll(app.thematic.character.Outfits.of(app.thematic.character.Season.EVERYDAY))
+            for (se in app.thematic.character.Season.entries) if (se != season && se != app.thematic.character.Season.EVERYDAY) addAll(app.thematic.character.Outfits.of(se))
+        }
+    }
+    SectionTitle("Wardrobe", sub = if (season != null && s.seasonal) "${season.emoji} ${season.label} clothes go on by themselves, or pick something" else "Dress ${member.name} up")
+    SpacerH(10.dp)
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+        if (season != null && s.seasonal) item {
+            OutfitTile(member, app.thematic.character.Outfits.pick(member, emptyMap(), season), "${season.emoji} Auto", pick == null, tint) {
+                Store.setOutfit(member.id, null)
+            }
+        }
+        item {
+            OutfitTile(member, null, "Plain", pick == app.thematic.character.Outfits.NONE || (pick == null && (season == null || !s.seasonal)), tint) {
+                Store.setOutfit(member.id, app.thematic.character.Outfits.NONE)
+            }
+        }
+        items(order.size) { i ->
+            val o = order[i]
+            OutfitTile(member, o, "${o.emoji} ${o.name}", pick == o.id, tint) { Store.setOutfit(member.id, o.id) }
+        }
+    }
+}
+
+@Composable
+private fun OutfitTile(member: Member, outfit: app.thematic.character.Outfit?, label: String, selected: Boolean, tint: Color, onClick: () -> Unit) {
+    val renderer = remember { app.thematic.character.CharacterRenderer() }
+    val look = remember(member.id, outfit?.id) { app.thematic.character.Outfits.dress(member.look, outfit) }
+    val pose = remember { app.thematic.character.Pose().apply { blush = 0.8f; armL = 24f; armR = 24f } }
+    Column(
+        Modifier.width(96.dp).clip(Shapes.r(20))
+            .background(if (selected) tint.copy(alpha = if (Ink.dark) 0.25f else 0.35f) else Ink.card)
+            .border(2.dp, if (selected) Ink.accent else Ink.line, Shapes.r(20))
+            .squishy(onClick = onClick).padding(vertical = 8.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(76.dp)) {
+            drawIntoCanvas { c -> renderer.draw(c.nativeCanvas, look, pose, size.width / 2f, size.height * 0.88f, size.width * 0.52f, 1.2f) }
+        }
+        Text(label, style = Type.tiny, color = if (selected) Ink.ink else Ink.soft, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

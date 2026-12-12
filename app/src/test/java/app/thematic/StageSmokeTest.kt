@@ -290,8 +290,11 @@ class StageSmokeTest {
         val ginger = pets.first { it.spot == app.thematic.character.Spot.APPS }
         assertTrue("stranded while tilted", ginger.stranded && ginger.mode == Mode.PERCH && ginger.act == app.thematic.engine.Act.STUCK)
         repeat(10) { stage.engine.setGravity(0f, 1f) }
-        run(3000)
-        assertTrue("everyone settled and visible", pets.all { it.mode == Mode.PERCH && it.vis > 0.99f && !it.stranded })
+        // upright again: the stranded one walks and hops back up to its icon (a real trip, not a teleport)
+        var waited = 0
+        while (waited < 15000 && !pets.all { it.mode == Mode.PERCH && !it.travel && !it.stranded }) { run(250); waited += 250 }
+        run(600)
+        assertTrue("everyone settled and visible: " + pets.joinToString { "${it.member.name}:${it.mode}/${it.travel}/${it.vis}" }, pets.all { it.mode == Mode.PERCH && it.vis > 0.99f && !it.stranded })
         assertEquals("back on its icon", ginger.homeX, ginger.x, 3f * dp)
 
         // swipe to another home page: same grid, other apps. Nobody hides; the icon-sitter rides along in its cell

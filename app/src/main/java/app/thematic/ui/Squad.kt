@@ -137,19 +137,20 @@ fun SquadScreen(onBrowse: () -> Unit) {
             SpacerH(24.dp)
             SizeCard(settings)
             SpacerH(16.dp)
-            InAppsCard(settings)
-            SpacerH(16.dp)
-            LookCard(settings)
-            SpacerH(16.dp)
-            BehaviourCard(settings)
-            SpacerH(16.dp)
             TestCard(running)
             SpacerH(16.dp)
-            CalibrateCard(settings)
-            SpacerH(16.dp)
-            DeviceCard()
-            SpacerH(16.dp)
-            DebugCard(mode)
+            // everything else lives in Settings now: one place for the app's look, behaviour and permissions
+            Row(
+                Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).squishy { Store.openTab.value = 3 }.padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("⚙️", style = Type.h2); SpacerW(12.dp)
+                Column(Modifier.weight(1f)) {
+                    Text("More in Settings", style = Type.h3, color = Ink.ink)
+                    Text("App look, free roam, inside apps, outfits, permissions", style = Type.small, color = Ink.soft)
+                }
+                Text("→", style = Type.h3, color = Ink.accent)
+            }
         }
     }
     if (picking) MemberPicker(onDismiss = { picking = false })
@@ -187,7 +188,7 @@ private fun SquadStrip(settings: Settings) {
 
 /** One tap copies what the overlay saw and did, so a glitch can be reported instead of described. */
 @Composable
-private fun DebugCard(mode: String?) {
+internal fun DebugCard(mode: String?) {
     val ctx = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
@@ -254,7 +255,7 @@ private fun SlotCard(m: Member, slot: SquadSlot) {
 }
 
 @Composable
-private fun SizeCard(s: Settings) {
+internal fun SizeCard(s: Settings) {
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
         Text("Size", style = Type.h3, color = Ink.ink)
         Text("Small keeps them out of the way. Bigger is easier to poke.", style = Type.small, color = Ink.soft)
@@ -264,7 +265,7 @@ private fun SizeCard(s: Settings) {
 }
 
 @Composable
-private fun InAppsCard(s: Settings) {
+internal fun InAppsCard(s: Settings) {
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
         Text("When you open an app", style = Type.h3, color = Ink.ink)
         Text("Your home screen is theirs. Inside apps, you decide.", style = Type.small, color = Ink.soft)
@@ -274,7 +275,7 @@ private fun InAppsCard(s: Settings) {
 }
 
 @Composable
-private fun LookCard(s: Settings) {
+internal fun LookCard(s: Settings) {
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
         Text("App look", style = Type.h3, color = Ink.ink)
         Text("Changes this app's style. Your characters stay the same.", style = Type.small, color = Ink.soft)
@@ -284,24 +285,20 @@ private fun LookCard(s: Settings) {
 }
 
 @Composable
-private fun BehaviourCard(s: Settings) {
+internal fun BehaviourCard(s: Settings) {
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
-        Text("Behaviour", style = Type.h3, color = Ink.ink)
-        SpacerH(8.dp)
         ToggleRow("📱", "Sit on my app icons", s.onAppIcons) { v -> Store.update { it.copy(onAppIcons = v) } }
         ToggleRow("💌", "React to notifications", s.reactNotifications) { v -> Store.update { it.copy(reactNotifications = v) } }
         ToggleRow("📳", "Shake to scatter them", s.shakeToScatter) { v -> Store.update { it.copy(shakeToScatter = v) } }
         ToggleRow("🎢", "Tilt physics", s.tiltPhysics) { v -> Store.update { it.copy(tiltPhysics = v) } }
         ToggleRow("🌙", "Sleepy at night", s.nightMode) { v -> Store.update { it.copy(nightMode = v) } }
         ToggleRow("⏳", "Doomscroll nudges", s.doomscrollNudge) { v -> Store.update { it.copy(doomscrollNudge = v) } }
-        ToggleRow("🎬", "Hide during fullscreen video", s.hideInFullscreen) { v -> Store.update { it.copy(hideInFullscreen = v) } }
-        ToggleRow("🔒", "Hide on the lock screen", s.hideOnLockScreen) { v -> Store.update { it.copy(hideOnLockScreen = v) } }
         ToggleRow("🔋", "Battery saver (calmer animations)", s.batterySaver) { v -> Store.update { it.copy(batterySaver = v) } }
     }
 }
 
 @Composable
-private fun ToggleRow(emoji: String, label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ToggleRow(emoji: String, label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(emoji, style = Type.body); SpacerW(10.dp)
         Text(label, style = Type.body, color = Ink.ink, modifier = Modifier.weight(1f))
@@ -330,7 +327,7 @@ private fun TestCard(running: Boolean) {
 }
 
 @Composable
-private fun CalibrateCard(s: Settings) {
+internal fun CalibrateCard(s: Settings) {
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
         Text("Fine-tune positions", style = Type.h3, color = Ink.ink)
         Text("If a character floats a little off its icon on your phone, nudge it here. Changes show up live.", style = Type.small, color = Ink.soft)
@@ -346,7 +343,7 @@ private fun CalibrateCard(s: Settings) {
 }
 
 @Composable
-private fun Nudge(label: String, v: Float, onDelta: (Float) -> Unit) {
+internal fun Nudge(label: String, v: Float, onDelta: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = Type.body, color = Ink.ink, modifier = Modifier.weight(1f))
         Box(Modifier.size(36.dp).clip(CircleShape).background(Ink.cream).squishy { onDelta(-1f) }, contentAlignment = Alignment.Center) { Text("−", style = Type.h3) }
@@ -356,7 +353,7 @@ private fun Nudge(label: String, v: Float, onDelta: (Float) -> Unit) {
 }
 
 @Composable
-private fun DeviceCard() {
+internal fun DeviceCard() {
     val ctx = LocalContext.current
     val p = remember { DeviceProfile.get(ctx) }
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24), emphasis = true).clip(Shapes.r(24)).background(Ink.strong).padding(18.dp)) {

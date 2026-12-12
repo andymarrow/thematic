@@ -1,11 +1,11 @@
 # Thematic
 
-Tiny animated characters that live on your Android phone. They hang off the battery icon, nap on the clock, deliver notifications, sit on your app icons and react to what you do: charging, shaking, tilting, typing, opening Instagram or Claude, late nights and more.
+Tiny animated characters that live on your Android phone. They hang off the battery icon, nap on the clock, deliver notifications, sit on your app icons and react to what you do: charging, shaking, tilting, typing, opening Instagram or Claude, late nights and more. Drop one and it bounces off your apps, rolls to the bottom and makes its own way home.
 
 ## Install the test build
 
-1. Download `Thematic-0.3.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
-2. Open Thematic and pick a look (Sweet, Arcade, Street or Paper). You can change it any time in **My squad → App look**.
+1. Download `Thematic-0.4.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
+2. Open Thematic and pick a look (Sweet, Arcade, Street or Paper). You can change it any time in **Settings → Look & feel**.
 3. The app checks your phone (brand, Android skin, status bar, camera cut-out), then walks you through two switches:
    - **Accessibility** (the full experience). On Android 13 and newer, sideloaded apps need an extra step first: **App info → ⋮ (top right) → Allow restricted settings**. Then **Settings → Accessibility → Downloaded apps → Thematic → On**.
    - **Display over other apps** (backup mode). Characters still float around, but without knowing exactly where your icons are.
@@ -28,12 +28,44 @@ Builds are signed with the shared key in `keystore/debug.keystore`, so newer bui
 | Shake the phone | Everyone falls off and gets dizzy |
 | Tilt the phone | Hanging characters swing with real gravity, sitters slide |
 | Tap / double-tap / triple-tap | Giggle / spin jump / hearts |
-| Drag and fling | Physics: they bounce off walls and land on app icons |
+| Drag and drop / fling | They bounce off app icons, roll, land on the floor, then walk, hop, climb the wall and shimmy back to their spot |
+| Pull the notification shade down | Everyone hides until it's closed |
 | Late at night | Nightcaps and naps |
 | 20 min of doomscrolling | A gentle "break? :3" sign |
 | Nobody plays with them | They get bored, hungry, and ask to be fed |
 
 Every move can be switched off in a pack's **Moves** gallery.
+
+## Moving around
+
+Characters move like small creatures with weight, not like stickers:
+
+- **Dropping**: a dropped or flung character is a little ball with real gravity. It bounces off app icons and the screen edges, rolls, settles on the floor and dusts itself off.
+- **Going home**: it plans a route across your home screen. It walks along icon rows, hops between them and leaps gaps, climbs the nearest wall hand over hand (and takes a breather halfway on a long climb), then hangs from the top edge and shimmies across to its spot. Nothing teleports.
+- **Hanging**: both hands grip the battery or clock, the body swings under them like a pendulum and the legs dangle a beat behind.
+- **Your layout**: they sit next to the clock, battery and camera hole, never on top of them, and leave a gap beside your notification icons.
+- **Free roam**: in **Settings → Where they go → On your home screen**, pick **Free roam** and they wander, hop across your apps, climb the walls and swing from the status bar, then head home. **Stay on their spots** keeps them put.
+
+## Packs
+
+Fourteen packs of four, all original designs: Midnight Mews, **Pocket Heroes** (capes, masks and their own emblems), **Frost & Fable** (snow royals, a shy knight and a dragon), **Tiny Garage** (little cars), **Cozy Street** (houses with chimneys), **Boba Café** (drinks with feelings), Bunny Bakery, Pond Party, Cozy Bears, Spooky Cuties, Dino Daycare, Arctic Crew, Bit Buddies and Fox Den.
+
+## Outfits and events
+
+**Settings → Outfits & events** dresses the whole squad, and every character's **Care** page has its own wardrobe.
+
+| Event | When | Outfits |
+| --- | --- | --- |
+| 🎄 Christmas | Dec 1 – Jan 6 | Santa hat, reindeer antlers + bell, elf, ugly sweater, earmuffs + scarf |
+| 🎃 Halloween | Oct 1 – Nov 2 | Witch, vampire, pumpkin head, ghost sheet |
+| 💝 Valentine's | Feb 7 – Feb 15 | Cupid |
+| ✨ Any time | All year | Hero cape + mask, royal, party, barista, knight |
+
+With the season switch on (**🎄 Christmas is here** right now, **Dress up for the seasons** the rest of the year), everyone without a pick puts on something seasonal by themselves. Pick **Plain** to keep a character in its own clothes. Capes flap when they move and stream behind them when they fly.
+
+## Settings
+
+The **⚙️ Settings** tab holds everything: the live switch, app look and size, where they go (home screen, inside apps, hiding in the notification shade, full-screen apps and the lock screen), outfits, behaviour, permissions and fix-its for unusual phones.
 
 ## Care
 
@@ -60,13 +92,13 @@ Long-press your home screen → Widgets → Thematic → **Squad**. It shows up 
 
 ## Inside apps
 
-Characters live on the home screen. **My squad → When you open an app** decides what happens when you open an app:
+Characters live on the home screen. **Settings → Where they go → When you open an app** decides what happens when you open an app:
 
 - **Hide** (default): everyone steps out of the way and fades back in when you return home.
 - **Status bar only**: the battery, clock and signal buddies stay, the rest wait at home.
 - **Follow me**: they peek in from the screen edges and react to what you do.
 
-They keep their spots while they're hidden. Switching apps, taking a screenshot or locking the phone never makes them "load" again; they just fade back in where they were.
+They also hide while the notification shade or quick settings are pulled down. They keep their spots while they're hidden. Switching apps, taking a screenshot or locking the phone never makes them "load" again; they just fade back in where they were.
 
 ## Looks
 
@@ -81,9 +113,9 @@ The characters are the same in every look. Dark looks tone the pastel pack colou
 
 ## How it works
 
-- `character/`: procedural character rig drawn on Canvas in four art styles (sticker, line art, soft, pixel) with nine packs of four.
-- `engine/`: the world simulation shared by the overlay and the in-app previews (anchors, perches, physics, moods, reactions, particles).
-- `system/`: the Accessibility service (draws above the status bar with `TYPE_ACCESSIBILITY_OVERLAY` and reads where the clock, battery, signal and launcher icons are), the overlay fallback service, phone event sources (battery, network, sensors, audio, time) and per-character touch pads.
+- `character/`: procedural character rig drawn on Canvas in four art styles (sticker, line art, soft, pixel) with fourteen packs of four, plus hair, hats and outfits (`Outfits.kt`).
+- `engine/`: the world simulation shared by the overlay and the in-app previews (anchors, perches, ball physics, a route planner for the way home in `Nav.kt`, moods, reactions, particles).
+- `system/`: the Accessibility service (draws above the status bar with `TYPE_ACCESSIBILITY_OVERLAY`, reads where the clock, battery, signal and launcher icons are, and notices the notification shade), the overlay fallback service (one small opaque window per character, so they stay fully solid), phone event sources (battery, network, sensors, audio, time) and per-character touch pads.
 - `core/`: device profile (brand, skin, cut-out, status bar), settings store, installed apps.
 - `ui/`: the Compose app (theme picker and four themes, onboarding, pack gallery, live phone preview with an event simulator, squad studio, care corner).
 

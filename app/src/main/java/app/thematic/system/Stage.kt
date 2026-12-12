@@ -85,6 +85,13 @@ class Stage(
     private var fullscreen = false
     private var ownApp = false
     private var locked = false
+    private var shade = false
+    /**
+     * Backup host (no accessibility): Android only lets touches through a full-screen overlay that's at most
+     * 80% opaque, which made everyone look see-through. So here each character is drawn in its own small
+     * window at full opacity, and the full-screen layer only carries bubbles and sparkles.
+     */
+    private val solo = windowType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY && Build.VERSION.SDK_INT >= 31
     // characters wait for the first real look at the screen, then fade in once (no flicker)
     private var warm = a11y == null
     private var sbMissingSince = 0L
@@ -331,11 +338,15 @@ class Stage(
         }
         // the lock screen has its own status bar and hides the launcher: keep what we know
         val keyguard = try { km.isKeyguardLocked } catch (_: Throwable) { false }
-        if (!keyguard) {
+        // the notification shade / quick settings is down: step out of the way (and out of its touches)
+        val sh = res.shadeOpen && !keyguard && settings.hideInShade
+        if (sh != shade) { shade = sh; Diag.log(if (sh) "shade open" else "shade closed") }
+        if (!keyguard && !shade) {
             if (res.statusBarFound) {
                 statusSeen = true
                 sbMissingSince = 0L
                 if (res.status.isNotEmpty()) mergeStatus(res.status)
+                updateExtras(res)
                 fullscreen = false
                 if (res.statusBarBottom > world.statusBarH * 0.6f && res.statusBarBottom < world.statusBarH * 1.6f) world.statusBarH = res.statusBarBottom.toFloat()
             } else if (statusSeen && !world.onHomeScreen && res.keyboardTop == null) {
@@ -353,6 +364,13 @@ class Stage(
         if (kb != world.keyboardTop) { engine.onEvent(PhoneEvent.Keyboard(kb)) }
         warm = true
         updateHidden()
+    }
+
+    /** Notification icons and other little status-bar things nobody should sit on. */
+    private fun updateExtras(res: AnchorScanner.Result) {
+        val extras = res.status.filter { it.kind == AnchorKind.STATUS_ICON }.map { a -> RectF(a.rect).also { it.offset(-ox.toFloat(), -oy.toFloat()) } }
+        val same = extras.size == world.statusExtras.size && extras.zip(world.statusExtras).all { (a, b) -> abs(a.left - b.left) < 2f && abs(a.right - b.right) < 2f }
+        if (!same) { world.statusExtras = extras; world.version++ }
     }
 
     private fun updateIcons(res: AnchorScanner.Result) {
@@ -389,7 +407,7 @@ class Stage(
     }
 
     private fun updateHidden() {
-        val hide = !warm || ownApp || (fullscreen && settings.hideInFullscreen) || (locked && settings.hideOnLockScreen) || !settings.live
+        val hide = !warm || ownApp || shade || (fullscreen && settings.hideInFullscreen) || (locked && settings.hideOnLockScreen) || !settings.live
         if (hide != world.hideAll) {
             world.hideAll = hide; world.version++; resume()
             Diag.log(if (hide) "hide all (warm=$warm own=$ownApp full=$fullscreen locked=$locked live=${settings.live})" else "show all")
@@ -398,11 +416,12 @@ class Stage(
 
     /** One-paragraph snapshot of what the overlay believes right now (debug report). */
     private fun describe(): String = buildString {
-        append("home=${world.onHomeScreen} hideAll=${world.hideAll} own=$ownApp full=$fullscreen locked=$locked warm=$warm ")
+        append("home=${world.onHomeScreen} hideAll=${world.hideAll} own=$ownApp full=$fullscreen locked=$locked shade=$shade solo=$solo warm=$warm ")
         append("last=$lastPkg sbH=${world.statusBarH.toInt()} tilt=${engine.tiltHeld}\n")
         append("status: " + world.statusAnchors.joinToString { "${it.kind}@${it.rect.centerX().toInt()},${it.rect.centerY().toInt()} w${it.rect.width().toInt()}" } + "\n")
         append("icons: ${world.appIcons.size} " + world.appIcons.take(6).joinToString { it.pkg ?: it.id } + "\n")
-        append("pets: " + engine.pets.joinToString { "${it.member.name}/${it.spot}/${it.mode}/vis${(it.vis * 100).toInt()}/home${if (it.homeValid) "ok" else "-"}${if (it.stranded) "/stranded" else ""}" })
+        append("extras: ${world.statusExtras.size} cutout=${world.cutout?.let { "${it.left.toInt()}..${it.right.toInt()}" }}\n")
+        append("pets: " + engine.pets.joinToString { "${it.member.name}/${it.spot}/${it.mode}/${it.surface}->${it.homeSurf}${if (it.travel) "/trip" else ""}/vis${(it.vis * 100).toInt()}/home${if (it.homeValid) "ok" else "-"}${if (it.stranded) "/stranded" else ""}" })
     }
 
     // ---------------------------------------------------------------- events
@@ -516,7 +535,7 @@ class Stage(
             engine.step(dt)
             if (!dormant || !drewEmpty) { view.invalidate(); drewEmpty = dormant }
             frameNo++
-            if (frameNo % 3 == 0L) syncPads()
+            if (solo || frameNo % 3 == 0L) syncPads()
             saveT += dt
             if (saveT > 30f) { saveT = 0f; saveNeeds() }
             careT += dt
@@ -537,7 +556,7 @@ class Stage(
         }
 
         override fun onDraw(canvas: Canvas) {
-            engine.draw(canvas)
+            if (solo) engine.drawOverlays(canvas) else engine.draw(canvas)
         }
     }
 
@@ -560,7 +579,8 @@ class Stage(
     private fun syncPads() {
         val alive = HashSet<String>()
         for (p in engine.pets) {
-            val visible = p.mode != Mode.HIDDEN && !world.hideAll && p.vis > 0.5f
+            // drawing pads show fades too; touch-only pads only exist for someone you can see
+            val visible = if (solo) p.mode != Mode.HIDDEN && p.vis > 0.01f else p.mode != Mode.HIDDEN && !world.hideAll && p.vis > 0.5f
             if (!visible) continue
             alive += p.id
             val pad = pads.getOrPut(p.id) { Pad(p) }
@@ -573,8 +593,15 @@ class Stage(
 
     @SuppressLint("ClickableViewAccessibility")
     private inner class Pad(var pet: Pet) {
-        val v = View(ctx)
         val lp = baseParams(1, 1)
+        private val vb = RectF()
+        val v = object : View(ctx) {
+            override fun onDraw(c: Canvas) {
+                if (!solo) return
+                c.translate((ox - lp.x).toFloat(), (oy - lp.y).toFloat())
+                engine.drawPet(c, pet)
+            }
+        }
         var added = false
         private var downX = 0f; private var downY = 0f
         private var downT = 0L
@@ -591,11 +618,13 @@ class Stage(
         }
 
         fun follow() {
-            if (dragging) return
-            val b = pet.bounds
+            if (solo) v.invalidate()
+            if (dragging && !solo) return
+            val b = if (solo) vb.also { engine.visualBounds(pet, it) } else pet.bounds
             var top = b.top
-            // never cover the status bar under a hanging character (keeps pull-down working)
-            if (pet.perch == app.thematic.engine.Perch.HANG && pet.mode == Mode.PERCH) top = kotlin.math.max(top, world.statusBarH)
+            // never cover the status bar under a hanging character (keeps pull-down working); the backup
+            // host sits under the status bar anyway, so there it can draw the paws on the bar
+            if (!solo && pet.stance == app.thematic.engine.Perch.HANG && pet.mode == Mode.PERCH) top = kotlin.math.max(top, world.statusBarH)
             val x = (b.left + ox).toInt(); val y = (top + oy).toInt()
             val w = b.width().toInt().coerceAtLeast(24); val h = (b.bottom - top).toInt().coerceAtLeast(24)
             if (!added) {
@@ -603,7 +632,7 @@ class Stage(
                 try { wm.addView(v, lp); added = true } catch (_: Throwable) {}
                 return
             }
-            val slack = (3f * world.dp).toInt().coerceAtLeast(2)
+            val slack = if (solo) 1 else (3f * world.dp).toInt().coerceAtLeast(2)
             if (abs(lp.x - x) > slack || abs(lp.y - y) > slack || abs(lp.width - w) > slack || abs(lp.height - h) > slack) {
                 lp.x = x; lp.y = y; lp.width = w; lp.height = h
                 try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
