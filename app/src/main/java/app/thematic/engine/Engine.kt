@@ -436,9 +436,23 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     // Simulation
     // ------------------------------------------------------------------
 
+    /**
+     * Advance the world by [dtIn] seconds. Frames can be long when the frame rate drops to save battery
+     * (8 fps while everyone sleeps, 12 in a preview), so a long frame is split into small steps: time
+     * keeps up with the clock instead of everyone moving in slow motion. A long pause (screen off, a
+     * hiccup) counts as at most a quarter of a second, so nobody fast-forwards.
+     */
     fun step(dtIn: Float) {
-        val dt = dtIn.coerceIn(0f, 0.05f)
         steps++
+        var left = dtIn.coerceIn(0f, 0.25f)
+        do {
+            val d = min(left, 0.05f)
+            stepOnce(d)
+            left -= d
+        } while (left > 0.0005f)
+    }
+
+    private fun stepOnce(dt: Float) {
         time += dt
         if (dressSeen != dressVersion) redress()
         fx.scale = ((if (pins != null) pinSize else sitSize()) / (42f * dp)).coerceIn(0.55f, 1.6f)

@@ -70,6 +70,7 @@ class SoakTest {
             if (steps > 0) {
                 say("  $where engine ${e.pets.joinToString { it.id.substringAfter('.') }}: ${steps} steps in ${frames.toInt()} frames, time +${"%.1f".format(e.time - t0)}s")
                 assertTrue("$where: an engine stepped ${steps} times in ${frames.toInt()} frames (racing)", steps <= frames * 1.1f + 2)
+                assertTrue("$where: an engine fell behind the clock (slow motion): +${e.time - t0}s in ${simSpan}s", e.time - t0 >= simSpan * 0.8f)
             }
         }
     }
