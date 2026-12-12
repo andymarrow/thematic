@@ -48,3 +48,7 @@ Every move can be switched off in a pack's **Moves** gallery.
 ./gradlew :app:assembleRelease          # APK in app/build/outputs/apk/release/
 ./gradlew :app:testDebugUnitTest        # renders characters, scenes and every screen to app/screenshots/
 ```
+
+## Credits
+
+Fonts: [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) and [Nunito](https://github.com/google/fonts/tree/main/ofl/nunito), both under the SIL Open Font License 1.1 (see `docs/licenses/`). All characters are drawn procedurally in code.
