@@ -213,4 +213,102 @@ class StageSmokeTest {
         assertTrue(!stage.world.hideAll)
         stage.stop()
     }
+
+    /**
+     * The v0.2.0 complaint: on a real phone they "kept loading" for minutes. Real accessibility
+     * reads are noisy, so replay the worst of it for 20 s and require that nobody fades out,
+     * nobody keeps falling, and everyone ends up settled and fully visible.
+     */
+    @Test
+    fun flakyPhoneSettlesOnce() {
+        val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+        Store.init(ctx)
+        Store.wearPack("midnight")
+        Store.update { it.copy(inApps = app.thematic.engine.InApps.HIDE, hideOnLockScreen = false) }
+        val stage = Stage(ctx, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+        stage.manualFrames = true
+        stage.isLaunchable = { true }
+        stage.isHome = { it == "launcher" }
+        this.stage = stage
+        stage.start()
+        stage.world.knowsForeground = true
+        val dp = stage.world.dp
+        val sb = stage.profile.statusBarPx.toFloat()
+        val W = stage.world.width
+        fun status(i: Int): List<Anchor> {
+            val jitter = (i % 3 - 1).toFloat()
+            val out = arrayListOf(
+                Anchor("sb:clock", AnchorKind.CLOCK, RectF(16 * dp, sb * 0.25f, 52 * dp, sb * 0.75f)),
+                Anchor("sb:wifi", AnchorKind.WIFI, RectF(W - 80 * dp, sb * 0.3f, W - 64 * dp, sb * 0.7f)),
+                Anchor("sb:signal", AnchorKind.SIGNAL, RectF(W - 60 * dp, sb * 0.3f, W - 46 * dp, sb * 0.7f)),
+                // notification icons come and go
+                Anchor("sb:notifs", AnchorKind.NOTIFS, RectF(58 * dp, sb * 0.3f, (if (i / 4 % 2 == 0) 78 else 128) * dp, sb * 0.7f)),
+            )
+            // the battery is missed on every other read, and sometimes reported at a bigger container
+            when {
+                i % 2 == 1 -> {}
+                i % 5 == 0 -> out += Anchor("sb:battery", AnchorKind.BATTERY, RectF(W - 150 * dp, 0f, W - 8 * dp, sb))
+                else -> out += Anchor("sb:battery", AnchorKind.BATTERY, RectF(W - 40 * dp + jitter, sb * 0.3f, W - 18 * dp + jitter, sb * 0.7f))
+            }
+            return out
+        }
+        val icons = (0 until 8).map { i ->
+            val x = 30 * dp + (i % 4) * 90 * dp; val y = 480 * dp + (i / 4) * 110 * dp
+            Anchor("app:p$i", AnchorKind.APP_ICON, RectF(x, y, x + 56 * dp, y + 56 * dp), "p$i", "App $i")
+        }
+        stage.onForeground("launcher")
+        stage.onScan(AnchorScanner.Result(status(0), true, sb.toInt(), icons, null, true, "launcher"))
+        run(2500)
+        val pets = stage.engine.pets
+        assertTrue("everyone visible on home", pets.all { it.mode != Mode.HIDDEN && it.vis > 0.99f })
+
+        var fadeOuts = 0; var falls = 0
+        val wasHidden = BooleanArray(pets.size) { pets[it].mode == Mode.HIDDEN }
+        val wasFalling = BooleanArray(pets.size) { pets[it].mode == Mode.FALL }
+        for (i in 1..66) {
+            // the phone is held tilted the whole time
+            repeat(5) { stage.engine.setGravity(0.8f, 0.6f) }
+            val someIcons = if (i % 3 == 0) icons.take(5) else icons
+            // sometimes the "active" window isn't the launcher even though the launcher is what you see
+            val active = if (i % 4 == 0) "com.whatsapp" else "launcher"
+            stage.onScan(AnchorScanner.Result(status(i), true, sb.toInt(), someIcons, null, true, active))
+            repeat(300 / 16) {
+                run(16)
+                pets.forEachIndexed { k, p ->
+                    val hidden = p.mode == Mode.HIDDEN
+                    if (hidden && !wasHidden[k]) fadeOuts++
+                    wasHidden[k] = hidden
+                    val falling = p.mode == Mode.FALL
+                    if (falling && !wasFalling[k]) falls++
+                    wasFalling[k] = falling
+                }
+            }
+        }
+        assertEquals("nobody fades out on a noisy home screen", 0, fadeOuts)
+        assertTrue("a tilted phone knocks an icon-sitter off once, not over and over: $falls falls", falls in 1..2)
+        // held tilted: the icon-sitter stays down, upset, instead of climbing back and falling again
+        val ginger = pets.first { it.spot == app.thematic.character.Spot.APPS }
+        assertTrue("stranded while tilted", ginger.stranded && ginger.mode == Mode.PERCH && ginger.act == app.thematic.engine.Act.STUCK)
+        repeat(10) { stage.engine.setGravity(0f, 1f) }
+        run(3000)
+        assertTrue("everyone settled and visible", pets.all { it.mode == Mode.PERCH && it.vis > 0.99f && !it.stranded })
+        assertEquals("back on its icon", ginger.homeX, ginger.x, 3f * dp)
+
+        // swipe to another home page: same grid, other apps. Nobody hides; the icon-sitter rides along in its cell
+        val page2 = icons.mapIndexed { i, a -> a.copy(id = "app:q$i", pkg = "q$i", label = "Other $i") }
+        val cellX = ginger.homeX; val cellY = ginger.homeY
+        stage.onScan(AnchorScanner.Result(status(0), true, sb.toInt(), page2, null, true, "launcher"))
+        repeat(60) { run(16); assertTrue("nobody hides on a page swipe", pets.none { it.mode == Mode.HIDDEN }) }
+        assertTrue(ginger.iconId!!.startsWith("app:q"))
+        assertEquals(cellX, ginger.homeX, 1f); assertEquals(cellY, ginger.homeY, 1f)
+        // a page with fewer apps: hop to one of them, still never hidden
+        // (a single partial read is not enough: icons get a few reads of grace)
+        repeat(4) {
+            stage.onScan(AnchorScanner.Result(status(0), true, sb.toInt(), listOf(page2[6].copy(id = "app:z", pkg = "z")), null, true, "launcher"))
+            repeat(25) { run(16); assertTrue(pets.none { it.mode == Mode.HIDDEN }) }
+        }
+        repeat(60) { run(16); assertTrue(pets.none { it.mode == Mode.HIDDEN }) }
+        assertEquals("app:z", ginger.iconId)
+        stage.stop()
+    }
 }

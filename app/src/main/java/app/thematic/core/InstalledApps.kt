@@ -28,7 +28,22 @@ class InstalledApps(ctx: Context) : Engine.AppInfoSource {
     }
     val homePackages: Set<String> by lazy {
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        pm.queryIntentActivities(i, 0).mapNotNull { it.activityInfo?.packageName }.toSet()
+        // Settings registers a "fallback home" on many phones: it's not your launcher
+        pm.queryIntentActivities(i, 0).mapNotNull { it.activityInfo?.packageName }
+            .filter { it != "com.android.settings" && !it.endsWith(".provision") }.toSet()
+    }
+
+    private val activities = HashMap<String, Boolean>()
+
+    /** Is pkg/cls a real activity (not a toast, dialog or floating view)? Cached. */
+    fun isActivity(pkg: String, cls: String?): Boolean {
+        if (cls.isNullOrEmpty()) return false
+        val key = "$pkg/$cls"
+        return synchronized(activities) {
+            activities.getOrPut(key) {
+                try { pm.getActivityInfo(android.content.ComponentName(pkg, cls), 0); true } catch (_: Throwable) { false }
+            }
+        }
     }
 
     fun all(): List<AppEntry> {

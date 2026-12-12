@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +56,7 @@ import app.thematic.system.Bridge
 import app.thematic.system.OverlayService
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun SquadScreen(onBrowse: () -> Unit) {
     val settings by Store.settings.collectAsState()
     val running by Store.serviceRunning.collectAsState()
@@ -64,9 +67,9 @@ fun SquadScreen(onBrowse: () -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { perms = permState(ctx) }
     var picking by remember { mutableStateOf(false) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
         item {
-            Column(Modifier.statusBarsPadding().padding(top = 18.dp)) {
+            Column(Modifier.padding(top = 18.dp)) {
                 Text(hd("My squad"), style = Type.hero, color = Ink.ink)
                 Text("Who lives where, how big they are and what they're allowed to do.", style = Type.body, color = Ink.soft)
                 SpacerH(16.dp)
@@ -113,6 +116,8 @@ fun SquadScreen(onBrowse: () -> Unit) {
             SectionTitle("The gang", sub = "Tap a spot to move them · up to 6 friends")
             SpacerH(10.dp)
         }
+        // a live phone that stays in view while you move people around
+        stickyHeader(key = "strip") { SquadStrip(settings) }
         items(settings.squad, key = { it.memberId }) { slot ->
             val m = slot.member ?: return@items
             SlotCard(m, slot)
@@ -125,6 +130,10 @@ fun SquadScreen(onBrowse: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) { Text("＋  Add a friend from any pack", style = Type.h3, color = Ink.soft) }
             }
+        }
+        // ends the live strip's stickiness: settings below get the whole screen
+        stickyHeader(key = "unstick") { SpacerH(0.dp) }
+        item {
             SpacerH(24.dp)
             SizeCard(settings)
             SpacerH(16.dp)
@@ -139,9 +148,62 @@ fun SquadScreen(onBrowse: () -> Unit) {
             CalibrateCard(settings)
             SpacerH(16.dp)
             DeviceCard()
+            SpacerH(16.dp)
+            DebugCard(mode)
         }
     }
     if (picking) MemberPicker(onDismiss = { picking = false })
+}
+
+/** The whole squad on a little live phone: change a spot below and watch them hop over. */
+@Composable
+private fun SquadStrip(settings: Settings) {
+    val squad = settings.squad.mapNotNull { s -> s.member?.let { it to s.spot } }
+    val rig = rememberPreviewRig(
+        "squad-strip", squad,
+        if (Ink.dark) 0xFF2A3350.toInt() else 0xFFFFD6E8.toInt(),
+        if (Ink.dark) 0xFF141A2A.toInt() else 0xFFB8C6FF.toInt(),
+    )
+    rig.mock.strip = true
+    androidx.compose.runtime.SideEffect { rig.engine.config = rig.engine.config.copy(scale = settings.scale) }
+    Column(Modifier.fillMaxWidth().background(Ink.cream).padding(bottom = 10.dp)) {
+        Box(
+            Modifier.fillMaxWidth().height(200.dp).themedEdge(Shapes.r(30), emphasis = true).clip(Shapes.r(30))
+                .background(Color(0xFF1C1726)).padding(5.dp),
+        ) {
+            EngineView(
+                rig.engine,
+                Modifier.fillMaxSize().clip(Shapes.r(26)),
+                onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
+                background = {
+                    val e = rig.engine
+                    drawIntoCanvas { rig.mock.draw(it.nativeCanvas, e.battery, e.charging, e.connected, e.night, e.airplane) }
+                },
+            )
+        }
+        Text("Live preview · tap a spot below and watch them move", style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+    }
+}
+
+/** One tap copies what the overlay saw and did, so a glitch can be reported instead of described. */
+@Composable
+private fun DebugCard(mode: String?) {
+    val ctx = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
+        Text("Something look off?", style = Type.h3, color = Ink.ink)
+        Text("Copy a short report of what the characters saw on your phone and paste it to us. It stays on your phone until you paste it.", style = Type.small, color = Ink.soft)
+        SpacerH(12.dp)
+        Chip(if (copied) "✓ Copied" else "📋 Copy debug report", copied, color = Ink.accent) {
+            val p = DeviceProfile.get(ctx)
+            val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            val header = "Thematic ${info.versionName} · ${p.prettyName} · ${p.skinLabel} · Android ${p.androidVersion} · mode=${mode ?: "off"} · " +
+                "status bar ${p.statusBarDp}dp · cutout ${p.cutoutShape.label}"
+            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Thematic debug report", app.thematic.core.Diag.report(header)))
+            copied = true
+        }
+    }
 }
 
 @Composable

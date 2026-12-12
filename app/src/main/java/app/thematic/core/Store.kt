@@ -67,6 +67,8 @@ object Store {
 
     /** Live service status for the UI. */
     val serviceRunning = MutableStateFlow(false)
+    /** The Thematic app itself is on screen (from the activity lifecycle). */
+    val appInFront = MutableStateFlow(false)
     val overlayMode = MutableStateFlow<String?>(null) // "accessibility" | "overlay" | null
 
     fun init(ctx: Context) {

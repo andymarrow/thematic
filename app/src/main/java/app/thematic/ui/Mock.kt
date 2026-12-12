@@ -67,6 +67,8 @@ class MockPhone(val apps: List<MockApp>, private val iconSource: Engine.AppInfoS
     var home = true
     var appOpen: MockApp? = null
     var keyboard = false
+    /** Short preview: status bar, one row of apps and a floor. No clock widget, no dock. */
+    var strip = false
     var wallTop = 0xFFFFD6E8.toInt()
     var wallBottom = 0xFFB8C6FF.toInt()
 
@@ -101,7 +103,13 @@ class MockPhone(val apps: List<MockApp>, private val iconSource: Engine.AppInfoS
         val icon = 58f * dp
         val cellW = (w - 36f * dp) / cols
         val icons = ArrayList<Anchor>()
-        if (home) {
+        if (home && strip) {
+            apps.drop(4).take(4).forEachIndexed { i, a ->
+                val cx = 18f * dp + cellW * (i + 0.5f)
+                val top = world.statusBarH + 30f * dp
+                icons += Anchor("m:${a.pkg}", AnchorKind.APP_ICON, RectF(cx - icon / 2f, top, cx + icon / 2f, top + icon), a.pkg, a.label)
+            }
+        } else if (home) {
             val gridApps = apps.drop(4).take(8)
             val top0 = h * 0.40f
             gridApps.forEachIndexed { i, a ->
@@ -143,6 +151,7 @@ class MockPhone(val apps: List<MockApp>, private val iconSource: Engine.AppInfoS
             paint.shader = null
             drawBlobs(c, w, h, dp, night)
             // big clock widget
+            if (!strip) {
             text.typeface = typeface; text.textAlign = Paint.Align.CENTER
             text.color = if (night) 0xEEFFFFFF.toInt() else 0xEE2B2235.toInt()
             text.textSize = 64f * dp
@@ -150,6 +159,7 @@ class MockPhone(val apps: List<MockApp>, private val iconSource: Engine.AppInfoS
             text.textSize = 13f * dp
             text.color = if (night) 0xAAFFFFFF.toInt() else 0x992B2235.toInt()
             c.drawText(if (night) "sleepy time" else "Saturday, 12 December", w / 2f, h * 0.2f + 22f * dp, text)
+            }
             for (a in world.appIcons) drawAppIcon(c, a, dp, night)
         } else {
             drawAppScreen(c, appOpen!!, w, h, dp)
@@ -157,6 +167,7 @@ class MockPhone(val apps: List<MockApp>, private val iconSource: Engine.AppInfoS
         if (keyboard) drawKeyboard(c, w, h, dp)
         drawStatusBar(c, w, dp, battery, charging, connected, night || (!home && dark(appOpen)), airplane)
         // home indicator
+        if (strip) return
         paint.color = if (night) 0x88FFFFFF.toInt() else 0x552B2235
         r.set(w / 2f - 50f * dp, h - 8f * dp, w / 2f + 50f * dp, h - 4.5f * dp)
         c.drawRoundRect(r, 4f * dp, 4f * dp, paint)
@@ -182,7 +193,7 @@ class MockPhone(val apps: List<MockApp>, private val iconSource: Engine.AppInfoS
         } else {
             paint.color = 0xFFB9A4FF.toInt(); c.drawRoundRect(a.rect, 14f * dp, 14f * dp, paint)
         }
-        val inDock = a.rect.bottom > world.height - 120f * dp
+        val inDock = !strip && a.rect.bottom > world.height - 120f * dp
         if (!inDock) {
             text.typeface = typeface; text.textAlign = Paint.Align.CENTER
             text.textSize = 10.5f * dp

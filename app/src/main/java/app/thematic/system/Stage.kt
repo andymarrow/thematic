@@ -21,6 +21,7 @@ import androidx.core.content.res.ResourcesCompat
 import app.thematic.R
 import app.thematic.character.Spot
 import app.thematic.core.DeviceProfile
+import app.thematic.core.Diag
 import app.thematic.core.InstalledApps
 import app.thematic.core.Settings
 import app.thematic.core.Store
@@ -87,6 +88,12 @@ class Stage(
     private var sbMissingSince = 0L
     private var emptyIconScans = 0
     private var drewEmpty = false
+    // per-kind memory of the status bar: one odd read never moves or hides anyone
+    private val statusMemo = LinkedHashMap<AnchorKind, Anchor>()
+    private val statusPending = HashMap<AnchorKind, Anchor>()
+    private val statusMiss = HashMap<AnchorKind, Int>()
+    // home-screen icons that blinked out of a single read stay a little longer
+    private val iconMiss = HashMap<String, Int>()
     private val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
 
     init {
@@ -112,6 +119,10 @@ class Stage(
         measureWorld()
         applySettings(Store.settings.value)
         scope.launch { Store.settings.collectLatest { applySettings(it) } }
+        // our own app is in front: known from its lifecycle, never guessed from window events
+        scope.launch { Store.appInFront.collect { front -> if (front != ownApp) { ownApp = front; Diag.log("own app ${if (front) "opened" else "closed"}"); updateHidden() } } }
+        engine.note = { Diag.log(it); Diag.count(it.substringBefore(' ')) }
+        Diag.state = ::describe
         hub.start()
         restoreNeeds()
         Bridge.stage = this
@@ -236,22 +247,67 @@ class Stage(
         val dx = settings.calStatusX * dp; val dy = settings.calStatusY * dp
         val base = if (liveStatus.any { it.kind == AnchorKind.BATTERY || it.kind == AnchorKind.CLOCK }) liveStatus
         else profile.estimateAnchors(world.width, world.statusBarH)
-        world.statusAnchors = base.map { a ->
+        val next = base.map { a ->
             val r = RectF(a.rect); r.offset(dx - ox, dy - oy); a.copy(rect = r)
         }
-        world.version++
+        val same = next.size == world.statusAnchors.size && next.zip(world.statusAnchors).all { (a, b) ->
+            a.kind == b.kind && abs(a.rect.left - b.rect.left) < 1f && abs(a.rect.top - b.rect.top) < 1f &&
+                abs(a.rect.right - b.rect.right) < 1f && abs(a.rect.bottom - b.rect.bottom) < 1f
+        }
+        if (!same) { world.statusAnchors = next; world.version++ }
+    }
+
+    /**
+     * Merge a fresh status-bar read into what we know. A kind that's missing from one read is kept;
+     * a kind that moved has to be seen in its new place twice in a row before anyone follows it.
+     */
+    private fun mergeStatus(fresh: List<Anchor>) {
+        val dp = world.dp
+        val seen = HashSet<AnchorKind>()
+        for (a in fresh) {
+            if (a.kind == AnchorKind.STATUS_ICON || a.kind in seen) continue
+            // a whole-bar container isn't an icon
+            if (a.kind != AnchorKind.NOTIFS && a.rect.width() > world.width * 0.25f) continue
+            seen += a.kind
+            statusMiss[a.kind] = 0
+            val old = statusMemo[a.kind]
+            fun near(x: Anchor?, y: Anchor) = x != null && abs(x.rect.centerX() - y.rect.centerX()) <= 3f * dp &&
+                abs(x.rect.centerY() - y.rect.centerY()) <= 3f * dp && abs(x.rect.width() - y.rect.width()) <= 4f * dp
+            when {
+                old == null -> { statusMemo[a.kind] = a; Diag.log("status +${a.kind}") }
+                near(old, a) -> statusPending.remove(a.kind)
+                near(statusPending[a.kind], a) -> {
+                    statusMemo[a.kind] = a; statusPending.remove(a.kind)
+                    Diag.log("status ${a.kind} moved ${((a.rect.centerX() - old.rect.centerX()) / dp).toInt()}dp")
+                }
+                else -> statusPending[a.kind] = a
+            }
+        }
+        for (k in statusMemo.keys.toList()) if (k !in seen) {
+            val m = (statusMiss[k] ?: 0) + 1
+            statusMiss[k] = m
+            if (m >= 8) { statusMemo.remove(k); Diag.log("status -$k") }
+        }
+        if (fresh.none { it.kind != AnchorKind.STATUS_ICON }) Diag.count("emptyStatusRead")
+        liveStatus = statusMemo.values.toList()
     }
 
     /** Results from [AnchorScanner]. Screen coordinates. */
     fun onScan(res: AnchorScanner.Result) {
-        res.activePkg?.let { if (it != "com.android.systemui") onForeground(it) }
+        Diag.count("scan")
+        val active = res.activePkg
+        when {
+            // the launcher is what you're looking at: you're home, whatever else claims to be active
+            res.launcherVisible -> if (active != null && isHome(active)) onForeground(active) else homeFromScan()
+            active != null && active != "com.android.systemui" -> onForeground(active)
+        }
         // the lock screen has its own status bar and hides the launcher: keep what we know
         val keyguard = try { km.isKeyguardLocked } catch (_: Throwable) { false }
         if (!keyguard) {
             if (res.statusBarFound) {
                 statusSeen = true
                 sbMissingSince = 0L
-                if (res.status.isNotEmpty()) liveStatus = res.status
+                if (res.status.isNotEmpty()) mergeStatus(res.status)
                 fullscreen = false
                 if (res.statusBarBottom > world.statusBarH * 0.6f && res.statusBarBottom < world.statusBarH * 1.6f) world.statusBarH = res.statusBarBottom.toFloat()
             } else if (statusSeen && !world.onHomeScreen && res.keyboardTop == null) {
@@ -281,7 +337,23 @@ class Stage(
         if (res.icons.isEmpty() && ++emptyIconScans < 2) return
         emptyIconScans = 0
         val iconDy = settings.calIconY * world.dp
-        val icons = res.icons.map { a -> val r = RectF(a.rect); r.offset(-ox.toFloat(), iconDy - oy); a.copy(rect = r) }
+        val fresh = res.icons.map { a -> val r = RectF(a.rect); r.offset(-ox.toFloat(), iconDy - oy); a.copy(rect = r) }
+        val freshIds = fresh.map { it.id }.toSet()
+        val dp = world.dp
+        // an old icon whose cell now holds a different app is really gone (new page); one that simply
+        // wasn't in this read (half-drawn, animating) stays for a few more reads
+        val missing = world.appIcons.filter { it.id !in freshIds }
+        val replaced = missing.count { o -> fresh.any { f -> abs(f.rect.centerX() - o.rect.centerX()) < 12f * dp && abs(f.rect.centerY() - o.rect.centerY()) < 12f * dp } }
+        val newPage = fresh.isEmpty() || replaced >= 2
+        freshIds.forEach { iconMiss.remove(it) }
+        val kept = if (newPage) emptyList() else missing.filter { o ->
+            val occupied = fresh.any { f -> abs(f.rect.centerX() - o.rect.centerX()) < 12f * dp && abs(f.rect.centerY() - o.rect.centerY()) < 12f * dp }
+            val n = (iconMiss[o.id] ?: 0) + 1
+            iconMiss[o.id] = n
+            !occupied && n < 4
+        }
+        if (newPage) { iconMiss.clear(); if (world.appIcons.isNotEmpty()) Diag.log("home page changed: ${fresh.size} icons") }
+        val icons = fresh + kept
         val same = icons.size == world.appIcons.size && icons.zip(world.appIcons).all { (a, b) ->
             a.id == b.id && abs(a.rect.top - b.rect.top) <= 4f && abs(a.rect.left - b.rect.left) <= 4f
         }
@@ -290,7 +362,19 @@ class Stage(
 
     private fun updateHidden() {
         val hide = !warm || ownApp || (fullscreen && settings.hideInFullscreen) || (locked && settings.hideOnLockScreen) || !settings.live
-        if (hide != world.hideAll) { world.hideAll = hide; world.version++; resume() }
+        if (hide != world.hideAll) {
+            world.hideAll = hide; world.version++; resume()
+            Diag.log(if (hide) "hide all (warm=$warm own=$ownApp full=$fullscreen locked=$locked live=${settings.live})" else "show all")
+        }
+    }
+
+    /** One-paragraph snapshot of what the overlay believes right now (debug report). */
+    private fun describe(): String = buildString {
+        append("home=${world.onHomeScreen} hideAll=${world.hideAll} own=$ownApp full=$fullscreen locked=$locked warm=$warm ")
+        append("last=$lastPkg sbH=${world.statusBarH.toInt()} tilt=${engine.tiltHeld}\n")
+        append("status: " + world.statusAnchors.joinToString { "${it.kind}@${it.rect.centerX().toInt()},${it.rect.centerY().toInt()} w${it.rect.width().toInt()}" } + "\n")
+        append("icons: ${world.appIcons.size} " + world.appIcons.take(6).joinToString { it.pkg ?: it.id } + "\n")
+        append("pets: " + engine.pets.joinToString { "${it.member.name}/${it.spot}/${it.mode}/vis${(it.vis * 100).toInt()}/home${if (it.homeValid) "ok" else "-"}${if (it.stranded) "/stranded" else ""}" })
     }
 
     // ---------------------------------------------------------------- events
@@ -314,29 +398,38 @@ class Stage(
         if (e is PhoneEvent.Battery || e is PhoneEvent.Shake || e is PhoneEvent.Notification) resume()
     }
 
+    private fun homeFromScan() {
+        if (!world.onHomeScreen) {
+            Diag.log("home (launcher visible in scan)")
+            lastPkg = null
+            goHome()
+        }
+    }
+
+    private fun goHome() {
+        world.foregroundPkg = null
+        if (!world.onHomeScreen) {
+            world.onHomeScreen = true; fullscreen = false; sbMissingSince = 0L
+            world.version++
+            updateHidden()
+            engine.onEvent(PhoneEvent.HomeScreen)
+        }
+    }
+
     fun onForeground(pkg: String) {
         if (pkg == lastPkg) return
-        if (pkg == ctx.packageName) {
-            lastPkg = pkg
-            if (!ownApp) { ownApp = true; updateHidden() }
-            return
-        }
+        // our own screens: the activity lifecycle already says so (window events from our overlay don't count)
+        if (pkg == ctx.packageName) return
         val home = isHome(pkg)
         // screenshot previews, permission dialogs, keyboards and other overlays aren't "apps":
         // leave the squad exactly where it is
-        if (!home && (pkg == "com.android.systemui" || pkg.contains("inputmethod") || pkg.contains("keyboard") || !isLaunchable(pkg))) return
-        lastPkg = pkg
-        if (ownApp) { ownApp = false; updateHidden() }
-        if (home) {
-            world.foregroundPkg = null
-            if (!world.onHomeScreen) {
-                world.onHomeScreen = true; fullscreen = false; sbMissingSince = 0L
-                world.version++
-                updateHidden()
-                engine.onEvent(PhoneEvent.HomeScreen)
-            }
+        if (!home && (pkg == "com.android.systemui" || pkg.contains("inputmethod") || pkg.contains("keyboard") || !isLaunchable(pkg))) {
+            Diag.count("fgIgnored")
             return
         }
+        Diag.log("front: $pkg${if (home) " (home)" else ""}")
+        lastPkg = pkg
+        if (home) { goHome(); return }
         if (world.onHomeScreen) { world.onHomeScreen = false; world.version++ }
         val cat = apps.category(pkg)
         event(PhoneEvent.AppOpened(pkg, apps.label(pkg), cat))
@@ -480,7 +573,8 @@ class Stage(
                 try { wm.addView(v, lp); added = true } catch (_: Throwable) {}
                 return
             }
-            if (abs(lp.x - x) > 2 || abs(lp.y - y) > 2 || abs(lp.width - w) > 2 || abs(lp.height - h) > 2) {
+            val slack = (3f * world.dp).toInt().coerceAtLeast(2)
+            if (abs(lp.x - x) > slack || abs(lp.y - y) > slack || abs(lp.width - w) > slack || abs(lp.height - h) > slack) {
                 lp.x = x; lp.y = y; lp.width = w; lp.height = h
                 try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
             }

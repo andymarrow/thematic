@@ -50,6 +50,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     val fx = Fx()
     val pets = ArrayList<Pet>()
     var config = Config()
+
+    /** Optional diagnostics hook: short notes about fades and hops (debug report). */
+    var note: ((String) -> Unit)? = null
     var time = 0f
         private set
 
@@ -108,6 +111,32 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** Hide instantly (screen turning off): no fade needed, nobody is looking. */
     fun hideNow() {
         for (p in pets) if (p.mode != Mode.DRAG) { p.mode = Mode.HIDDEN; p.vis = 0f; p.appearDelay = 0.03f + (p.index % 6) * 0.06f }
+    }
+
+    /**
+     * The phone is being *held* tilted (sideways or upside down), not just wobbling in your hand.
+     * Hysteresis both ways so a shaky hand never flips it back and forth.
+     */
+    var tiltHeld = false
+        private set
+    private var tiltIn = 0f
+    private var tiltOut = 0f
+
+    private fun stepTilt(dt: Float) {
+        val tilted = abs(gx) > 0.62f || gy < 0.2f
+        val upright = abs(gx) < 0.42f && gy > 0.55f
+        if (!tiltHeld) {
+            tiltIn = if (tilted) tiltIn + dt else 0f
+            if (tiltIn > 0.45f) { tiltHeld = true; tiltOut = 0f }
+        } else {
+            tiltOut = if (upright) tiltOut + dt else 0f
+            if (tiltOut > 0.5f) {
+                tiltHeld = false; tiltIn = 0f
+                // everyone who fell climbs back, one after another
+                var k = 0
+                for (p in pets) if (p.stranded) { p.strandT = 0.15f + k * 0.22f; k++ }
+            }
+        }
     }
 
     /** Phone gravity in screen space (unit vector). */
@@ -224,18 +253,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 }
                 Spot.APPS -> {
                     if (world.onHomeScreen && world.appIcons.isNotEmpty()) planIcon(p, usedIcons)
-                    else if (!world.onHomeScreen) planCling(p, 1) else p.homeValid = false
+                    else if (!world.onHomeScreen) planCling(p, 1)
+                    // no icons found on this launcher (yet): wait on the dock line rather than not showing up at all
+                    else { p.iconId = null; planFloor(p) }
                 }
-                Spot.ROAM -> {
-                    if (world.onHomeScreen) {
-                        p.targetSize = sitSize()
-                        p.perch = Perch.SIT
-                        if (p.mode != Mode.WALK) p.homeX = p.homeX.takeIf { it > 0f && it < world.width }
-                            ?: (world.width * (0.15f + 0.7f * ((p.index * 0.37f + 0.2f) % 1f)))
-                        p.homeY = world.floorY()
-                        p.homeValid = true
-                    } else planCling(p, -1)
-                }
+                Spot.ROAM -> if (world.onHomeScreen) planFloor(p) else planCling(p, -1)
             }
         }
     }
@@ -270,8 +292,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.targetSize = size
         p.perch = Perch.SIT
         var icon = world.appIcons.firstOrNull { it.id == p.iconId }
-        // our icon left the screen (page swipe): fade over to the new one instead of leaping
-        if (icon == null && p.iconId != null && p.mode == Mode.PERCH && !p.wandered) p.teleport = true
+        // our icon left the screen (page swipe): stay in the same grid cell if the new page has an
+        // icon there, so they ride along with the page instead of vanishing or leaping
+        if (icon == null && p.iconId != null && p.mode != Mode.HIDDEN) {
+            icon = world.appIcons.filter { it.id !in used }
+                .minByOrNull { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) }
+                ?.takeIf { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) < 40f * dp }
+        }
         if (icon == null || icon.id in used) {
             val free = world.appIcons.filter { it.id !in used }
             icon = config.favorites.firstNotNullOfOrNull { f -> free.firstOrNull { it.pkg == f } }
@@ -282,6 +309,16 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.iconId = icon.id
         p.homeX = icon.rect.centerX()
         p.homeY = icon.rect.top + 5f * dp
+        p.homeValid = true
+    }
+
+    private fun planFloor(p: Pet) {
+        p.targetSize = sitSize()
+        p.perch = Perch.SIT
+        if (p.mode != Mode.WALK && !(p.homeX > 0f && p.homeY >= world.floorY() - 1f && p.homeX < world.width)) {
+            p.homeX = world.width * (0.15f + 0.7f * ((p.index * 0.37f + 0.2f) % 1f))
+        }
+        p.homeY = world.floorY()
         p.homeValid = true
     }
 
@@ -309,6 +346,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         time += dt
         fx.scale = ((if (pins != null) pinSize else sitSize()) / (42f * dp)).coerceIn(0.55f, 1.6f)
         sinceAnyTouch += dt
+        stepTilt(dt)
         if (lastPlan != world.version || (time * 2f).toInt() != ((time - dt) * 2f).toInt()) {
             planAll(); lastPlan = world.version
         }
@@ -329,25 +367,29 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         // visibility: soft fades only. Hidden characters keep their spot, needs and mood,
         // so leaving an app or unlocking the phone brings them straight back where they were.
         val wanted = (p.homeValid && !p.teleport) || p.mode == Mode.DRAG || p.mode == Mode.FALL
+        p.unwantedT = if (wanted) 0f else p.unwantedT + dt
         if (p.mode == Mode.HIDDEN) {
             if (!p.homeValid) return
             p.teleport = false
             if (p.appearDelay > 0f) { p.appearDelay -= dt; return }
             appear(p)
-        } else if (!wanted) {
+        } else if (!wanted && (p.unwantedT > 0.1f || p.vis < 1f)) {
+            if (p.vis >= 1f) note?.invoke("fade-out ${p.member.name} (${p.spot})")
             p.vis -= dt * 6.5f
             if (p.vis <= 0f) {
                 p.vis = 0f
-                p.mode = Mode.HIDDEN; p.modeT = 0f
-                p.appearDelay = if (p.teleport) 0.05f else 0.03f + (p.index % 6) * 0.06f
+                p.mode = Mode.HIDDEN; p.modeT = 0f; p.stranded = false
+                p.appearDelay = 0.02f + (p.index % 6) * 0.04f
             }
+            return
+        } else if (!wanted) {
             return
         }
 
         // size eases towards its target (status bar <-> app icon sizes)
         p.size += (p.targetSize - p.size) * (1f - Math.pow(0.0005, dt.toDouble()).toFloat())
         if (p.mode == Mode.ENTER) {
-            p.appear = (p.appear + dt * 3.4f).coerceAtMost(1f)
+            p.appear = (p.appear + dt * 4.2f).coerceAtMost(1f)
             p.vis = Fx.easeOutCubic(p.appear)
             p.x = p.homeX; p.y = p.homeY
             if (p.appear >= 1f) { p.vis = 1f; p.mode = Mode.PERCH; p.modeT = 0f; p.kick(0.35f) }
@@ -413,14 +455,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun stepPerch(p: Pet, dt: Float) {
+        if (p.stranded) { stepStranded(p, dt); return }
         val dx = p.homeX - p.x
         val dy = p.homeY - p.y
         val d = hypot(dx, dy)
         if (d > 36f * dp && p.recover <= 0f) {
-            // knocked off (or a short hop between icons): jump back. Otherwise the spot itself
-            // moved (status bar re-read, new home page): fade out here and fade in there.
-            val shortHop = p.perch == Perch.SIT && p.homeY > world.statusBarH * 2.5f && p.y > world.statusBarH * 2.5f && d < world.width * 0.45f
-            if (p.wandered || shortHop) jumpTo(p, p.homeX, p.homeY, spin = false) else p.teleport = true
+            // knocked off, or the spot itself moved (new notification icons, a new home page):
+            // hop over there. Never a fade: fades only mean "hidden on purpose".
+            note?.invoke("hop ${p.member.name} ${(d / dp).toInt()}dp")
+            jumpTo(p, p.homeX, p.homeY, spin = false)
             return
         }
         val f = 1f - Math.pow(0.0004, dt.toDouble()).toFloat()
@@ -440,14 +483,41 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     p.homeX = (p.homeX + gx * 260f * dp * dt).coerceIn(halfW(p), world.width - halfW(p))
                     p.facing = sign(gx)
                     if (p.act == Act.IDLE) p.setAct(Act.SURPRISED, 0.8f)
-                } else if (abs(gx) > 0.7f && p.iconId != null) {
-                    // fall off the icon
+                } else if (tiltHeld && p.iconId != null && p.recover <= 0f) {
+                    // the phone is held sideways: slip off the icon once, then stay down until it's upright
                     fall(p, gx * 300f * dp, -100f * dp)
+                    p.stranded = true
                 }
                 p.swing += (atan2(gx, gy) * 0.25f - p.swing) * min(1f, dt * 4f)
             }
             else -> p.swing += (atan2(gx, gy) * 0.2f - p.swing) * min(1f, dt * 4f)
         }
+    }
+
+    /** Fell off while the phone is held tilted: sit where they landed, upset, until it's upright. */
+    private fun stepStranded(p: Pet, dt: Float) {
+        if (!tiltHeld) {
+            p.strandT -= dt
+            if (p.strandT <= 0f) {
+                p.stranded = false
+                p.setAct(Act.GIGGLE, 0.7f)
+                p.recover = 0f
+                jumpTo(p, p.homeX, p.homeY, spin = false)
+            }
+            return
+        }
+        // slide gently downhill along the floor and lean into the wall
+        if (p.y >= world.floorY() - 2f * dp) {
+            val hw = halfW(p)
+            // line up along the wall instead of piling on top of whoever got there first
+            val ahead = pets.count { it !== p && (it.stranded || it.spot == Spot.ROAM) && it.mode == Mode.PERCH && it.index < p.index && abs(it.y - p.y) < 30f * dp }
+            val off = ahead * hw * 1.9f
+            val wall = if (gx > 0f) world.width - hw - 2f * dp - off else hw + 2f * dp + off
+            if (abs(gx) > 0.3f) p.x += (wall - p.x) * min(1f, dt * 1.2f)
+        }
+        p.facing = if (p.homeX >= p.x) 1f else -1f
+        if (p.act != Act.STUCK) p.setAct(Act.STUCK, 999f)
+        p.swing += (atan2(gx, gy) * 0.35f - p.swing) * min(1f, dt * 4f)
     }
 
     private fun stepWalk(p: Pet, dt: Float) {
@@ -529,6 +599,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun land(p: Pet, ly: Float) {
+        if (tiltHeld) p.stranded = true
         val impact = p.vy
         p.y = ly
         p.vy = 0f; p.vx = 0f; p.spin = 0f
@@ -923,6 +994,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Act.LOVE -> { fx.spawn(FxKind.HEART, hx + (Random.nextFloat() - 0.5f) * p.size * 0.6f, hy, p.size * 0.2f) { vy = -60f * dp; max = 1.2f }; p.fxTimer = 0.35f }
             Act.CHARGE -> { fx.spawn(FxKind.BOLT, hx + (Random.nextFloat() - 0.5f) * p.size * 0.9f, hy + p.size * 0.2f, p.size * 0.18f) { vy = -40f * dp; max = 0.9f }; p.fxTimer = 1.1f }
             Act.CELEBRATE -> { fx.burst(FxKind.SPARK, hx, hy, p.size * 0.14f, 3, 150f * dp); p.fxTimer = 0.4f }
+            Act.STUCK -> {
+                val side = if (Random.nextBoolean()) 1f else -1f
+                fx.spawn(FxKind.TEAR, hx + side * p.size * 0.16f, hy + p.size * 0.05f, p.size * 0.16f) { vy = 30f * dp; vx = side * 14f * dp; max = 0.9f }
+                p.fxTimer = 0.55f
+            }
             Act.SHIVER -> { fx.spawn(FxKind.SNOW, hx + (Random.nextFloat() - 0.5f) * p.size, hy - p.size * 0.3f, p.size * 0.2f) { vy = 40f * dp; max = 1.5f }; p.fxTimer = 0.3f }
             Act.BORED -> { fx.spawn(FxKind.PUFF, hx + p.size * 0.35f * p.facing, hy + p.size * 0.35f, p.size * 0.14f) { vx = 30f * dp * p.facing; max = 0.8f }; p.fxTimer = 2f }
             Act.THINK -> { if (p.actT < 0.3f) fx.spawn(FxKind.DOTS, hx + p.size * 0.5f, hy - p.size * 0.2f, p.size * 0.32f) { max = 2.6f }; p.fxTimer = 3f }
@@ -1088,6 +1164,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Act.SIGN -> { po.eyes = Eyes.SPARKLE; po.mouth = Mouth.CAT }
             Act.DELIVER -> { po.eyes = if (at < 0.6f) Eyes.WIDE else Eyes.SPARKLE; po.mouth = Mouth.OPEN }
             Act.SAD -> { po.eyes = Eyes.SAD; po.mouth = Mouth.FROWN }
+            Act.STUCK -> {
+                // reaching back towards home, wobbling, teary
+                po.eyes = Eyes.SAD; po.mouth = Mouth.WAVY; po.sweat = 0.8f
+                po.armL = 150f + sin(at * 7f) * 18f; po.armR = 150f - sin(at * 7f) * 18f
+                po.tilt += sin(at * 3f) * 5f
+            }
             Act.SPIN -> { po.eyes = Eyes.STAR; po.mouth = Mouth.BIG }
             Act.SWAT -> {
                 val swat = sin(at * 8f)

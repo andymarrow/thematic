@@ -66,7 +66,8 @@ class AnchorScanner(private val apps: InstalledApps) {
                     val root = w.root ?: continue
                     try {
                         val pkg = root.packageName?.toString()
-                        if (w.isActive || activePkg == null) activePkg = pkg
+                        // only the window you're actually using says what's in front; never guess from z-order
+                        if (w.isActive || w.isFocused) activePkg = pkg
                         if (pkg != null && pkg in home) {
                             launcherVisible = launcherVisible || w.isActive || w.isFocused
                             collectIcons(root, icons, screenW, screenH, dp, 0)

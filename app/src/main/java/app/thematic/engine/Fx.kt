@@ -13,7 +13,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD }
+enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR }
 
 class Particle {
     var kind = FxKind.HEART
@@ -189,6 +189,18 @@ class Fx {
             FxKind.SNOW -> {
                 fill.color = withA(0xFFFFFFFF.toInt(), a)
                 c.drawCircle(p.x, p.y, s * 0.18f, fill)
+            }
+            FxKind.TEAR -> {
+                // a little teardrop that falls from the eye
+                c.save(); c.translate(p.x, p.y); c.scale(s, s)
+                path.reset()
+                path.moveTo(0f, -0.32f)
+                path.cubicTo(0.16f, -0.08f, 0.2f, 0.06f, 0.2f, 0.12f)
+                path.cubicTo(0.2f, 0.26f, -0.2f, 0.26f, -0.2f, 0.12f)
+                path.cubicTo(-0.2f, 0.06f, -0.16f, -0.08f, 0f, -0.32f)
+                fill.color = withA(0xFF7CC8FF.toInt(), a); c.drawPath(path, fill)
+                fill.color = withA(0xFFFFFFFF.toInt(), a * 0.8f); c.drawCircle(-0.06f, 0.08f, 0.05f, fill)
+                c.restore()
             }
             FxKind.EXCLAIM, FxKind.QUESTION, FxKind.DOTS -> {
                 val pop = (p.life / 0.18f).coerceAtMost(1f)

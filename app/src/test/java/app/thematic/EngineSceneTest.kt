@@ -123,5 +123,10 @@ class EngineSceneTest {
         e.setGravity(0.5f, 0.86f)
         repeat(80) { e.step(1f / 60f) }
         shot("lowbatt", e)
+        // back home, then the phone is held on its side: the icon-sitter slips off once and waits, upset
+        w.onHomeScreen = true; w.version++
+        e.setGravity(0f, 1f); repeat(240) { e.step(1f / 60f) }
+        repeat(200) { e.setGravity(0.93f, 0.36f); e.step(1f / 60f) }
+        shot("tilted", e)
     }
 }

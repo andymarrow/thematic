@@ -29,6 +29,10 @@ class MainActivity : ComponentActivity() {
         setContent { ThematicTheme { App() } }
     }
 
+    // the overlay steps aside while you're in here (the app has its own live previews)
+    override fun onStart() { super.onStart(); Store.appInFront.value = true }
+    override fun onStop() { Store.appInFront.value = false; super.onStop() }
+
     private fun applyBars() {
         val style = if (Themes.current.dark) SystemBarStyle.dark(Color.TRANSPARENT)
         else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)

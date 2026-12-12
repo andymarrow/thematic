@@ -52,7 +52,10 @@ class ThematicAccessibilityService : AccessibilityService() {
         val pkg = e.packageName?.toString() ?: return
         when (e.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                if (pkg != "com.android.systemui") s.onForeground(pkg)
+                // only a real activity coming to the front is "an app opened": toasts, popups,
+                // floating windows and our own overlay windows fire this event too
+                if (pkg != "com.android.systemui" && pkg != packageName &&
+                    (pkg in homePkgs || s.apps.isActivity(pkg, e.className?.toString()))) s.onForeground(pkg)
                 scheduleScan(120)
             }
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> scheduleScan(150)
