@@ -70,8 +70,13 @@ object Store {
     /** The Thematic app itself is on screen (from the activity lifecycle). */
     val appInFront = MutableStateFlow(false)
     val overlayMode = MutableStateFlow<String?>(null) // "accessibility" | "overlay" | null
+    /** A screen to open next (from the home-screen widget), e.g. "care/mochi". */
+    val openRoute = MutableStateFlow<String?>(null)
+    /** A main tab to show (0 packs, 1 squad, 2 care). */
+    val openTab = MutableStateFlow<Int?>(null)
 
     fun init(ctx: Context) {
+        Care.init(ctx)
         if (::sp.isInitialized) return
         sp = ctx.applicationContext.getSharedPreferences("thematic", Context.MODE_PRIVATE)
         _settings.value = load()

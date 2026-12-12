@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -58,6 +61,17 @@ fun App() {
     val apps = remember { MockAppSource(InstalledApps.get(ctx)) }
     val settings by Store.settings.collectAsState()
     val start = remember { if (Store.settings.value.onboarded) "main" else "onboard" }
+    // the home-screen widget can ask for a character's care page
+    val route by Store.openRoute.collectAsState()
+    LaunchedEffect(route, settings.onboarded) {
+        val r = route ?: return@LaunchedEffect
+        if (!settings.onboarded) return@LaunchedEffect
+        Store.openRoute.value = null
+        // back from a care page lands on the Care tab
+        Store.openTab.value = 2
+        if (r.startsWith("tab:")) nav.popBackStack("main", inclusive = false)
+        else nav.navigate(r) { popUpTo("main"); launchSingleTop = true }
+    }
     CompositionLocalProvider(LocalNav provides nav, LocalApps provides apps) {
         SharedTransitionLayout(Modifier.fillMaxSize().background(Ink.cream)) {
             CompositionLocalProvider(LocalShared provides this) {
@@ -74,6 +88,12 @@ fun App() {
                     composable("pack/{id}") { e ->
                         PackDetail(e.arguments?.getString("id") ?: "midnight", this)
                     }
+                    composable(
+                        "care/{id}?mode={mode}",
+                        arguments = listOf(navArgument("mode") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                    ) { e ->
+                        CareDetail(e.arguments?.getString("id") ?: "", e.arguments?.getString("mode"))
+                    }
                 }
             }
         }
@@ -84,6 +104,8 @@ fun App() {
 @Composable
 private fun MainTabs(scope: AnimatedVisibilityScope) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val wantTab by Store.openTab.collectAsState()
+    LaunchedEffect(wantTab) { wantTab?.let { tab = it; Store.openTab.value = null } }
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             tab, label = "tabs",

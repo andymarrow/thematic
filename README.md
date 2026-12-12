@@ -4,7 +4,7 @@ Tiny animated characters that live on your Android phone. They hang off the batt
 
 ## Install the test build
 
-1. Download `Thematic-0.2.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
+1. Download `Thematic-0.3.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
 2. Open Thematic and pick a look (Sweet, Arcade, Street or Paper). You can change it any time in **My squad → App look**.
 3. The app checks your phone (brand, Android skin, status bar, camera cut-out), then walks you through two switches:
    - **Accessibility** (the full experience). On Android 13 and newer, sideloaded apps need an extra step first: **App info → ⋮ (top right) → Allow restricted settings**. Then **Settings → Accessibility → Downloaded apps → Thematic → On**.
@@ -34,6 +34,29 @@ Builds are signed with the shared key in `keystore/debug.keystore`, so newer bui
 | Nobody plays with them | They get bored, hungry, and ask to be fed |
 
 Every move can be switched off in a pack's **Moves** gallery.
+
+## Care
+
+Each character has a little life of its own. The **Care** tab shows how everyone is doing; tap a friend to open their own page.
+
+| Need | What happens | What you do |
+| --- | --- | --- |
+| 🍓 Food | Goes down over the day. Hungry friends ask for a snack. | Toss a snack from the tray. Each species has a favourite. |
+| 🧼 Bath | They get grubby over time (faster after play and workouts). You can see the smudges, and really dirty ones get stink lines and a fly. | Rub them with your finger until they're soapy, then rinse. |
+| 🧸 Play | Drops when nobody plays. | Ball, yarn or a dance. |
+| 🏃 Workout | Shows up only when they're chubby. Feeding a full tummy, or too many treats, makes them visibly rounder. | Ten jumps burn it off. |
+
+Nothing ever dies, runs away or gets sick. Low needs show up as a wish in their own words ("A little peckish"), never as a warning.
+
+- **Memories**: polaroids of things you did together: the first bath, the great tumble when you held the phone sideways, charging buddies, a delivery… Locked ones hint how to get them.
+- **XP and levels** per character, with a gentle daily cap so it stays calm. Level 5 unlocks "Best friends".
+- **Streak**: any care in a day counts. A week in a row earns a streak freeze (up to two), which quietly covers a missed day. A missed day is a grey dot, not a red X.
+- **Today's goals**: three kind goals a day with the reward shown up front.
+- **Out on the phone**: pats on the home screen, snacks, tumbles, shakes, charging and notifications all count, and some become memories. Dirt and weight show on the overlay characters too.
+
+### Widget
+
+Long-press your home screen → Widgets → Thematic → **Squad**. It shows up to four friends wearing how they feel, one word each ("Hungry", "Stinky", "Thriving"), your streak and one line in their voice. Tap a friend to open their care page.
 
 ## Inside apps
 

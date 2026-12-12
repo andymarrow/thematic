@@ -21,6 +21,7 @@ import androidx.core.content.res.ResourcesCompat
 import app.thematic.R
 import app.thematic.character.Spot
 import app.thematic.core.DeviceProfile
+import app.thematic.core.Care
 import app.thematic.core.Diag
 import app.thematic.core.InstalledApps
 import app.thematic.core.Settings
@@ -72,6 +73,7 @@ class Stage(
     private var frameSkip = 0
     private var frameNo = 0L
     private var saveT = 0f
+    private var careT = 0f
 
     // stage origin on screen (to map screen coordinates into the canvas)
     private var ox = 0
@@ -122,6 +124,8 @@ class Stage(
         // our own app is in front: known from its lifecycle, never guessed from window events
         scope.launch { Store.appInFront.collect { front -> if (front != ownApp) { ownApp = front; Diag.log("own app ${if (front) "opened" else "closed"}"); updateHidden() } } }
         engine.note = { Diag.log(it); Diag.count(it.substringBefore(' ')) }
+        Care.init(ctx)
+        engine.onCare = ::onCare
         Diag.state = ::describe
         hub.start()
         restoreNeeds()
@@ -205,10 +209,34 @@ class Stage(
             val n = Store.needs(p.id)
             p.hunger = n[0]; p.energy = n[1]; p.joy = n[2]
         }
+        syncCare()
     }
 
     private fun saveNeeds() {
         for (p in engine.pets) Store.saveNeeds(p.id, p.hunger, p.energy, p.joy)
+    }
+
+    // ---------------------------------------------------------------- care
+
+    /** Something happened out on the phone: it counts towards their care and may become a memory. */
+    private fun onCare(p: Pet, what: String) {
+        if (!Care.ready) return
+        when (what) {
+            "eat" -> Care.ateOnPhone(p.id)
+            "pat" -> Care.pat(p.id)
+            else -> Care.remember(p.id, what)
+        }
+        syncCare(p)
+    }
+
+    /** Care is the source of truth for food, fun, dirt and weight; the overlay shows it. */
+    private fun syncCare(only: Pet? = null) {
+        if (!Care.ready) return
+        for (p in engine.pets) {
+            if (only != null && p !== only) continue
+            val c = Care.get(p.id)
+            p.hunger = c.food; p.joy = c.fun_; p.dirt = c.dirt; p.chub = c.chub
+        }
     }
 
     // ---------------------------------------------------------------- world
@@ -491,6 +519,8 @@ class Stage(
             if (frameNo % 3 == 0L) syncPads()
             saveT += dt
             if (saveT > 30f) { saveT = 0f; saveNeeds() }
+            careT += dt
+            if (careT > 5f) { careT = 0f; syncCare() }
         }
     }
 

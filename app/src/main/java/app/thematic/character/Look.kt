@@ -80,6 +80,8 @@ class Pose {
     var holding = false      // paws together in front (holding prop)
     var shiver = 0f          // small jitter amount
     var sweat = 0f           // 0..1 sweat drop
+    var dirt = 0f            // 0..1 grubby smudges (care)
+    var chub = 0f            // 0..1 rounder body (care)
 
     fun reset() {
         squash = 0f; tilt = 0f; pivotY = 0f; lift = 0f; lookX = 0f; lookY = 0f
@@ -88,7 +90,7 @@ class Pose {
         walk = 0f; walkAmt = 0f; legsHidden = false; earDroop = 0f; earWiggle = 0f
         tail = 0f; blush = 0.7f; facing = 1f
         prop = Prop.NONE; propIcon = null; propText = null; propTint = 0
-        hat = null; alpha = 1f; holding = false; shiver = 0f; sweat = 0f
+        hat = null; alpha = 1f; holding = false; shiver = 0f; sweat = 0f; dirt = 0f; chub = 0f
     }
 
     fun copyFrom(o: Pose) {
@@ -98,6 +100,7 @@ class Pose {
         legsHidden = o.legsHidden; earDroop = o.earDroop; earWiggle = o.earWiggle; tail = o.tail
         blush = o.blush; facing = o.facing; prop = o.prop; propIcon = o.propIcon; propText = o.propText
         propTint = o.propTint; hat = o.hat; alpha = o.alpha; holding = o.holding; shiver = o.shiver; sweat = o.sweat
+        dirt = o.dirt; chub = o.chub
     }
 }
 

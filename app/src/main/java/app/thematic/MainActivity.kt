@@ -14,8 +14,24 @@ import app.thematic.ui.Themes
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** A screen to open, from the home-screen widget: "care/<id>" or "tab:care". */
+        const val EXTRA_ROUTE = "app.thematic.ROUTE"
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        takeRoute(intent)
+    }
+
+    private fun takeRoute(intent: android.content.Intent?) {
+        intent?.getStringExtra(EXTRA_ROUTE)?.let { Store.openRoute.value = it }
+        intent?.removeExtra(EXTRA_ROUTE)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Store.init(this)
+        if (savedInstanceState == null) takeRoute(intent)
         Themes.current = Themes.of(Store.settings.value.theme)
         applyBars()
         super.onCreate(savedInstanceState)

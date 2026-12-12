@@ -154,6 +154,11 @@ class CharacterRenderer {
         buildEars(look, g, pose, time)
         val body = path()
         if (look.species == Species.GHOST) ghostBody(body, g, time) else blob(body, 0f, 0f, g.w, g.h, g.kTop, g.kBot, g.sideY)
+        if (pose.chub > 0.01f) {
+            // overfed: a rounder belly (the face stays the same size, which reads as chubby cheeks)
+            chubM.setScale(1f + 0.24f * pose.chub, 1f - 0.04f * pose.chub, 0f, 0f)
+            body.transform(chubM)
+        }
         back.add(piece(body, bodyCol))
         if (!pose.legsHidden) buildFeet(look, g, pose)
         buildArms(look, g, pose)
@@ -187,6 +192,7 @@ class CharacterRenderer {
             if (inked && p.ink) { line.color = if (soft) tonal(p.color) else ink; line.strokeWidth = ow; c.drawPath(p.path!!, line) }
             if (p.path === body) {
                 drawMarkings(c, look, g, body, pose, ink, ow, inked)
+                if (pose.dirt > 0.03f) drawDirt(c, body, g, pose)
                 drawFace(c, look, g, pose, time, ink, ow, pixel)
             }
         }
@@ -214,9 +220,62 @@ class CharacterRenderer {
         drawHatDetails(c, look, g, pose, ink, ow, inked)
 
         if (pose.sweat > 0.05f) drawSweat(c, g, pose, time, ink, ow, inked)
+        if (pose.dirt > 0.6f) drawStink(c, g, pose, time)
 
         if (alphaLayer) c.restore()
         c.restoreToCount(save)
+    }
+
+    private val chubM = android.graphics.Matrix()
+
+    // smudge spots: x (fraction of width), y (fraction of height above the feet), radius
+    private val smudges = arrayOf(
+        floatArrayOf(-0.30f, 0.20f, 0.10f), floatArrayOf(0.27f, 0.13f, 0.08f), floatArrayOf(0.05f, 0.06f, 0.07f),
+        floatArrayOf(-0.38f, 0.44f, 0.065f), floatArrayOf(0.37f, 0.40f, 0.06f), floatArrayOf(-0.10f, 0.30f, 0.05f),
+    )
+
+    /** Grubby: soft brown smudges on the body, more of them the dirtier they are. */
+    private fun drawDirt(c: Canvas, body: Path, g: Geo, pose: Pose) {
+        val d = pose.dirt
+        c.save()
+        c.clipPath(body)
+        val n = (1 + d * 5.5f).toInt().coerceAtMost(smudges.size)
+        for (i in 0 until n) {
+            val s = smudges[i]
+            val k = ((d * 6f - i) / 1.5f).coerceIn(0.35f, 1f)
+            fill.color = Colors.alpha(0xFF7A5A40.toInt(), (0.22f + 0.28f * d) * k)
+            val r = s[2] * (0.8f + 0.5f * d)
+            val cx = s[0] * g.w * (1f + 0.24f * pose.chub); val cy = -s[1] * g.h
+            rect.set(cx - r * 1.35f, cy - r, cx + r * 1.35f, cy + r)
+            c.drawOval(rect, fill)
+            // a little speck beside it
+            c.drawCircle(cx + r * 1.6f, cy - r * 0.6f, r * 0.28f, fill)
+        }
+        c.restore()
+    }
+
+    /** Really grubby: wavy stink lines and a fly doing laps. */
+    private fun drawStink(c: Canvas, g: Geo, pose: Pose, time: Float) {
+        val k = ((pose.dirt - 0.6f) / 0.4f).coerceIn(0f, 1f)
+        line.color = Colors.alpha(0xFF8FA36A.toInt(), 0.85f * k)
+        line.strokeWidth = 0.022f
+        line.strokeCap = Paint.Cap.ROUND
+        for (i in -1..1) {
+            val p = path()
+            val x0 = i * g.w * 0.22f
+            val y0 = -g.h - 0.04f - ((time * 0.25f + i * 0.33f) % 1f) * 0.12f
+            p.moveTo(x0, y0)
+            p.cubicTo(x0 + 0.05f, y0 - 0.05f, x0 - 0.05f, y0 - 0.1f, x0, y0 - 0.15f)
+            c.drawPath(p, line)
+        }
+        // the fly
+        val a = time * 5f
+        val fx = cos(a) * g.w * 0.55f; val fy = -g.h * 0.85f + sin(a * 1.7f) * 0.08f
+        fill.color = Colors.alpha(0xFF2B2235.toInt(), k)
+        c.drawCircle(fx, fy, 0.022f, fill)
+        fill.color = Colors.alpha(0xFFFFFFFF.toInt(), 0.7f * k)
+        rect.set(fx - 0.03f, fy - 0.04f + sin(time * 60f) * 0.006f, fx, fy - 0.012f); c.drawOval(rect, fill)
+        rect.set(fx, fy - 0.04f - sin(time * 60f) * 0.006f, fx + 0.03f, fy - 0.012f); c.drawOval(rect, fill)
     }
 
     // ======================================================================

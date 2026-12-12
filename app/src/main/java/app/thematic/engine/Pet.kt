@@ -27,6 +27,7 @@ enum class Act(val label: String) {
     THINK("Thinking"), STRETCH("Stretching"), YAWN("Yawning"), PLAY("Playing"), GIGGLE("Giggling"),
     SIGN("Holding a sign"), DELIVER("Delivering"), SURPRISED("Surprised"), SAD("Sad"), SPIN("Spinning"),
     SWAT("Batting the camera"), PEEK("Peeking"), READ("Reading"), SIP("Coffee break"), STUCK("Help, I fell!"),
+    BATH("Bath time"), WORKOUT("Working out"), STUFFED("Too full"),
 }
 
 class Pet(var member: Member, val index: Int) {
@@ -50,6 +51,8 @@ class Pet(var member: Member, val index: Int) {
     var stranded = false     // fell off while the phone is held tilted: stays down, upset, until upright
     var strandT = 0f         // stagger before hopping home once the phone is upright again
     var unwantedT = 0f       // how long the host has wanted this one gone (filters one-frame blips)
+    var dirt = 0f            // care: 0 clean .. 1 grubby
+    var chub = 0f            // care: 0 fit .. 1 round
 
     var mode = Mode.HIDDEN
     var modeT = 0f

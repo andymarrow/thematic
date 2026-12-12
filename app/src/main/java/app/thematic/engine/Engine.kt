@@ -53,6 +53,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Optional diagnostics hook: short notes about fades and hops (debug report). */
     var note: ((String) -> Unit)? = null
+
+    /** Care hook: things that happened out on the phone ("eat", "pat", "tumble", "shake", "delivery", "charge"). */
+    var onCare: ((Pet, String) -> Unit)? = null
     var time = 0f
         private set
 
@@ -440,6 +443,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
         actFx(p, dt)
         buildPose(p)
+        p.pose.dirt = p.dirt; p.pose.chub = p.chub
         bounds(p, p.bounds)
     }
 
@@ -487,6 +491,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     // the phone is held sideways: slip off the icon once, then stay down until it's upright
                     fall(p, gx * 300f * dp, -100f * dp)
                     p.stranded = true
+                    onCare?.invoke(p, "tumble")
                 }
                 p.swing += (atan2(gx, gy) * 0.25f - p.swing) * min(1f, dt * 4f)
             }
@@ -651,6 +656,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             repeat(2) { fx.spawn(FxKind.HEART, p.headX() + (Random.nextFloat() - 0.5f) * 30f * dp, p.headY(), fx.d(12f * dp)) { vy = -90f * dp; max = 1.1f } }
         }
         p.joy = (p.joy + 4f).coerceAtMost(100f)
+        onCare?.invoke(p, "pat")
     }
 
     fun doubleTap(p: Pet) {
@@ -719,6 +725,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun eat(p: Pet, food: Prop) {
+        onCare?.invoke(p, "eat")
         p.hunger = (p.hunger + 40f).coerceAtMost(100f)
         p.joy = (p.joy + 10f).coerceAtMost(100f)
         p.setAct(Act.EAT, 2.6f, food)
@@ -727,6 +734,61 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     fun feedAll() { pets.forEach { if (it.mode != Mode.HIDDEN) feed(it) } }
+
+    // ------------------------------------------------------------------
+    // Care page: the host asks for one specific moment
+    // ------------------------------------------------------------------
+
+    /** Drop this snack from above; they catch it and eat. */
+    fun serve(p: Pet, food: Prop) {
+        touched(p)
+        fx.spawn(FxKind.FOOD, p.headX() + (Random.nextFloat() - 0.5f) * 24f * dp, max(0f, p.headY() - 150f * dp), p.size * 0.4f) {
+            prop = food; target = p; vy = 0f; vr = 3f; max = 4f
+        }
+        p.setAct(Act.SURPRISED, 0.7f)
+        p.lookTY = -1f
+    }
+
+    /** Play a reaction now (bath, workout, too full, play…). */
+    fun perform(p: Pet, a: Act, dur: Float, prop: Prop = Prop.NONE) {
+        touched(p)
+        p.setAct(a, dur, prop)
+        p.kick(1.6f)
+    }
+
+    /** One workout jump, straight up and back down. */
+    fun hop(p: Pet, heightDp: Float = 46f) {
+        touched(p)
+        if (p.mode != Mode.PERCH) return
+        jumpTo(p, p.homeX, p.homeY, spin = false)
+        p.jH = heightDp * dp; p.jDur = 0.42f
+        p.setAct(Act.WORKOUT, 1.6f)
+    }
+
+    /** Effects around a pet: soap bubbles while scrubbing, water when rinsing, sparkles when clean. */
+    fun bubbles(p: Pet, n: Int = 2) {
+        repeat(n) {
+            val bx = p.x + (Random.nextFloat() - 0.5f) * p.size * 0.9f
+            val by = p.y - Random.nextFloat() * bodyH(p) * 0.9f
+            fx.spawn(FxKind.BUBBLE, bx, by, p.size * (0.12f + Random.nextFloat() * 0.12f)) {
+                vy = -(30f + Random.nextFloat() * 40f) * dp; vx = (Random.nextFloat() - 0.5f) * 30f * dp; max = 1.1f + Random.nextFloat() * 0.8f
+            }
+        }
+    }
+
+    fun rinse(p: Pet) {
+        repeat(18) {
+            val wx = p.x + (Random.nextFloat() - 0.5f) * p.size * 1.2f
+            fx.spawn(FxKind.TEAR, wx, p.y - bodyH(p) * (1.4f + Random.nextFloat() * 0.8f), p.size * (0.2f + Random.nextFloat() * 0.1f)) {
+                vy = (260f + Random.nextFloat() * 160f) * dp; gravity = 700f * dp; max = 0.55f + Random.nextFloat() * 0.3f
+            }
+        }
+        if (p.act != Act.BATH) p.setAct(Act.BATH, 1.5f)
+    }
+
+    fun sparkle(p: Pet, kind: FxKind = FxKind.SPARK, n: Int = 7) {
+        fx.burst(kind, p.headX(), p.y - bodyH(p) * 0.5f, p.size * 0.16f, n, 200f * dp)
+    }
 
     // ------------------------------------------------------------------
     // Behaviour
@@ -861,6 +923,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             PhoneEvent.PowerConnected -> {
                 charging = true
                 pick(Spot.BATTERY)?.let { p ->
+                    onCare?.invoke(p, "charge")
                     p.setAct(Act.CELEBRATE, 2.6f, Prop.PLUG)
                     p.kick(3f)
                     fx.burst(FxKind.BOLT, p.headX(), p.headY(), fx.d(16f * dp), 6, 260f * dp)
@@ -889,6 +952,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val icon = apps.icon(e.pkg)
                 val prop = if (e.category == AppCategory.SOCIAL || e.category == AppCategory.PHOTO_SOCIAL) Prop.HEART else Prop.LETTER
                 p.setAct(Act.DELIVER, 4.5f, if (prop == Prop.HEART && icon != null) Prop.LETTER else prop, icon, tint = e.category.tint)
+                onCare?.invoke(p, "delivery")
                 p.kick(3f)
                 fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p), fx.d(22f * dp)) { max = 1.2f }
                 pets.forEach { if (it !== p) { it.lookTX = sign(p.x - it.x); it.lookTY = 0.3f } }
@@ -944,7 +1008,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 p.setAct(Act.WAVE, 2.6f, Prop.ALARM)
                 p.kick(2.5f)
             }
-            is PhoneEvent.Night -> night = e.night
+            is PhoneEvent.Night -> {
+                if (e.night && !night) pets.firstOrNull { it.mode != Mode.HIDDEN }?.let { onCare?.invoke(it, "night_owl") }
+                night = e.night
+            }
             is PhoneEvent.Airplane -> { airplane = e.on; if (e.on) pick(Spot.SIGNAL)?.setAct(Act.WAVE, 2.5f, Prop.FLAG) }
             is PhoneEvent.PowerSave -> powerSave = e.on
             PhoneEvent.Doomscroll -> pick(Spot.APPS, Spot.ROAM)?.let { it.setAct(Act.SIGN, 5f, Prop.SIGN, text = "break? :3") }
@@ -971,6 +1038,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             p.iconId = null
             fall(p, (Random.nextFloat() - 0.5f) * 900f * dp, -(300f + Random.nextFloat() * 500f) * dp)
             p.setAct(Act.SURPRISED, 0f)
+            onCare?.invoke(p, "shake")
         }
         fx.burst(FxKind.STAR, world.width / 2f, world.statusBarH * 2f, fx.d(12f * dp), 6, 260f * dp)
     }
@@ -1171,6 +1239,21 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 po.tilt += sin(at * 3f) * 5f
             }
             Act.SPIN -> { po.eyes = Eyes.STAR; po.mouth = Mouth.BIG }
+            Act.BATH -> {
+                // eyes squeezed shut, wiggling under the suds
+                po.eyes = if (sin(at * 3f) > 0.3f) Eyes.CLOSED else Eyes.HAPPY; po.mouth = Mouth.CAT; po.blush = 1f
+                po.tilt += sin(at * 9f) * 5f; po.squash += sin(at * 12f) * 0.03f; po.earDroop = 0.3f
+            }
+            Act.WORKOUT -> {
+                // determined, sweaty, fists up
+                po.eyes = Eyes.ANGRY; po.mouth = if (p.mode == Mode.JUMP) Mouth.OPEN else Mouth.FLAT; po.sweat = 0.8f
+                if (p.perch != Perch.HANG) { po.armL = 140f + sin(at * 10f) * 25f; po.armR = 140f - sin(at * 10f) * 25f }
+            }
+            Act.STUFFED -> {
+                // can't eat another bite: puffed cheeks, paws on the belly
+                po.eyes = Eyes.TIRED; po.mouth = Mouth.WAVY; po.squash += 0.08f + sin(at * 2f) * 0.02f; po.blush = 1f
+                if (p.perch != Perch.HANG) { po.armL = -40f; po.armR = -40f; po.armLenL = 0.05f; po.armLenR = 0.05f }
+            }
             Act.SWAT -> {
                 val swat = sin(at * 8f)
                 val toward = world.cutout?.let { sign(it.centerX() - p.x) } ?: 1f

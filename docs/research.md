@@ -178,6 +178,31 @@ References kept (principles taken, nothing copied):
 
 Pastel pack colours are toned 70–80% towards the card colour in the dark looks, so the packs keep their identity without turning the app candy-coloured.
 
+## 8. Care, stories and gentle gamification (v0.3)
+
+Goal: give people a reason to come back every day without guilt. Searched Pinterest and Dribbble for virtual pet apps, care screens, bath and feeding interactions, streak and goal screens, and pet widgets. 14 references kept out of about 90 looked at.
+
+| Reference | Principle taken | Where it shows up |
+| --- | --- | --- |
+| [Pet care screen with need circles (Dribbble)](https://cdn.dribbble.com/userupload/36903492/file/original-cb0ad4954f615b496f826a80f9878ad3.jpg) | The character itself shows its state (dirt on the body); needs as filling circles; level in the header | Smudges and stink lines drawn on the character; round liquid gauges; Lv + XP bar in the care page header |
+| [Pet room with item tray (Pinterest)](https://i.pinimg.com/originals/e8/30/e2/e830e22d5cc867c87e0575684cda328a.jpg) | A room for the pet, items in a tray under the thumb | The stage (wall, floor, rug) and the tray under the gauges |
+| [Four big care buttons (Pinterest)](https://i.pinimg.com/originals/8f/52/fb/8f52fb1338542dccf0d0ba81d5a8f8f5.jpg) | Few, big, obvious actions | Three gauges (four when chubby), each one is also the button |
+| [Big streak numeral (Pinterest)](https://i.pinimg.com/originals/60/b8/70/60b87030bd3b64c23325337937e28bde.jpg) | One big number carries the streak | Streak card with a 40sp numeral |
+| [Finch: kind goals (Pinterest)](https://i.pinimg.com/originals/b3/33/42/b33342d9a7f3c7433c719a2f7826565a.jpg) | Goals framed as kindness, never chores | "Give someone a bath", "Play with 2 friends" |
+| [Rub-sponge bath with progress (Pinterest)](https://i.pinimg.com/originals/b9/84/6c/b9846c250d6fee2432b4444aa59a1e91.jpg) | A gesture, not a button, for the bath; a progress pill | Rub to scrub (foam where your finger goes, smudges fade), Scrub % pill, then Rinse |
+| [Tool ritual with a ghost hand (Pinterest)](https://i.pinimg.com/originals/c2/9a/45/c29a45aed8bc02d5716f52651ebba9a7.jpg) | Teach a gesture with an animated hand | 👆 "Rub to scrub" hint until the first rub |
+| [Polaroid story card (Pinterest)](https://i.pinimg.com/originals/80/99/7b/80997b475daeacac66d984d7d8886931.jpg) | Memories as photos with a caption | Memories row and the "New memory" polaroid |
+| [Streak sheet with week flames (Dribbble)](https://cdn.dribbble.com/userupload/48374487/file/8df121fcd254691e10a0d1fbb9e8d89d.jpg) | Week row of flames, next milestone named | Week tokens, "3 days to earn a streak freeze" |
+| [Streak widget states (Dribbble)](https://cdn.dribbble.com/userupload/47764301/file/still-c6d70060442b9b21191b3e765a088c71.gif) | A missed day is neutral, not red | Missed days are a soft grey dot; frozen days show ice |
+| [Two chips, goal gift up front (Dribbble)](https://cdn.dribbble.com/userupload/48650604/file/a7b5858e400c415205eaefdb2b48c7c0.png) | At most two counters; show the reward before the task | ⭐ XP and 🔥 streak chips only; "+15 XP" pill on every goal |
+| [Widget whose pills are the meters (Dribbble)](https://cdn.dribbble.com/userupload/15681923/file/original-33ee069e62d876cf9389b0388d477b1f.jpg) | A widget that says one thing per pet | One status word per friend, coloured by the need |
+| [Widget with first-person words (Dribbble)](https://cdn.dribbble.com/userupload/14232060/file/still-d6ced93e5ad8862e1219304c3b0f4dc7.png) | Speak as the pet | "Peachy: I smell funny. Bath?" |
+| [“Feed me!” widget with mood tint (Dribbble)](https://cdn.dribbble.com/userupload/47691041/file/ac3615284f178e32d653b2cbfc726ca5.png) | The face carries the mood | Widget portraits are posed (hungry, sad, bored, stuffed, in love) and wear dirt and weight |
+
+Left out on purpose: pets that die, get sick or run away; streak-loss pop-ups; shops and several currencies; loot boxes; walls of stats; notifications that nag.
+
+Numbers: food drops 4.5 points an hour, cleanliness 2.6, fun 3.5, so a full friend gets peckish in about 7 hours and grubby in about 10. Weight goes up only when you feed a full tummy (+9) or give treats; ten jumps take off 16. XP per action is capped per day (feeding 16, baths 24, play 20, workouts 30, home-screen pats 10). Levels start at 15·n·(n−1) XP.
+
 ---
 
 ## Sources

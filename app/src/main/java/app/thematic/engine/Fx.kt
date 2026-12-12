@@ -13,7 +13,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR }
+enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR, BUBBLE }
 
 class Particle {
     var kind = FxKind.HEART
@@ -201,6 +201,18 @@ class Fx {
                 fill.color = withA(0xFF7CC8FF.toInt(), a); c.drawPath(path, fill)
                 fill.color = withA(0xFFFFFFFF.toInt(), a * 0.8f); c.drawCircle(-0.06f, 0.08f, 0.05f, fill)
                 c.restore()
+            }
+            FxKind.BUBBLE -> {
+                // a soap bubble: thin rim, rainbow-ish sheen, a white glint; pops at the end
+                val pop = ((p.life / p.max - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                val r = s * 0.5f * (1f + pop * 0.3f)
+                fill.color = withA(0xFFDDF4FF.toInt(), a * 0.35f * (1f - pop)); c.drawCircle(p.x, p.y, r, fill)
+                stroke.color = withA(0xFF8FD3FF.toInt(), a * (1f - pop)); stroke.strokeWidth = r * 0.12f
+                c.drawCircle(p.x, p.y, r, stroke)
+                stroke.color = withA(0xFFFFB8E0.toInt(), a * 0.6f * (1f - pop)); stroke.strokeWidth = r * 0.08f
+                rect.set(p.x - r * 0.82f, p.y - r * 0.82f, p.x + r * 0.82f, p.y + r * 0.82f)
+                c.drawArc(rect, 20f, 70f, false, stroke)
+                fill.color = withA(0xFFFFFFFF.toInt(), a * 0.9f * (1f - pop)); c.drawCircle(p.x - r * 0.35f, p.y - r * 0.38f, r * 0.17f, fill)
             }
             FxKind.EXCLAIM, FxKind.QUESTION, FxKind.DOTS -> {
                 val pop = (p.life / 0.18f).coerceAtMost(1f)
