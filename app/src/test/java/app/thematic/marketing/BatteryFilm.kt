@@ -269,6 +269,7 @@ class BatteryFilm {
         val c = Canvas(bmp)
         val n = (secs * fps).toInt()
         var homeAt = -1f
+        val lastY = HashMap<String, Float>(); val lastDy = HashMap<String, Float>(); val lastMode = HashMap<String, Mode>()
         for (f in 0 until n) {
             val t = f / fps.toFloat()
             for ((i, ev) in events.withIndex()) if (!fired[i] && t >= ev.first) { ev.second(); fired[i] = true }
@@ -289,6 +290,16 @@ class BatteryFilm {
             c.restore()
             FileOutputStream(File(out, "f%04d.png".format(f))).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             e.step(1f / 60f); e.step(1f / 60f)
+            // sound cues: a bounce is a fall that turns upward; a landing is a fall that ends
+            for (q in e.pets) {
+                val id = q.member.name
+                val dy = q.y - (lastY[id] ?: q.y)
+                val was = lastMode[id]
+                if (q.mode == Mode.FALL && (lastDy[id] ?: 0f) > 2f && dy < -2f) cues.append("bounce %.2f %s %.0f\n".format(t, id, q.x))
+                if (was == Mode.FALL && q.mode != Mode.FALL) cues.append("land %.2f %s %.0f\n".format(t, id, q.x))
+                if (was != Mode.CLIMB && q.mode == Mode.CLIMB) cues.append("climb %.2f %s\n".format(t, id))
+                lastY[id] = q.y; lastDy[id] = dy; lastMode[id] = q.mode
+            }
             if (t > 9.5f && homeAt < 0 && e.pets.all { it.mode == Mode.PERCH && !it.travel && hypot(it.x - it.homeX, it.y - it.homeY) < 12f * w.dp }) {
                 homeAt = t; cues.append("home %.2f\n".format(t))
             }

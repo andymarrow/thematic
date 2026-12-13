@@ -1,10 +1,10 @@
 """Builds the "8% battery" reel.
 
 1. Frames:  ./gradlew :app:testDebugUnitTest --tests app.thematic.marketing.BatteryFilm  (app/screenshots/film-battery)
-2. Voice:   KOKORO_DIR=~/.claude/skills/video-studio/models python voice.py vo/script.json   (video-studio skill)
-3. Music:   python music.py           (original, synthesised)
-4. Sound:   python sfx.py render sfx.json sfx.wav --duration 18 --key "C major"
-5. This:    python make.py            captions burned in, then mix.py puts voice, music and sound on it
+2. Music:   python music.py           (original, synthesised toy instruments)
+3. Sound:   python foley.py           (cartoon effects placed from the film's cue log)
+4. This:    python make.py            captions burned in, then the video-studio skill's mix.py adds music and sound
+No voice, on purpose.
 Output: marketing/out/battery-8.mp4
 """
 import os, subprocess
@@ -83,9 +83,9 @@ def main():
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", os.path.join(TMP, "f%04d.png"),
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", SILENT], check=True)
     subprocess.run([PY, os.path.join(SKILL, "scripts/mix.py"), "--video", SILENT,
-                    "--voice-cues", os.path.join(HERE, "vo/cues.json"),
                     "--music", os.path.join(HERE, "music.wav"),
-                    "--sfx", os.path.join(HERE, "sfx.wav"), "-o", OUT], check=True)
+                    "--sfx", os.path.join(HERE, "sfx.wav"), "--levels", "music=-17,sfx=-16",
+                    "--duck-under-sfx", "1", "-o", OUT], check=True)
     print(OUT)
 
 
