@@ -25,6 +25,9 @@ class PhoneSet {
 
     // ------------------------------------------------------------------ the phone
     val W = 1080f; val H = 2400f
+    /** Which home-screen page: the apps shuffle and the page dots move, so a swipe reads as a new page. */
+    var page = 0
+    var pages = 1
     private val wallpaper = 0xFF2E2742.toInt()
     private val icons = listOf(
         "Messages" to 0xFF7BC4A4, "Camera" to 0xFF6F7FD8, "Music" to 0xFFEF7A8D, "Photos" to 0xFFF4C150,
@@ -160,12 +163,18 @@ class PhoneSet {
         c.drawText("Sunday, December 13", W / 2, 730f, p)
         // apps
         p.textSize = 36f
-        for ((i, ic) in icons.withIndex()) {
+        for (i in icons.indices) {
+            val ic = icons[(i + page * 3) % icons.size]
             val r = iconRect(i); p.color = ic.second.toInt(); c.drawRoundRect(r, 46f, 46f, p); glyph(c, ic.first, r)
             p.color = 0xFFFFFFFF.toInt(); p.typeface = body; p.textSize = 36f; p.textAlign = Paint.Align.CENTER
             c.drawText(ic.first, r.centerX(), r.bottom + 52f, p)
         }
         for ((i, ic) in dock.withIndex()) { val r = dockRect(i); p.color = ic.second.toInt(); c.drawRoundRect(r, 46f, 46f, p); glyph(c, ic.first, r) }
+        // page dots
+        if (pages > 1) for (k in 0 until pages) {
+            p.color = if (k == page) 0xFFFFFFFF.toInt() else 0x66FFFFFF
+            c.drawCircle(W / 2 + (k - (pages - 1) / 2f) * 30f, 1950f, if (k == page) 9f else 7f, p)
+        }
         // search pill and gesture bar
         p.color = 0xFF453C5E.toInt(); c.drawRoundRect(RectF(80f, 2190f, 1000f, 2300f), 55f, 55f, p)
         p.color = 0xFFB9B0CF.toInt(); p.textSize = 40f; p.textAlign = Paint.Align.LEFT; c.drawText("Search", 150f, 2259f, p)

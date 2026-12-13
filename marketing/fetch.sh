@@ -15,3 +15,4 @@ for slug in 3-pop-sounds squeak-toy-sounds childrens-xylophone funny-comic-carto
   (cd "assets/sfx/$slug" && for z in *.zip; do [ -f "$z" ] && unzip -oq "$z"; done; true)
 done
 python3 ~/.claude/skills/video-studio/scripts/beats.py assets/music/Monkeys_Spinning_Monkeys.mp3 --json assets/music/Monkeys_Spinning_Monkeys.beats.json
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/swishes-sound-pack assets/sfx
