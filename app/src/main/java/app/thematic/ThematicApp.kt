@@ -3,6 +3,7 @@ package app.thematic
 import android.app.Application
 import app.thematic.core.Care
 import app.thematic.core.Store
+import app.thematic.net.Account
 import app.thematic.system.SquadWidget
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -14,6 +15,7 @@ class ThematicApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
+        Account.init(this)
         // the home-screen widget follows care, the squad and the look
         Care.onChanged = { SquadWidget.refreshSoon(this) }
         MainScope().launch {

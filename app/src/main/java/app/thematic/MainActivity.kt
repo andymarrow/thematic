@@ -9,6 +9,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.lifecycleScope
 import app.thematic.core.Store
+import app.thematic.net.Account
+import app.thematic.net.SignIn
+import app.thematic.net.Supa
 import app.thematic.system.KeepOn
 import app.thematic.ui.App
 import app.thematic.ui.ThematicTheme
@@ -29,10 +32,18 @@ class MainActivity : ComponentActivity() {
     private fun takeRoute(intent: android.content.Intent?) {
         intent?.getStringExtra(EXTRA_ROUTE)?.let { Store.openRoute.value = it }
         intent?.removeExtra(EXTRA_ROUTE)
+        // back from the browser after signing in
+        val data = intent?.data
+        if (Supa.isReturn(data)) {
+            intent?.data = null
+            Store.openRoute.value = "tab:collect"
+            lifecycleScope.launch { SignIn.finish(data!!) }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Store.init(this)
+        Account.init(this)
         if (savedInstanceState == null) takeRoute(intent)
         Themes.current = Themes.of(Store.settings.value.theme)
         applyBars()

@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Supabase project for sign-in and collecting. Set in local.properties (never committed):
+//   supabase.url=https://<project>.supabase.co
+//   supabase.anonKey=<the project's publishable or anon key>
+// Left empty, the app builds and runs with collecting switched off.
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+fun setting(name: String): String =
+    (localProps.getProperty(name) ?: providers.gradleProperty(name).orNull ?: "").trim().replace("\"", "")
 
 android {
     namespace = "app.thematic"
@@ -15,6 +27,8 @@ android {
         versionCode = 13
         versionName = "0.7.1"
         vectorDrawables { useSupportLibrary = true }
+        buildConfigField("String", "SUPABASE_URL", "\"${setting("supabase.url")}\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"${setting("supabase.anonKey")}\"")
     }
 
     signingConfigs {
