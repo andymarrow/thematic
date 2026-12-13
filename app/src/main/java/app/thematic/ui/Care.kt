@@ -11,6 +11,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -260,6 +262,19 @@ private fun StreakCard(p: app.thematic.core.Progress) {
                     },
                     style = Type.small, color = Ink.onStrong.copy(alpha = 0.75f),
                 )
+            }
+            // a streak worth showing off
+            if (streak >= 3) {
+                val share = LocalShare.current
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(Ink.onStrong.copy(alpha = 0.1f))
+                        .clickable {
+                            val who = Store.settings.value.squad.firstNotNullOfOrNull { it.member } ?: Packs.all.first().members.first()
+                            share(app.thematic.share.ShareCard.Achievement(app.thematic.share.Win.STREAK, streak, who, time = System.currentTimeMillis()))
+                        }
+                        .testTag("share-streak"),
+                    contentAlignment = Alignment.Center,
+                ) { ShareGlyph(Ink.onStrong) }
             }
         }
         Spacer(Modifier.height(16.dp))

@@ -130,6 +130,7 @@ fun Gallery() {
                 Text("Pick a pack. They'll hang off your battery, nap on the clock, deliver your notifications and sit on your apps.", style = Type.body, color = Ink.soft)
                 SpacerH(14.dp)
                 if (settings.packId != null && settings.squad.isNotEmpty()) LiveCard(settings.packId!!)
+                SoulBanner(Modifier.padding(bottom = 6.dp))
             }
         }
         item(span = StaggeredGridItemSpan.FullLine) {

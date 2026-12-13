@@ -40,6 +40,7 @@ class CharacterRenderer {
         val pose = hatPose ?: return
         val hat = pose.hat ?: look.hat
         if (hat == Hat.NONE) return
+        if (hat == Hat.EARMUFFS && look.breed != null) { animalMuffs(c, look, cx, top, width, rot); return }
         val g = geo(Species.CAT)
         poolIdx = 0; pieceIdx = 0
         back.clear(); front.clear()
@@ -66,6 +67,39 @@ class CharacterRenderer {
             if (p.ink) { line.color = if (soft) tonal(p.color) else ink; line.strokeWidth = ow; c.drawPath(p.path!!, line) }
         }
         drawHatDetails(c, look, g, pose, ink, ow, true)
+        c.restore()
+    }
+
+    /** Earmuffs on a real animal: over the base of standing ears, or over the floppy ones at the sides. */
+    private fun animalMuffs(c: Canvas, look: Look, cx: Float, top: Float, w: Float, rot: Float) {
+        val ears = look.breed?.ears
+        val hang = ears == Ears.DROP || ears == Ears.FLOP || ears == Ears.FLUFFY || ears == Ears.LOP || ears == Ears.FOLD
+        val ex = if (hang) w * 0.5f else w * 0.35f
+        val ey = if (hang) w * 0.34f else w * 0.08f
+        val rad = w * 0.125f
+        val sticker = look.style == ArtStyle.STICKER && !hatPixel
+        val ink = if (look.style == ArtStyle.LINE) 0xFF5B4636.toInt() else look.outline
+        val ow = w * if (hatPixel) 0.06f else 0.03f
+        c.save()
+        c.translate(cx, top)
+        c.rotate(rot)
+        val band = Path().apply { moveTo(-ex, ey); quadTo(0f, -w * if (hang) 0.32f else 0.2f, ex, ey) }
+        val oldCap = line.strokeCap
+        line.strokeCap = Paint.Cap.ROUND
+        if (sticker) {
+            line.color = 0xFFFFFFFF.toInt(); line.strokeWidth = w * 0.05f + w * 0.09f
+            c.drawPath(band, line)
+            fill.color = 0xFFFFFFFF.toInt()
+            for (s in intArrayOf(-1, 1)) c.drawCircle(s * ex, ey, rad + w * 0.05f, fill)
+        }
+        line.color = Colors.darken(look.hatColor, 0.3f); line.strokeWidth = w * 0.05f
+        c.drawPath(band, line)
+        for (s in intArrayOf(-1, 1)) {
+            fill.color = look.hatColor; c.drawCircle(s * ex, ey, rad, fill)
+            fill.color = Colors.mix(look.hatColor, 0xFFFFFFFF.toInt(), 0.45f); c.drawCircle(s * ex - rad * 0.28f, ey - rad * 0.3f, rad * 0.32f, fill)
+            if (look.style != ArtStyle.SOFT || hatPixel) { line.color = ink; line.strokeWidth = ow; c.drawCircle(s * ex, ey, rad, line) }
+        }
+        line.strokeCap = oldCap
         c.restore()
     }
 

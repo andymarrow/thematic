@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -98,6 +99,8 @@ import app.thematic.core.Care
 import app.thematic.core.CareResult
 import app.thematic.core.CareState
 import app.thematic.core.Memory
+import app.thematic.share.ShareCard
+import app.thematic.share.Win
 import app.thematic.core.Need
 import app.thematic.core.Snack
 import app.thematic.core.Toy
@@ -147,6 +150,7 @@ fun CareDetail(id: String, start: String? = null) {
     remember(engine) { engine.config = engine.config.copy(disabled = setOf(Act.SLEEP)); 0 }
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
+    val share = LocalShare.current
 
     var mode by rememberSaveable { mutableStateOf(start?.let { runCatching { Need.valueOf(it) }.getOrNull() } ?: c.mostUrgent() ?: Need.FOOD) }
     var scrub by remember { mutableFloatStateOf(0f) }
@@ -287,6 +291,7 @@ fun CareDetail(id: String, start: String? = null) {
                 engine, c, tint, mode, scrub, rinsing, foam, foamAlpha.value, reps, burstId, burst, levelUp,
                 onRub = ::rub,
                 onLevelShown = { levelUp = null },
+                onShareLevel = { lv -> share(ShareCard.Achievement(Win.LEVEL, lv, member, time = System.currentTimeMillis())) },
             )
             SpacerH(16.dp)
             Gauges(c, mode) { mode = it }
@@ -332,6 +337,12 @@ private fun Header(member: Member, c: CareState, tint: Color, onBack: () -> Unit
                 Text("${c.xp - from}/${to - from} XP", style = Type.tiny, color = Ink.soft)
             }
         }
+        val share = LocalShare.current
+        ShareButton {
+            val days = if (c.born <= 0L) 1 else ((System.currentTimeMillis() - c.born) / 86_400_000L).toInt() + 1
+            share(ShareCard.Character(member, c.level, days))
+        }
+        SpacerW(8.dp)
         StreakChip()
     }
 }
@@ -371,7 +382,7 @@ fun StreakChip(modifier: Modifier = Modifier) {
 private fun Stage(
     engine: Engine, c: CareState, tint: Color, mode: Need, scrub: Float, rinsing: Boolean, foam: List<Offset>, foamAlpha: Float, reps: Int,
     burstId: Int, burst: CareResult?, levelUp: Int?,
-    onRub: (Offset, Float) -> Unit, onLevelShown: () -> Unit,
+    onRub: (Offset, Float) -> Unit, onLevelShown: () -> Unit, onShareLevel: (Int) -> Unit = {},
 ) {
     val density = LocalDensity.current.density
     val shape = Shapes.r(30)
@@ -417,8 +428,15 @@ private fun Stage(
             levelUp != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
             enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(), exit = fadeOut(),
         ) {
-            Tag("⭐  Level ${levelUp ?: 1}!", Ink.sun, modifier = Modifier.scale(1.3f))
-            LaunchedEffect(levelUp) { delay(2600); onLevelShown() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Tag("⭐  Level ${levelUp ?: 1}!", Ink.sun, modifier = Modifier.scale(1.3f))
+                SpacerW(18.dp)
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(Ink.sun).squishy { levelUp?.let(onShareLevel) }.testTag("share-level"),
+                    contentAlignment = Alignment.Center,
+                ) { ShareGlyph(Ink.onSun, Modifier.scale(0.85f)) }
+            }
+            LaunchedEffect(levelUp) { delay(4200); onLevelShown() }
         }
     }
 }
@@ -786,7 +804,15 @@ private fun BoxScope.MemorySheet(member: Member, shown: Pair<Memory, Boolean>?, 
                 if (fresh) { Tag("✨  New memory", Ink.sun, modifier = Modifier.scale(1.2f)); SpacerH(16.dp) }
                 Polaroid(member, m, Care.get(member.id).memories[m.id] ?: System.currentTimeMillis(), tint, Modifier.rotate(-2f), big = true, story = m.told(member.name)) {}
                 SpacerH(22.dp)
-                ToyButton("Keep it", Modifier.width(200.dp), color = Ink.sun, textColor = Ink.onSun, onClick = onClose)
+                val share = LocalShare.current
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ToyButton("Share", Modifier.width(140.dp).testTag("share-memory"), color = Ink.card, textColor = Ink.ink) {
+                        val at = Care.get(member.id).memories[m.id] ?: System.currentTimeMillis()
+                        onClose()
+                        share(ShareCard.Keepsake(member, m, at))
+                    }
+                    ToyButton("Keep it", Modifier.width(140.dp), color = Ink.sun, textColor = Ink.onSun, onClick = onClose)
+                }
             }
             if (fresh) ConfettiBurst(m.id, Modifier.fillMaxSize())
         }

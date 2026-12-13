@@ -112,7 +112,9 @@ fun App() {
         if (r.startsWith("tab:")) nav.popBackStack("main", inclusive = false)
         else nav.navigate(r) { popUpTo("main"); launchSingleTop = true }
     }
-    CompositionLocalProvider(LocalNav provides nav, LocalApps provides apps) {
+    var sharing by remember { mutableStateOf<app.thematic.share.ShareCard?>(null) }
+    CompositionLocalProvider(LocalNav provides nav, LocalApps provides apps, LocalShare provides { sharing = it }) {
+      Box(Modifier.fillMaxSize()) {
         NavHost(
             controller, startDestination = start,
             modifier = Modifier.fillMaxSize().background(Ink.cream),
@@ -131,7 +133,10 @@ fun App() {
             ) { e ->
                 Page("care") { CareDetail(e.arguments?.getString("id") ?: "", e.arguments?.getString("mode")) }
             }
+            composable("soul") { Page("soul") { SoulQuiz() } }
         }
+        ShareSheet(sharing) { sharing = null }
+      }
         // A slide is on while two pages are showing. When it ends (or a move turned out to go
         // nowhere), whatever waited goes next. If a slide ever ran on far too long, waiting
         // moves go ahead anyway rather than leave the app unresponsive.

@@ -2,6 +2,8 @@ package app.thematic.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -96,7 +99,7 @@ fun PersonalityAndFriends(member: Member, tint: Color) {
         when {
             !inSquad -> Text("Add ${member.name} to your squad and they'll start making friends.", style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 4.dp))
             others.isEmpty() -> Text("${member.name} is on their own. Add a friend from any pack and they'll hang out.", style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 4.dp))
-            else -> for ((o, b) in others) FriendRow(o, b, tint)
+            else -> for ((o, b) in others) FriendRow(o, b, tint, member)
         }
     }
 
@@ -121,8 +124,16 @@ fun PersonalityAndFriends(member: Member, tint: Color) {
             )
         }
         val now = System.currentTimeMillis()
+        val share = LocalShare.current
         for ((l, times) in lines) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Top) {
+            val a = Packs.member(l.a); val b = Packs.member(l.b)
+            val kind = app.thematic.engine.Together.entries.firstOrNull { it.emoji == l.emoji }
+            val card = if (a != null && b != null && kind != null) app.thematic.share.ShareCard.Moment(a, b, kind, l.text, l.time) else null
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp).clip(Shapes.r(12))
+                    .then(if (card != null) Modifier.clickable { share(card) } else Modifier),
+                verticalAlignment = Alignment.Top,
+            ) {
                 Box(
                     Modifier.size(32.dp).clip(CircleShape).background(lerp(Ink.cream, tint, 0.3f)),
                     contentAlignment = Alignment.Center,
@@ -132,13 +143,14 @@ fun PersonalityAndFriends(member: Member, tint: Color) {
                     Text(l.text, style = Type.small, color = Ink.ink)
                     Text(ago(now - l.time) + if (times > 1) "  ·  ×$times" else "", style = Type.tiny, color = Ink.soft)
                 }
+                if (card != null) { SpacerW(8.dp); ShareGlyph(Ink.soft, Modifier.padding(top = 6.dp).scale(0.8f)) }
             }
         }
     }
 }
 
 @Composable
-private fun FriendRow(o: Member, b: Care.Bond, tint: Color) {
+private fun FriendRow(o: Member, b: Care.Bond, tint: Color, me: Member? = null) {
     val rel = Social.relation(b.value, b.fights, b.times)
     val relColor = when (rel) {
         "Best friends" -> Ink.accent
@@ -161,6 +173,16 @@ private fun FriendRow(o: Member, b: Care.Bond, tint: Color) {
                 Text(o.name, style = Type.body, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 SpacerW(8.dp)
                 Text(rel, style = Type.tiny, color = Ink.readable(relColor, Ink.card), maxLines = 1)
+                if (rel == "Best friends" && me != null) {
+                    val share = LocalShare.current
+                    SpacerW(6.dp)
+                    Box(
+                        Modifier.size(28.dp).clip(CircleShape)
+                            .clickable { share(app.thematic.share.ShareCard.Achievement(app.thematic.share.Win.BEST_FRIENDS, b.value, me, o, time = System.currentTimeMillis())) }
+                            .testTag("share-bff"),
+                        contentAlignment = Alignment.Center,
+                    ) { ShareGlyph(Ink.readable(relColor, Ink.card), Modifier.scale(0.75f)) }
+                }
             }
             SpacerH(5.dp)
             BondBar(b.value, relColor)
