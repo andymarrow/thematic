@@ -40,7 +40,7 @@ enum class Act(val label: String) {
     THINK("Thinking"), STRETCH("Stretching"), YAWN("Yawning"), PLAY("Playing"), GIGGLE("Giggling"),
     SIGN("Holding a sign"), DELIVER("Delivering"), SURPRISED("Surprised"), SAD("Sad"), SPIN("Spinning"),
     SWAT("Batting the camera"), PEEK("Peeking"), READ("Reading"), SIP("Coffee break"), STUCK("Help, I fell!"),
-    BATH("Bath time"), WORKOUT("Working out"), STUFFED("Too full"),
+    BATH("Bath time"), WORKOUT("Working out"), STUFFED("Too full"), GIFT("Showing off a gift"),
     // together with a friend
     KICK("Playing football"), STIR("Cooking"), TASTE("Tasting"), HUG("Hugging"), CHASE("Playing tag"),
     HIGHFIVE("High five"), CHAT("Chatting"), SULK("Sulking"), POUR("Making coffee"),
@@ -154,6 +154,11 @@ class Pet(var member: Member, val index: Int) {
     var balloon = 0f                 // 0..1 balloon inflated (floating home)
     var floatX = 0f; var floatY = 0f
     var flyCape = false              // heroes fly instead of floating
+    var flyWings = false             // winged animals fly with real wingbeats
+    var floatD = 0f                  // how far the flight still has to go (px)
+    var nextGift = 0.0               // engine clock: when the gift next shows
+    var giftAlpha = 1f              // a blink fades the creature out and back
+    var giftStep = 0                 // one-off moments inside a gift (the bolt lands, the stars puff)
     var homeSize = 120f
     var homeSurf = Surf.FLOOR
     var homeId: String? = null

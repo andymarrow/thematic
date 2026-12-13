@@ -12,6 +12,7 @@ import app.thematic.character.Packs
 import app.thematic.character.Spot
 import app.thematic.engine.Anchor
 import app.thematic.engine.AnchorKind
+import app.thematic.engine.Act
 import app.thematic.engine.AtHome
 import app.thematic.engine.Engine
 import app.thematic.engine.Mode
@@ -359,6 +360,74 @@ class MotionTest {
             assertTrue("$id never spins upside down in the air ($maxTilt)", maxTilt <= 30f)
             assertTrue("$id climbed", climbed > 0)
             assertTrue("$id walks up the wall, not hanging off it ($hung of $climbed)", hung == 0)
+        }
+    }
+
+    /**
+     * Gifts on the phone: a winged cat floats down when dropped and flies home instead of climbing,
+     * hovers when it shows off; the storm samoyed calls one bolt beside it; the starry cat blinks.
+     */
+    @Test
+    fun giftMoves() {
+        app.thematic.character.Wilds.variant = { 1 to false }
+        try {
+            val cols = 10
+            val film = Bitmap.createBitmap(cols * 240, 5 * 300, Bitmap.Config.ARGB_8888)
+            val fc = Canvas(film)
+            fc.drawColor(0xFF15181C.toInt())
+            fun shot(e: Engine, p: app.thematic.engine.Pet, row: Int, col: Int, label: String, dy: Float = 50f) {
+                val f = frame(e)
+                val cx = p.x.toInt(); val cy = (p.y - dy).toInt()
+                fc.drawBitmap(crop(f, Rect(cx - 120, cy - 140, cx + 120, cy + 140), 1f), col * 240f, row * 300f, null)
+                ink.color = 0xFFFFFFFF.toInt(); ink.textSize = 20f
+                fc.drawText(label, col * 240f + 8f, row * 300f + 292f, ink)
+            }
+            // ---- Skye: dropped, floats down; flies home
+            val w = world()
+            val e = engine(w, "wild.skye" to Spot.SIGNAL)
+            val p = e.pets[0]
+            e.pickUp(p, p.x, p.y - 30f)
+            for (i in 0 until 30) { e.dragTo(p, 900f - i * 12f, 300f + i * 30f); e.step(dt) }
+            e.release(p, -200f, -100f)
+            var col = 0
+            var fallFrames = 0
+            for (i in 0 until 300) {
+                e.step(dt)
+                if (p.mode == Mode.FALL) { fallFrames++; if (i % 6 == 0 && col < cols) shot(e, p, 0, col++, "floats down") }
+                if (p.mode != Mode.FALL && i > 20) break
+            }
+            col = 0
+            var flew = 0; var climbed = 0; var last = -100
+            for (i in 0 until 60 * 20) {
+                e.step(dt)
+                if (p.mode == Mode.FLOAT) { flew++; if (i - last > 6 && col < cols) { last = i; shot(e, p, 1, col++, "flies home") } }
+                if (p.mode == Mode.CLIMB) climbed++
+                if (!p.travel && p.mode == Mode.PERCH && abs(p.x - p.homeX) < 4f && abs(p.y - p.homeY) < 4f && i > 60) break
+            }
+            // ---- Skye on the clock: a hover
+            val e2 = engine(world(), "wild.skye" to Spot.CLOCK)
+            val p2 = e2.pets[0]
+            e2.perform(p2, Act.GIFT, 3.4f)
+            col = 0
+            for (i in 0 until 200) { e2.step(dt); if (i % 20 == 0 && col < cols) shot(e2, p2, 2, col++, "hover", 70f) }
+            // ---- Nimbus: thunder
+            val e3 = engine(world(), "wild.nimbus" to Spot.CLOCK)
+            val p3 = e3.pets[0]
+            e3.perform(p3, Act.GIFT, 3.4f)
+            col = 0
+            for (i in 0 until 204) { e3.step(dt); if (i % 20 == 0 && col < cols) shot(e3, p3, 3, col++, "thunder", 80f) }
+            // ---- Nyx: blink
+            val e4 = engine(world(), "wild.nyx" to Spot.CLOCK)
+            val p4 = e4.pets[0]
+            e4.perform(p4, Act.GIFT, 2.6f)
+            col = 0
+            for (i in 0 until 160) { e4.step(dt); if (i % 16 == 0 && col < cols) shot(e4, p4, 4, col++, "blink") }
+            save("motion-9-gifts", film, 1f)
+            assertTrue("Skye floated down slowly ($fallFrames frames)", fallFrames > 20)
+            assertTrue("Skye flew home ($flew frames)", flew > 10)
+            assertTrue("Skye never climbed ($climbed)", climbed == 0)
+        } finally {
+            app.thematic.character.Wilds.variant = { null }
         }
     }
 }

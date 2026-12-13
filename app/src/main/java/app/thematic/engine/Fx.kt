@@ -13,7 +13,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR, BUBBLE, BALLOON }
+enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR, BUBBLE, BALLOON, FLOWER }
 
 class Particle {
     var kind = FxKind.HEART
@@ -186,6 +186,25 @@ class Fx {
                 fill.color = withA(0xFFF4F0FA.toInt(), a * 0.55f * (1f - t))
                 val r = s * (0.22f + t * 0.3f)
                 c.drawCircle(p.x, p.y, r, fill)
+            }
+            FxKind.FLOWER -> {
+                // a little flower pops up from the ground, then wilts away
+                val t = p.life / p.max
+                val grow = Companion.easeOutBack((t / 0.18f).coerceAtMost(1f))
+                c.save(); c.translate(p.x, p.y); c.scale(s * grow, s * grow)
+                fill.color = withA(if (p.color != 0) p.color else 0xFFFFF4F0.toInt(), a)
+                for (k in 0 until 5) {
+                    val an = k * 1.2566f - 1.5708f
+                    c.drawCircle(cos(an) * 0.2f, sin(an) * 0.2f, 0.17f, fill)
+                }
+                stroke.color = withA(0xFF8E6E5A.toInt(), a * 0.7f); stroke.strokeWidth = 0.05f
+                for (k in 0 until 5) {
+                    val an = k * 1.2566f - 1.5708f
+                    c.drawCircle(cos(an) * 0.2f, sin(an) * 0.2f, 0.17f, stroke)
+                }
+                fill.color = withA(0xFFF6C443.toInt(), a)
+                c.drawCircle(0f, 0f, 0.11f, fill)
+                c.restore()
             }
             FxKind.SNOW -> {
                 fill.color = withA(0xFFFFFFFF.toInt(), a)

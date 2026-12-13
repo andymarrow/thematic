@@ -106,6 +106,8 @@ data class Look(
     val wear: List<Worn> = emptyList(),
     /** A real animal (cat, dog, capybara...) instead of a round chibi body. */
     val breed: Breed? = null,
+    /** How grown up a collected creature is: 0 little, 1 grown (everyone else), 2 mighty. */
+    val form: Int = 1,
 ) {
     fun wears(w: Wear) = wear.any { it.wear == w }
     fun worn(w: Wear) = wear.firstOrNull { it.wear == w }
@@ -156,6 +158,10 @@ class Pose {
     var legSwing = 0f        // sideways lag of dangling legs (units)
     var splay = 0f           // 0..1 animals: legs spread out like a little parachute (falling)
     var headLevel = 0f       // 0..1 animals: the head stays level whatever the body does (walking up a wall)
+    var fly = 0f             // 0..1 winged animals: in the air, legs tucked, wings out
+    var flap = 0f            // wing beat phase (radians)
+    var flapAmt = 0f         // 0 glide (wings held out) .. 1 full beats
+    var gift = 0f            // 0..1 a creature's gift showing (thunder, blink, frost...)
     var wind = 0f            // capes & scarves trail this way (local x, -1..1)
     var windUp = 0f          // 0..1 capes lift (flying, falling)
 
@@ -168,7 +174,7 @@ class Pose {
         prop = Prop.NONE; propIcon = null; propText = null; propTint = 0
         hat = null; alpha = 1f; holding = false; shiver = 0f; sweat = 0f; dirt = 0f; chub = 0f
         gripL = false; gripR = false; gripFront = 0; dangle = 0f; legSwing = 0f; wind = 0f; windUp = 0f
-        splay = 0f; headLevel = 0f
+        splay = 0f; headLevel = 0f; fly = 0f; flap = 0f; flapAmt = 0f; gift = 0f
     }
 
     fun copyFrom(o: Pose) {
@@ -181,7 +187,7 @@ class Pose {
         dirt = o.dirt; chub = o.chub
         gripL = o.gripL; gLX = o.gLX; gLY = o.gLY; gripR = o.gripR; gRX = o.gRX; gRY = o.gRY
         gripFront = o.gripFront; dangle = o.dangle; legSwing = o.legSwing; wind = o.wind; windUp = o.windUp
-        splay = o.splay; headLevel = o.headLevel
+        splay = o.splay; headLevel = o.headLevel; fly = o.fly; flap = o.flap; flapAmt = o.flapAmt; gift = o.gift
     }
 }
 

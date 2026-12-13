@@ -589,6 +589,7 @@ object Packs {
     val all: List<Pack> = v07 + classic.take(1) + v05 + classic.drop(1)
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
-    fun member(id: String): Member? = all.firstNotNullOfOrNull { p -> p.members.firstOrNull { it.id == id } }
+    fun member(id: String): Member? =
+        if (Wilds.isWild(id)) Wilds.member(id) else all.firstNotNullOfOrNull { p -> p.members.firstOrNull { it.id == id } }
     val allMembers: List<Member> get() = all.flatMap { it.members }
 }

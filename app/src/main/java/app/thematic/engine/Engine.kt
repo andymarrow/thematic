@@ -897,6 +897,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.mode = Mode.PERCH; p.modeT = 0f
         val goal = Goal(p.homeSurf, p.homeX, p.homeY, p.homeId)
         if (p.legs > 26 || p.tripT > 40f) { note?.invoke("float ${p.member.name} (long way)"); startFloat(p); return }
+        if (winged(p) && p.surface != Surf.CEIL && hypot(goal.x - p.x, goal.y - p.y) > 70f * dp) { startFloat(p); return }
         val near = 3f * dp
         // "on the bar" but nowhere near it (home moved while they were busy): let go and find the way from where they are
         if (p.surface == Surf.CEIL && abs(p.y - (world.ceilY() + hangLen(p))) > 40f * dp) { letGo(p); return }
@@ -1304,12 +1305,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Heroes fly. Everyone else ties on a balloon. */
     private fun hasCape(p: Pet) = app.thematic.character.Outfits.hasCape(p.look)
+    private fun gift(p: Pet) = p.look.breed?.gift ?: app.thematic.character.Gift.NONE
+    private fun winged(p: Pet) = p.look.breed?.winged == true
 
     private fun startFloat(p: Pet) {
         p.mode = Mode.FLOAT; p.modeT = 0f
         freePaws(p)
         p.balloon = 0f
         p.flyCape = hasCape(p)
+        p.flyWings = !p.flyCape && winged(p)
         floatTarget(p)
         p.vx = 0f; p.vy = 0f
         p.surface = Surf.AIR
@@ -1322,6 +1326,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun stepFloat(p: Pet, dt: Float) {
+        if (p.flyWings) { stepWings(p, dt); return }
         if (!p.flyCape && p.balloon < 1f) {
             // blowing it up first
             p.balloon = min(1f, p.balloon + dt * 1.6f)
@@ -1361,6 +1366,58 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 else -> { p.surface = p.homeSurf; p.surfId = p.homeId; p.mode = Mode.PERCH; p.modeT = 0f; p.legWait = 0.1f; p.kick(1.6f) }
             }
         }
+    }
+
+
+    /** Winged flight: lift off with a few strong beats, glide most of the way, flutter down to land. */
+    private fun stepWings(p: Pet, dt: Float) {
+        floatTarget(p)
+        val dx = p.floatX - p.x; val dy = p.floatY - p.y
+        val d = hypot(dx, dy)
+        p.floatD = d
+        // a gentle arc: climb a little first, then come down onto the spot
+        val up = if (p.modeT < 0.6f) -120f * dp else 0f
+        val top = 340f * dp
+        val sp = min(top, 40f * dp + d * 2.2f)
+        if (d > 0.5f) {
+            val a = min(1f, dt * 2.6f)
+            p.vx += (dx / d * sp - p.vx) * a
+            p.vy += (dy / d * sp + up - p.vy) * a
+        }
+        p.x += p.vx * dt; p.y += p.vy * dt
+        if (abs(p.vx) > 8f * dp) p.facing = sign(p.vx)
+        p.swing += (0f - p.swing) * min(1f, dt * 3f)
+        if (d < 3f * dp || p.modeT > 12f) {
+            p.vx = 0f; p.vy = 0f; p.flyWings = false
+            if (d > 6f * dp) { p.teleport = true; return }
+            p.x = p.floatX; p.y = p.floatY
+            when (p.homeSurf) {
+                Surf.CEIL, Surf.STRIP -> {
+                    p.surface = Surf.CEIL; p.surfId = null
+                    holdBar(p, p.x, world.ceilY())
+                    p.mode = Mode.PERCH; p.modeT = 0f; p.legWait = 0.3f
+                }
+                else -> { p.surface = p.homeSurf; p.surfId = p.homeId; p.mode = Mode.PERCH; p.modeT = 0f; p.legWait = 0.1f; p.kick(1.2f) }
+            }
+        }
+    }
+
+    /** A creature shows its gift: thunder, a hover, a blink of stars... */
+    private fun useGift(p: Pet) {
+        val g = gift(p)
+        if (g == app.thematic.character.Gift.NONE) return
+        val dur = when (g) {
+            app.thematic.character.Gift.THUNDER -> 3.4f
+            app.thematic.character.Gift.RAIN -> 5f
+            app.thematic.character.Gift.BLINK -> 2.6f
+            app.thematic.character.Gift.FLY -> 3.4f
+            app.thematic.character.Gift.SPARKS -> 2.6f
+            else -> 3.6f
+        }
+        p.setAct(Act.GIFT, dur)
+        p.giftStep = 0
+        p.nextGift = clock + 50.0 + Random.nextDouble() * 70.0
+        p.kick(1.2f)
     }
 
     private val balloonPt = FloatArray(2)
@@ -1412,7 +1469,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun stepFall(p: Pet, dt: Float) {
-        val g = 2600f * dp
+        // wings catch the air: a winged creature floats down instead of dropping
+        val g = 2600f * dp * (if (winged(p)) 0.4f else 1f)
         val r = max(bodyR(p), 2f)
         val speed = hypot(p.vx, p.vy)
         val n = (speed * dt / (r * 0.45f)).toInt().coerceIn(1, 6)
@@ -1542,6 +1600,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (p.act == Act.SLEEP) {
             p.setAct(Act.SURPRISED, 1.2f)
             fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p, 14f * dp), fx.d(22f * dp)) { max = 1f }
+            return
+        }
+        if (tapCount == 1 && gift(p) != app.thematic.character.Gift.NONE && p.act != Act.GIFT && p.mode == Mode.PERCH &&
+            allowed(Act.GIFT) && Random.nextFloat() < 0.35f) {
+            useGift(p)
+            p.joy = (p.joy + 4f).coerceAtMost(100f)
+            onCare?.invoke(p, "pat")
             return
         }
         if (tapCount >= 3) {
@@ -2321,6 +2386,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun think(p: Pet) {
         val r = Random.nextFloat()
         val pers = p.member.personality
+        if (gift(p) != app.thematic.character.Gift.NONE && p.mode == Mode.PERCH && allowed(Act.GIFT)) {
+            if (p.nextGift == 0.0) p.nextGift = clock + 15.0 + Random.nextDouble() * 25.0
+            else if (clock >= p.nextGift) { useGift(p); return }
+        }
         if (p.hunger < 35f && r < 0.25f && allowed(Act.HUNGRY)) { p.setAct(Act.HUNGRY, 5f, Prop.SIGN, text = "feed me!"); return }
         if (p.joy < 25f && r < 0.2f && allowed(Act.BORED)) { p.setAct(Act.BORED, 4f); return }
         // free roam: a friend nearby? go and do something together
@@ -2567,7 +2636,41 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Act.BORED -> { fx.spawn(FxKind.PUFF, hx + p.size * 0.35f * p.facing, hy + p.size * 0.35f, p.size * 0.14f) { vx = 30f * dp * p.facing; max = 0.8f }; p.fxTimer = 2f }
             Act.THINK -> { if (p.actT < 0.3f) fx.spawn(FxKind.DOTS, hx + p.size * 0.5f, hy - p.size * 0.2f, p.size * 0.32f) { max = 2.6f }; p.fxTimer = 3f }
             Act.EXHAUSTED -> { fx.spawn(FxKind.PUFF, hx, hy, p.size * 0.12f) { vy = -20f * dp; max = 0.8f }; p.fxTimer = 2.5f }
+            Act.GIFT -> { giftFx(p); p.fxTimer = 0.12f }
             else -> p.fxTimer = 0.5f
+        }
+    }
+
+
+    private fun giftFx(p: Pet) {
+        val u = (p.actT / max(0.01f, p.actDur)).coerceIn(0f, 1f)
+        when (gift(p)) {
+            app.thematic.character.Gift.THUNDER -> if (p.giftStep == 0 && u > 0.54f) {
+                // where the bolt lands, beside it: a little burst of sparks on the ground
+                p.giftStep = 1
+                val gx = p.x + p.facing * 0.52f * p.size
+                fx.burst(FxKind.SPARK, gx, p.y - 2f * dp, p.size * 0.16f, 7, 170f * dp, intArrayOf(0xFFFFD84A.toInt(), 0xFFFFF1A8.toInt()))
+                fx.spawn(FxKind.PUFF, gx, p.y - 4f * dp, p.size * 0.16f) { vy = -30f * dp; max = 0.7f }
+            }
+            app.thematic.character.Gift.BLINK -> {
+                if (p.giftStep == 0 && u > 0.18f) { p.giftStep = 1; fx.burst(FxKind.STAR, p.headX(), p.y - bodyH(p) * 0.5f, p.size * 0.16f, 8, 150f * dp, intArrayOf(0xFFFFF1B8.toInt(), 0xFFFFD36A.toInt())) }
+                if (p.giftStep == 1 && u > 0.6f) { p.giftStep = 2; p.facing = -p.facing; fx.burst(FxKind.STAR, p.headX(), p.y - bodyH(p) * 0.5f, p.size * 0.14f, 6, 110f * dp, intArrayOf(0xFFFFF1B8.toInt(), 0xFFFFD36A.toInt())) }
+            }
+            app.thematic.character.Gift.BLOOM -> if (u < 0.85f && Random.nextFloat() < 0.4f) {
+                val fx0 = p.x + (Random.nextFloat() - 0.5f) * p.size * 1.3f
+                val col = listOf(0xFFFFF4F0.toInt(), 0xFFFFC2CF.toInt(), 0xFFFFE08A.toInt()).random()
+                fx.spawn(FxKind.FLOWER, fx0, p.y - 1f * dp, p.size * (0.14f + Random.nextFloat() * 0.06f)) { max = 2.4f; color = col }
+            }
+            app.thematic.character.Gift.SPARKS -> if (Random.nextFloat() < 0.35f) {
+                fx.spawn(FxKind.SPARK, p.x - p.facing * p.size * 0.35f, p.y - bodyH(p) * 0.4f, p.size * 0.12f) {
+                    vy = -70f * dp; vx = -p.facing * 30f * dp; max = 0.7f; color = 0xFFFFB347.toInt()
+                }
+            }
+            app.thematic.character.Gift.FLY -> if (p.giftStep == 0 && u > 0.15f) {
+                p.giftStep = 1
+                fx.spawn(FxKind.PUFF, p.x, p.y - 2f * dp, p.size * 0.18f) { max = 0.6f }
+            }
+            else -> {}
         }
     }
 
@@ -2670,6 +2773,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     po.splay = 1f
                     po.tilt = sin(p.ang) * 24f
                     po.armL = 120f + sin(t * 7f) * 30f; po.armR = 120f + cos(t * 7f) * 30f
+                    if (winged(p)) { po.fly = 1f; po.flapAmt = 1f; po.flap = t * 13f; po.tilt *= 0.4f; po.eyes = Eyes.OPEN }
                 }
                 po.pivotY = center
                 holdable = false
@@ -2736,7 +2840,18 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 holdable = false
             }
             Mode.FLOAT -> {
-                if (p.flyCape) {
+                if (p.flyWings) {
+                    // side on, legs tucked, wings beating; strong beats to climb, long glides, a flutter to land
+                    val landing = p.floatD < 28f * dp
+                    val climb = (-p.vy / (240f * dp))
+                    po.flap = t * 11f
+                    po.flapAmt = if (landing) 1f else (0.3f + climb).coerceIn(0.18f, 1f)
+                    po.fly = 1f
+                    po.walkAmt = if (landing) 0f else 1f
+                    if (!landing) po.tilt = p.facing * (p.vy / (520f * dp)).coerceIn(-0.6f, 0.6f) * 26f
+                    po.pivotY = center
+                    po.eyes = Eyes.OPEN; po.mouth = Mouth.CAT; po.lookX = 1f
+                } else if (p.flyCape) {
                     // hero flight: laid out along the way we're going, one fist forward
                     val sp = hypot(p.vx, p.vy)
                     val lean = (sp / (500f * dp)).coerceIn(0f, 1f) * 62f
@@ -2918,7 +3033,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 po.armR = 55f + 20f * sin((at * 1.4f).coerceAtMost(PI.toFloat())); po.armLenR = 0.12f
                 po.lookY = 0.8f; po.eyes = Eyes.OPEN; po.mouth = Mouth.CAT
             }
+            Act.GIFT -> giftPose(p, po, at, t)
         }
+        // a glow creature's light comes up by itself at night
+        if (night && gift(p) == app.thematic.character.Gift.GLOW) po.gift = max(po.gift, 0.8f)
         // leaning into a hug or a nap, or a little hop with a friend
         if (p.meet != null) {
             if (p.meetLean != 0f) { po.tilt += p.meetLean; po.pivotY = 0f }   // canvas tilt is in screen space: + leans right
@@ -2955,6 +3073,47 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
         if (!(p.mode == Mode.CLIMB && p.look.breed != null)) pinPaws(p, po, freeR)
         po.alpha = 1f
+        p.giftAlpha = 1f
+        if (p.act == Act.GIFT && gift(p) == app.thematic.character.Gift.BLINK) {
+            val u = (p.actT / max(0.01f, p.actDur)).coerceIn(0f, 1f)
+            p.giftAlpha = when { u < 0.32f -> 1f - u / 0.32f; u < 0.62f -> 0f; else -> ((u - 0.62f) / 0.3f).coerceAtMost(1f) }
+        }
+    }
+
+    private fun sstep(x: Float): Float { val k = x.coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
+
+    /** How each gift looks while it's being used. Natural first: an animal doing something it almost could. */
+    private fun giftPose(p: Pet, po: app.thematic.character.Pose, at: Float, t: Float) {
+        val u = (at / max(0.01f, p.actDur)).coerceIn(0f, 1f)
+        val sitting = p.mode == Mode.PERCH && (p.stance == Perch.SIT || p.stance == Perch.NAP)
+        when (gift(p)) {
+            app.thematic.character.Gift.THUNDER -> {
+                po.gift = u
+                when {
+                    // looks up and lifts a paw: the cloud gathers and darkens
+                    u < 0.5f -> { po.lookY = -1f; po.eyes = Eyes.WIDE; po.mouth = Mouth.CAT; if (sitting) po.armR = 40f + 110f * sstep(u / 0.35f) }
+                    u < 0.6f -> { po.eyes = Eyes.CLOSED; po.mouth = Mouth.OPEN; po.squash += 0.06f }
+                    else -> { po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG; po.blush = 1f }
+                }
+                if (u > 0.56f && u < 0.9f) po.shiver = 0.35f
+            }
+            app.thematic.character.Gift.RAIN -> { po.gift = 1f; po.eyes = Eyes.HAPPY; po.mouth = Mouth.CAT; po.lookY = -0.6f; po.blush = 1f }
+            app.thematic.character.Gift.BLINK -> { po.eyes = if (u < 0.3f || u > 0.62f) Eyes.CLOSED else Eyes.OPEN; po.mouth = Mouth.CAT; po.gift = 1f }
+            app.thematic.character.Gift.FROST -> { po.gift = 1f; po.mouth = Mouth.OPEN; po.eyes = Eyes.HAPPY; po.lookX = 1f }
+            app.thematic.character.Gift.BLOOM -> { po.gift = 1f; po.eyes = Eyes.SPARKLE; po.mouth = Mouth.CAT; po.blush = 1f }
+            app.thematic.character.Gift.GLOW -> { po.gift = 1f; po.eyes = Eyes.HAPPY; po.mouth = Mouth.SMILE }
+            app.thematic.character.Gift.BUBBLES -> { po.gift = 1f; po.mouth = Mouth.OPEN; po.eyes = Eyes.HAPPY; po.lookY = -0.5f }
+            app.thematic.character.Gift.SPARKS -> { po.gift = 1f; po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG; po.tail = 1f }
+            app.thematic.character.Gift.BREEZE -> { po.gift = 1f; po.eyes = Eyes.CLOSED; po.mouth = Mouth.SMILE; po.earWiggle = sin(t * 18f) * 0.6f }
+            app.thematic.character.Gift.FLY -> {
+                // up off its seat for a little hover, wings going, then softly back down
+                val e = sin(u * PI.toFloat())
+                po.fly = (e * 2.2f).coerceAtMost(1f); po.flapAmt = 1f; po.flap = t * 12f
+                if (sitting) po.lift = 0.34f * sstep(e * 1.5f) + sin(t * 12f) * 0.012f * e
+                po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG
+            }
+            app.thematic.character.Gift.NONE -> {}
+        }
     }
 
     /** Hanging (at home or on the way): long arms up to the hold, a heavy pear-shaped body, loose legs. */
@@ -3038,7 +3197,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** Draw a puppet where it stands (its speech bubble too, when [bubble]). */
     fun drawPuppet(c: Canvas, p: Pet, bubble: Boolean = true) {
         if (p.vis <= 0.01f) return
-        p.pose.alpha = p.vis
+        p.pose.alpha = p.vis * p.giftAlpha
         renderer.draw(c, p.look, p.pose, p.x, p.y, p.size, time)
         if (bubble) drawBubbleOf(c, p)
     }
@@ -3116,7 +3275,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             c.drawOval(tmpRect, shadow)
         }
         if (p.balloon > 0.02f && !p.flyCape) drawBalloon(c, p)
-        p.pose.alpha = p.vis
+        p.pose.alpha = p.vis * p.giftAlpha
         renderer.draw(c, p.look, p.pose, p.x, drawY(p), s, time)
     }
 

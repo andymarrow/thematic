@@ -39,6 +39,21 @@ enum class Tail {
 
 enum class Coat { SHORT, FLUFFY, LONG, CURLY, BALD }
 
+/** What a collected creature can do. Every gift is something an animal could almost do anyway. */
+enum class Gift(val word: String) {
+    NONE(""),
+    FLY("Flies"),        // feathered wings: a few beats, then a long glide
+    THUNDER("Thunder"),  // a little cloud gathers overhead and drops one bolt beside it
+    RAIN("Rain"),        // a small rain cloud follows it about
+    BLINK("Blink"),      // vanishes in a puff of stars and turns up somewhere else
+    FROST("Frost"),      // snowflakes drift round it; frosty breath
+    BLOOM("Bloom"),      // flowers pop up where it steps
+    GLOW("Glow"),        // a soft light at the tail tip, brightest at night
+    BUBBLES("Bubbles"),  // blows bubbles
+    SPARKS("Sparks"),    // ember-bright tail rings, little sparks when it runs
+    BREEZE("Breeze"),    // leaves swirl round it, ears blow back
+}
+
 /** Colour patterns. base = main coat, light = white/cream parts, dark = stripes/patches/points, third = calico orange / tan. */
 enum class Fur {
     SOLID, TABBY, CALICO, TORTIE, TUXEDO, BICOLOR, POINTS, MITTED, SPOTS,
@@ -87,7 +102,16 @@ data class Breed(
     val seed: Int = 1,
     /** a little yuzu balanced on the head, the way capybaras wear them in the hot springs */
     val yuzu: Boolean = false,
-)
+    val gift: Gift = Gift.NONE,
+    /** feathered wings (0 = none) and the colour of their long outer feathers */
+    val wing: Int = 0,
+    val wingTip: Int = wing,
+    /** tiny stars in the coat that twinkle */
+    val starry: Boolean = false,
+) {
+    val winged get() = wing != 0
+    val cloudy get() = gift == Gift.THUNDER || gift == Gift.RAIN
+}
 
 /** The breed book: every real animal the packs are made from. */
 object BreedBook {

@@ -72,7 +72,9 @@ class AnimalRenderer {
         pc.edge = null; pc.pad = 0f
         for (i in 0 until furN) if (furOut[i] === p) { pc.edge = furIn[i]; pc.pad = furA[i]; break }
         pieces.add(pc)
+        if (tag == T_TAIL) tailOk = true
     }
+    private var tailOk = false
 
     // fur outlines made this frame, and the smooth shapes they grew from
     private val furOut = arrayOfNulls<Path>(48)
@@ -210,6 +212,10 @@ class AnimalRenderer {
         const val T_BIB = 9
         const val T_WEAR = 30
         const val T_BELL = 31
+        const val T_WING = 40      // 40..43
+        const val T_CLOUD = 44
+        const val T_BOLT = 45
+        const val T_FLOWER = 46
 
         const val GROOM = 1
         const val TILT = 2
@@ -430,7 +436,7 @@ class AnimalRenderer {
     private var unitPx = 100f
 
     fun draw(c: Canvas, look: Look, b: Breed, pose: Pose, x: Float, y: Float, size: Float, time: Float, pixel: Boolean) {
-        poolIdx = 0; pieceIdx = 0; pieces.clear(); furN = 0
+        poolIdx = 0; pieceIdx = 0; pieces.clear(); furN = 0; wingN = 0; tailOk = false
         this.pixel = pixel
         style = look.style
         unitPx = size
@@ -466,6 +472,7 @@ class AnimalRenderer {
         }
         this.look = look
         build(b, look, pose, mo, time, posture)
+        if (b.cloudy) cloud(b, pose, time)
 
         // ---------- sticker halo: a white die-cut border round everything ----------
         if (style == ArtStyle.STICKER && !pixel) {
@@ -508,6 +515,7 @@ class AnimalRenderer {
             }
             if (hid != null) c.restore()
         }
+        if (b.gift != Gift.NONE) { giftOverlay(c, b, pose, time, posture); giftOverlay2(c, b, pose, time, posture) }
         // something to hold: paws round it (sitting), or carried in the mouth (walking)
         if (pose.prop != Prop.NONE) {
             val px: Float; val py: Float
@@ -671,6 +679,7 @@ class AnimalRenderer {
 
         // the tail: a raised one waves behind, a resting one wraps round the feet
         val behindTail = tailUp > 0.5f || b.tail == Tail.CURL
+        if (b.winged) frontWings(b, pose, time, sw * 0.7f, -0.37f)
         if (behindTail) tail(b, pose, mo, time, ch, tailUp, SIT)?.let { add(it, tailColor(b), T_TAIL) }
         add(fb, bodyCol(b), T_BODY)
 
@@ -790,6 +799,7 @@ class AnimalRenderer {
         val fb = furry(body, amp, furStep(b), b.seed * 13 + 5, Mask { _, y, _, _ -> if (y > -0.03f) 0f else coatAll(b) + 0.2f }, lock = furLock(b))
         bodyPath = fb
         tail(b, pose, mo, time, ch, 0f, posture)?.let { add(it, tailColor(b), T_TAIL) }
+        if (b.winged) frontWings(b, pose, time, w * 0.5f, top * 0.78f)
         add(fb, bodyCol(b), T_BODY)
         // a pale tummy
         if (!capy && look?.wears(Wear.SWEATER) != true) {
@@ -893,6 +903,7 @@ class AnimalRenderer {
         val all = coatAll(b)
         val fb = furry(body, amp, furStep(b), b.seed * 13 + 2, Mask { _, y, _, _ -> if (y > -0.03f) 0f else if (y < -0.3f) 0.7f else all }, lock = furLock(b))
         bodyPath = fb
+        if (b.winged) frontWings(b, pose, time, w * 0.4f, -0.28f)
         add(fb, bodyCol(b), T_BODY)
         // paw tips peek out in front
         for (side in intArrayOf(-1, 1)) {
@@ -936,6 +947,7 @@ class AnimalRenderer {
             add(leg(hx0, -0.22f, fx, fy, 0.11f, 0.08f), legCol(b), T_LEG)
             add(oval(fx, fy, 0.052f, 0.036f), pawCol(b, false), T_FOOT + 10 + i)
         }
+        if (b.winged) frontWings(b, pose, time, bw * 0.6f, -0.48f)
         add(fb, bodyCol(b), T_BODY)
         addBib(b, HANG)
         if (posture == HANG) {
@@ -977,32 +989,407 @@ class AnimalRenderer {
         body.close()
         val fb = furry(body, amp, furStep(b), b.seed * 13 + 4, Mask { _, _, _, ny -> if (ny < -0.5f) 0.5f else 1f }, lock = furLock(b))
         bodyPath = fb
-        val stride = 0.075f
+        val stride = 0.075f * (1f - pose.fly)
         // phases: far hind, far front go behind the body
         val phases = floatArrayOf(0f, PI.toFloat() * 0.5f, PI.toFloat(), PI.toFloat() * 1.5f)
         val xsLeg = floatArrayOf(-half * 0.62f, half * 0.7f, -half * 0.62f, half * 0.7f)
-        tail(b, pose, mo, time, ch, 1f, WALK)?.let { add(it, tailColor(b), T_TAIL) }
+        // wings: in the air they beat (the far one shows above the back), on the ground they lie folded along it
+        val fly = if (b.winged) pose.fly else 0f
+        val wx = -half * 0.05f; val wy = ty - th * 0.86f - bob
+        val r = raise(pose)
+        if (fly > 0.01f) sideWing(b, wx + 0.015f, wy - 0.01f, r * 0.94f + 0.03f, fly, true)
+        tail(b, pose, mo, time, ch, 1f - 0.5f * fly, WALK)?.let { add(it, tailColor(b), T_TAIL) }
         for (pass in 0..1) {
             if (pass == 1) add(fb, bodyCol(b), T_BODY)
             for (k in 0..3) {
                 val far = k == 0 || k == 1
                 if ((pass == 0) != far) continue
                 val f = ph + phases[k]
-                val fx = xsLeg[k] + sin(f) * stride + (if (far) 0.025f else 0f)
-                val lift = max(0f, cos(f)) * 0.045f
+                val hind = k == 0 || k == 2
                 val hx0 = xsLeg[k] + (if (far) 0.025f else 0f)
                 val hy0 = ty + th * 0.4f - bob
+                // flying: front paws fold up under the chest, back legs trail out behind
+                val tuckX = if (hind) -0.17f else 0.07f
+                val tuckY = hy0 + (if (hind) 0.085f else 0.1f) + sin(time * 2.1f + k) * 0.008f
+                val gx = xsLeg[k] + sin(f) * stride + (if (far) 0.025f else 0f)
+                val lift = max(0f, cos(f)) * 0.045f
+                val fx = gx + (hx0 + tuckX - gx) * fly
+                val fy = (-0.025f - lift) + (tuckY - (-0.025f - lift)) * fly
                 val col = if (far) Colors.darken(legCol(b), 0.12f) else legCol(b)
-                legTop[k] = hx0; legTopY[k] = hy0; pawX[k] = fx; pawY[k] = -0.02f - lift; pawUp[k] = false
-                val hind = k == 0 || k == 2
-                add(leg(hx0, hy0, fx, -0.025f - lift, if (hind) 0.12f else 0.1f, 0.078f, if (hind) -0.025f else 0.012f), col, T_LEG)
-                add(oval(fx + 0.012f, -0.022f - lift, 0.05f, 0.03f), if (far) Colors.darken(pawCol(b, !hind), 0.1f) else pawCol(b, !hind), T_FOOT + 10 + k)
+                legTop[k] = hx0; legTopY[k] = hy0; pawX[k] = fx; pawY[k] = fy + 0.005f; pawUp[k] = false
+                add(leg(hx0, hy0, fx, fy, if (hind) 0.12f else 0.1f, 0.078f, if (hind) -0.025f else 0.012f), col, T_LEG)
+                add(oval(fx + 0.012f, fy + 0.003f, 0.05f, 0.03f), if (far) Colors.darken(pawCol(b, !hind), 0.1f) else pawCol(b, !hind), T_FOOT + 10 + k)
             }
+        }
+        if (b.winged) {
+            if (fly > 0.01f) sideWing(b, wx, wy, r, fly, false)
+            else sideWing(b, wx + 0.02f, wy + 0.02f, 0f, 0f, false)
         }
         // on a wall the head comes forward over the shoulders and stays level, so the face looks at you upright
         val lv = pose.headLevel
         val level = -pose.tilt * pose.facing * lv
         head(b, pose, mo, time, half + 0.02f + 0.07f * lv + mo.headX, ty - th - 0.13f + 0.1f * lv - bob + mo.headY, -6f * (1f - lv) + level, 0.94f)
+    }
+
+
+    // ------------------------------------------------------------------ gifts: wings, clouds, flowers, stars
+    private var wingN = 0
+    private val wingLine = arrayOfNulls<Path>(4)
+    private val wingTipArea = arrayOfNulls<Path>(4)
+    private val wingFar = BooleanArray(4)
+
+    private fun sstep(t: Float): Float { val x = t.coerceIn(0f, 1f); return x * x * (3f - 2f * x) }
+
+    /** Wings grow with the creature: small on a little one, grand on a mighty one. */
+    private fun wingSize(): Float = when (look?.form ?: 1) { 0 -> 0.42f; 2 -> 0.56f; else -> 0.46f }
+
+    /** 0 = wings down, 1 = wings up. The downstroke is the quick one; gliding holds them out. */
+    private fun raise(pose: Pose): Float {
+        val tp = (2.0 * PI).toFloat()
+        val ph = (((pose.flap % tp) + tp) % tp) / tp
+        val beat = if (ph < 0.38f) 1f - sstep(ph / 0.38f) else sstep((ph - 0.38f) / 0.62f)
+        return 0.45f + (beat - 0.45f) * pose.flapAmt.coerceIn(0f, 1f)
+    }
+
+    /** One wing, root at the origin, reaching along +x; the leading edge is up (-y), feathers below. */
+    private fun wingShape(out: Path) {
+        // long and tapering, about three times as long as it is deep: a wing, not a fan
+        out.moveTo(0f, 0.05f)
+        out.cubicTo(0.04f, -0.11f, 0.26f, -0.2f, 0.52f, -0.19f)
+        out.cubicTo(0.76f, -0.18f, 0.96f, -0.11f, 1.02f, -0.02f)
+        lobe(out, 1.02f, -0.02f, 0.82f, 0.07f, 0.06f)
+        lobe(out, 0.82f, 0.07f, 0.62f, 0.11f, 0.055f)
+        lobe(out, 0.62f, 0.11f, 0.42f, 0.125f, 0.05f)
+        lobe(out, 0.42f, 0.125f, 0.22f, 0.115f, 0.045f)
+        out.cubicTo(0.12f, 0.11f, 0.03f, 0.095f, 0f, 0.05f)
+        out.close()
+    }
+
+    /** A rounded feather end bulging out from the trailing edge. */
+    private fun lobe(out: Path, x0: Float, y0: Float, x1: Float, y1: Float, bulge: Float) {
+        val dx = x1 - x0; val dy = y1 - y0; val l = sqrt(dx * dx + dy * dy)
+        val nx = dy / l; val ny = -dx / l
+        out.cubicTo(x0 + dx * 0.08f + nx * bulge, y0 + dy * 0.08f + ny * bulge, x0 + dx * 0.82f + nx * bulge, y0 + dy * 0.82f + ny * bulge, x1, y1)
+    }
+
+    private fun addWing(b: Breed, rx: Float, ry: Float, angle: Float, len: Float, thick: Float, mirror: Boolean, far: Boolean) {
+        val s = wingSize()
+        mx.reset()
+        mx.postScale(len * s, thick * s)
+        mx.postRotate(angle)
+        if (mirror) mx.postScale(-1f, 1f)
+        mx.postTranslate(rx, ry)
+        val local = path(); wingShape(local)
+        val w = path(); local.transform(mx, w)
+        val i = wingN.coerceAtMost(3)
+        // the covert line and the gaps between the long feathers
+        val ln = path()
+        ln.moveTo(0.07f, 0.0f); ln.cubicTo(0.26f, -0.1f, 0.56f, -0.12f, 0.88f, -0.06f)
+        ln.moveTo(0.82f, 0.07f); ln.lineTo(0.74f, -0.055f)
+        ln.moveTo(0.62f, 0.11f); ln.lineTo(0.55f, -0.07f)
+        ln.moveTo(0.42f, 0.125f); ln.lineTo(0.36f, -0.06f)
+        val lw = path(); ln.transform(mx, lw); wingLine[i] = lw
+        // the long outer feathers can be a different colour
+        if (b.wingTip != b.wing) {
+            val tip = path()
+            tip.moveTo(0.4f, -0.105f); tip.cubicTo(0.56f, -0.12f, 0.72f, -0.1f, 0.88f, -0.06f)
+            tip.lineTo(1.3f, -0.08f); tip.lineTo(1.3f, 0.5f); tip.lineTo(0.4f, 0.5f); tip.close()
+            val tw = path(); tip.transform(mx, tw); wingTipArea[i] = tw
+        } else wingTipArea[i] = null
+        wingFar[i] = far
+        add(w, if (far) Colors.darken(b.wing, 0.13f) else b.wing, T_WING + i, grain = false)
+        wingN++
+    }
+
+    /** Seen from the front: wings behind the shoulders, folded up and out, with a ruffle now and then.
+     *  Hovering ([Pose.fly] while sitting) they open and beat. */
+    private fun frontWings(b: Breed, pose: Pose, time: Float, sx: Float, sy: Float) {
+        val spread = pose.fly.coerceIn(0f, 1f)
+        val ph = ((time + b.seed * 1.7f) % 7.5f)
+        val ruffle = if (ph < 0.7f) sin(ph / 0.7f * PI.toFloat()) * (0.6f + 0.4f * sin(ph * 38f)) else 0f
+        val r = raise(pose)
+        val ang = (-30f - ruffle * 12f) * (1f - spread) + (-6f - 60f * r) * spread
+        val len = (0.84f + ruffle * 0.08f) * (1f - spread) + (0.88f + 0.12f * r) * spread
+        for (side in intArrayOf(1, -1)) addWing(b, side * sx, sy, ang, len, 1f, side < 0, false)
+    }
+
+    /** Seen from the side: [r] 0 down .. 1 up while flying ([fly] > 0); folded along the back otherwise. */
+    private fun sideWing(b: Breed, rx: Float, ry: Float, r: Float, fly: Float, far: Boolean) {
+        val fa = -176f; val fl = 0.86f; val ft = 0.56f
+        val aa = -182f + 76f * r + (if (far) 15f else 0f)
+        val al = (0.95f + 0.2f * r) * (if (far) 0.9f else 1f); val at = 0.92f + 0.08f * r
+        val f = fly.coerceIn(0f, 1f)
+        // the side view mirrors the wing so the leading edge faces forward
+        addWing(b, rx, ry, fa + (aa - fa) * f, fl + (al - fl) * f, -(ft + (at - ft) * f), false, far)
+    }
+
+    private fun wingMarks(c: Canvas, p: Piece, b: Breed, i: Int) {
+        val tip = wingTipArea[i]
+        if (tip != null) {
+            c.save(); c.clipPath(p.path!!)
+            fill.color = if (wingFar[i]) Colors.darken(b.wingTip, 0.13f) else b.wingTip
+            c.drawPath(tip, fill)
+            c.restore()
+        }
+        if (unitPx > 34f) {
+            line.color = Colors.alpha(edge(p.color), 0.5f); line.strokeWidth = ow * 0.85f
+            wingLine[i]?.let { c.drawPath(it, line) }
+        }
+    }
+
+    private var cloudX = 0f; private var cloudY = 0f; private var cloudW = 0.2f
+
+    /** A small cloud of its own, floating over the head. It gathers and darkens before thunder. */
+    private fun cloud(b: Breed, pose: Pose, time: Float) {
+        val z = pose.gift.coerceIn(0f, 1f)
+        val gather = if (b.gift == Gift.THUNDER) sstep(z / 0.5f) * (1f - sstep((z - 0.78f) / 0.22f)) else 0f
+        val base = when (look?.form ?: 1) { 0 -> 0.14f; 2 -> 0.22f; else -> 0.18f }
+        val w = base * (1f + 0.22f * gather)
+        headMatrix(0f, 0f, 0f)
+        hatPt[0] = 0f; hatPt[1] = -hh * 1.05f
+        mx.mapPoints(hatPt)
+        cloudW = w
+        cloudX = hatPt[0] + sin(time * 0.62f + b.seed) * 0.035f * (1f - gather) + 0.36f * gather
+        cloudY = hatPt[1] - 0.16f - w * 0.5f + sin(time * 1.05f) * 0.014f
+        val h = w * 0.72f
+        val cp = path()
+        val x = cloudX; val y = cloudY + h * 0.5f
+        cp.moveTo(x - w * 0.86f, y)
+        cp.cubicTo(x - w * 1.22f, y, x - w * 1.18f, y - h * 0.78f, x - w * 0.68f, y - h * 0.66f)
+        cp.cubicTo(x - w * 0.62f, y - h * 1.32f, x + w * 0.02f, y - h * 1.42f, x + w * 0.12f, y - h * 0.9f)
+        cp.cubicTo(x + w * 0.38f, y - h * 1.24f, x + w * 0.98f, y - h * 1.08f, x + w * 0.84f, y - h * 0.46f)
+        cp.cubicTo(x + w * 1.24f, y - h * 0.4f, x + w * 1.2f, y, x + w * 0.86f, y)
+        cp.close()
+        val calm = if (b.gift == Gift.THUNDER) 0xFFC5CDD9.toInt() else 0xFFDCE4EE.toInt()
+        val storm = 0xFF6E798C.toInt()
+        val strike = b.gift == Gift.THUNDER && z > 0.52f && z < 0.72f
+        val col = if (strike && sin(time * 47f) > 0.2f) 0xFFF4F1E4.toInt() else Colors.mix(calm, storm, gather)
+        add(cp, col, T_CLOUD, grain = false)
+    }
+
+    private fun cloudMarks(c: Canvas, b: Breed, pose: Pose, time: Float) {
+        // a flat, slightly darker belly, the way clouds are lit from above
+        val h = cloudW * 0.72f
+        val by = cloudY + h * 0.5f
+        fill.color = 0x1A1E2A3C
+        c.drawRect(cloudX - cloudW * 1.4f, by - h * 0.32f, cloudX + cloudW * 1.4f, by + 0.01f, fill)
+    }
+
+    private val bolt = Path()
+
+    private fun giftOverlay(c: Canvas, b: Breed, pose: Pose, time: Float, posture: Int) {
+        val z = pose.gift.coerceIn(0f, 1f)
+        when (b.gift) {
+            Gift.THUNDER -> {
+                val by = cloudY + cloudW * 0.36f
+                if (z > 0.52f && z < 0.72f && sin(time * 47f) > -0.4f) {
+                    // one bolt from the cloud to the ground beside it, never at anyone
+                    val x0 = cloudX + cloudW * 0.2f; val x1 = max(0.5f, cloudX + 0.12f)
+                    val n = 5
+                    bolt.reset(); bolt.moveTo(x0, by)
+                    for (k in 1..n) {
+                        val t = k / n.toFloat()
+                        val zig = if (k == n) 0f else (if (k % 2 == 0) -1f else 1f) * 0.05f
+                        bolt.lineTo(x0 + (x1 - x0) * t + zig, by + (-0.01f - by) * t)
+                    }
+                    line.strokeWidth = 0.05f; line.color = 0xFF3B2A26.toInt(); c.drawPath(bolt, line)
+                    line.strokeWidth = 0.028f; line.color = 0xFFFFD84A.toInt(); c.drawPath(bolt, line)
+                }
+                if (z > 0.56f && z < 0.94f) {
+                    // a moment of static: tiny sparks dance on the fur
+                    line.strokeWidth = max(0.012f, ow); line.color = 0xFFFFC93A.toInt()
+                    val k = ((time * 9f).toInt())
+                    for (i in 0..2) {
+                        val a = (h(b.seed + k, i) * 2f - 1f) * 2.2f - PI.toFloat() / 2f
+                        val rr = 0.3f + 0.08f * h(b.seed + k, i + 7)
+                        val sx = cos(a) * rr; val sy = torsoTop * 0.7f + sin(a) * rr
+                        c.drawLine(sx, sy, sx + 0.025f, sy - 0.03f, line)
+                        c.drawLine(sx + 0.025f, sy - 0.03f, sx + 0.01f, sy - 0.035f, line)
+                        c.drawLine(sx + 0.01f, sy - 0.035f, sx + 0.035f, sy - 0.07f, line)
+                    }
+                }
+            }
+            Gift.RAIN -> {
+                // a gentle shower when the gift is on, the odd drop otherwise
+                val by = cloudY + cloudW * 0.4f
+                val heavy = z > 0.05f
+                line.strokeWidth = max(0.014f, ow); line.color = 0xFF7FB2E5.toInt()
+                val n = if (heavy) 5 else 1
+                for (i in 0 until n) {
+                    val sp = if (heavy) 1.6f else 0.45f
+                    val t = ((time * sp + h(b.seed, i)) % 1f)
+                    if (!heavy && t > 0.5f) continue
+                    val dx = cloudX + (h(b.seed, i + 3) - 0.5f) * cloudW * 1.5f
+                    val dy = by + t * (if (heavy) 0.5f else 0.3f)
+                    line.alpha = ((1f - t) * 255).toInt()
+                    c.drawLine(dx, dy, dx - 0.008f, dy + 0.04f, line)
+                }
+                line.alpha = 255
+            }
+            Gift.GLOW -> {
+                // warm little lights in the cheeks, brighter when the gift is on (at night)
+                val k = (0.6f + 0.4f * z) * (0.9f + 0.1f * sin(time * 2.2f))
+                c.save(); c.translate(hx, hy); c.rotate(hRot); c.scale(hScale, hScale)
+                for (sd in intArrayOf(-1, 1)) {
+                    fill.color = Colors.alpha(0xFFFFD45E.toInt(), 0.3f * k)
+                    c.drawPath(oval(sd * hw * 0.6f, hh * 0.4f, 0.085f, 0.07f), fill)
+                    fill.color = Colors.alpha(0xFFFFE58A.toInt(), 0.75f * k)
+                    c.drawPath(oval(sd * hw * 0.6f, hh * 0.4f, 0.048f, 0.04f), fill)
+                    fill.color = Colors.alpha(0xFFFFFBE6.toInt(), 0.9f * k)
+                    c.drawPath(oval(sd * hw * 0.6f - 0.01f, hh * 0.37f, 0.018f, 0.015f), fill)
+                }
+                c.restore()
+            }
+            Gift.FROST -> {
+                // a few snowflakes always drift down round it; more, and frosty breath, when the gift is on
+                val n = if (z > 0.05f) 5 else 2
+                line.color = 0xFF9CCBEA.toInt(); line.strokeWidth = max(0.008f, ow * 0.7f)
+                for (i in 0 until n) {
+                    val t = ((time * 0.22f + h(b.seed, i + 20)) % 1f)
+                    val fx = (h(b.seed, i + 30) - 0.5f) * 0.9f + sin(time * 1.3f + i) * 0.04f
+                    val fy = torsoTop - 0.45f + t * 0.6f
+                    line.alpha = (sin(t * PI.toFloat()) * 255).toInt()
+                    flake(c, fx, fy, 0.022f + 0.008f * h(b.seed, i), time * 0.8f + i)
+                }
+                line.alpha = 255
+                if (z > 0.05f) frostBreath(c, z, time)
+            }
+            Gift.BUBBLES -> {
+                // bubbles float up from its mouth: one now and then, a stream when the gift is on
+                headMatrix(0f, 0f, 0f)
+                hatPt[0] = hw * 0.1f; hatPt[1] = hh * 0.75f
+                mx.mapPoints(hatPt)
+                val n = if (z > 0.05f) 4 else 1
+                val sp = if (z > 0.05f) 0.8f else 0.3f
+                for (i in 0 until n) {
+                    val t = ((time * sp + i / n.toFloat()) % 1f)
+                    val bx = hatPt[0] + 0.05f + t * 0.12f + sin(time * 3f + i * 2f) * 0.025f
+                    val by = hatPt[1] - t * 0.7f
+                    val r = 0.022f + 0.03f * t
+                    val a = if (t < 0.15f) t / 0.15f else 1f - (t - 0.15f) / 0.85f * 0.6f
+                    fill.color = Colors.alpha(0xFFDDF1FF.toInt(), 0.45f * a)
+                    c.drawPath(oval(bx, by, r, r), fill)
+                    line.color = Colors.alpha(0xFF7FB8E0.toInt(), a); line.strokeWidth = max(0.008f, ow * 0.8f)
+                    c.drawCircle(bx, by, r, line)
+                    fill.color = Colors.alpha(0xFFFFFFFF.toInt(), 0.9f * a)
+                    c.drawPath(oval(bx - r * 0.35f, by - r * 0.35f, r * 0.22f, r * 0.18f), fill)
+                }
+            }
+            else -> {}
+        }
+    }
+
+    private fun flake(c: Canvas, x: Float, y: Float, r: Float, rot: Float) {
+        for (k in 0..2) {
+            val a = rot + k * PI.toFloat() / 3f
+            val dx = cos(a) * r; val dy = sin(a) * r
+            c.drawLine(x - dx, y - dy, x + dx, y + dy, line)
+        }
+    }
+
+    private fun frostBreath(c: Canvas, z: Float, time: Float) {
+        run {
+                // frosty breath: little puffs from the mouth that grow and fade
+                headMatrix(0f, 0f, 0f)
+                hatPt[0] = hw * 0.15f; hatPt[1] = hh * 0.82f
+                mx.mapPoints(hatPt)
+                for (i in 0..2) {
+                    val t = ((time * 1.4f + i / 3f) % 1f)
+                    fill.color = Colors.alpha(0xFFF2F8FF.toInt(), (1f - t) * 0.85f * z)
+                    val r = 0.02f + 0.05f * t
+                    c.drawPath(oval(hatPt[0] + 0.04f + t * 0.16f, hatPt[1] + 0.02f - t * 0.05f, r, r * 0.8f), fill)
+                }
+        }
+    }
+
+    private fun giftOverlay2(c: Canvas, b: Breed, pose: Pose, time: Float, posture: Int) {
+        val z = pose.gift.coerceIn(0f, 1f)
+        when (b.gift) {
+            Gift.SPARKS -> if (tailOk) {
+                // embers at the tail tip, flickering
+                val tx = tailX[8]; val ty2 = tailY[8]
+                for (i in 0..1) {
+                    val f = 0.6f + 0.4f * sin(time * (9f + i * 4f) + i)
+                    fill.color = Colors.alpha(if (i == 0) 0xFFFF8A2A.toInt() else 0xFFFFD36A.toInt(), f * (0.7f + 0.3f * z))
+                    c.drawPath(oval(tx + (i - 0.5f) * 0.03f, ty2 - 0.02f * i, 0.034f - i * 0.01f, 0.034f - i * 0.01f), fill)
+                }
+                // a spark or two jumping off the tail tip
+                val n = if (z > 0.05f) 3 else 1
+                for (i in 0 until n) {
+                    val t = ((time * 1.1f + i / n.toFloat()) % 1f)
+                    fill.color = Colors.alpha(0xFFFFB347.toInt(), 1f - t)
+                    sparkle(c, tailX[8] + (h(b.seed, i + (time * 1.1f).toInt()) - 0.5f) * 0.12f, tailY[8] - t * 0.18f, 0.02f * (1f - t * 0.5f))
+                }
+            }
+            Gift.BREEZE -> {
+                // a leaf or two blown round it, a little whirl when the gift is on
+                for (i in 0..(if (z > 0.05f) 2 else 0)) {
+                    val a = time * 2.4f + i * 2.1f
+                    val lx = cos(a) * 0.42f; val ly = torsoTop * 0.6f + sin(a) * 0.12f - i * 0.05f
+                    leaf(c, lx, ly, a * 1.3f, if (i == 1) 0xFFE0A13A.toInt() else 0xFF8DBF5A.toInt(), max(z, 0.85f))
+                }
+            }
+            else -> {}
+        }
+    }
+
+    private fun leaf(c: Canvas, x: Float, y: Float, rot: Float, col: Int, a: Float) {
+        c.save(); c.translate(x, y); c.rotate(Math.toDegrees(rot.toDouble()).toFloat())
+        fill.color = Colors.alpha(col, a); c.drawPath(oval(0f, 0f, 0.04f, 0.018f), fill)
+        line.color = Colors.alpha(Colors.darken(col, 0.35f), a); line.strokeWidth = max(0.006f, ow * 0.6f)
+        c.drawLine(-0.036f, 0f, 0.036f, 0f, line)
+        c.restore()
+    }
+
+    /** Tiny stars scattered in the coat, each twinkling on its own beat. */
+    private fun stars(c: Canvas, clip: Path, b: Breed, time: Float, n: Int) {
+        if (unitPx < 28f) return
+        clip.computeBounds(rect, false)
+        val more = if ((look?.form ?: 1) == 2) 1.6f else if ((look?.form ?: 1) == 0) 0.6f else 1f
+        c.save(); c.clipPath(clip)
+        val cnt = (n * more).toInt()
+        for (i in 0 until cnt) {
+            val x = rect.left + rect.width() * (0.12f + 0.76f * h(b.seed * 7 + n, i))
+            val y = rect.top + rect.height() * (0.15f + 0.7f * h(b.seed * 11 + n, i + 40))
+            val tw = 0.5f + 0.5f * sin(time * (1.3f + h(b.seed, i) * 1.6f) + i * 2.3f)
+            val r = 0.014f + 0.014f * h(b.seed, i + 90)
+            fill.color = Colors.alpha(0xFFFFF1B8.toInt(), 0.45f + 0.55f * tw)
+            sparkle(c, x, y, r * (1.1f + 0.4f * tw))
+        }
+        c.restore()
+    }
+
+    private val spark = Path()
+    private fun sparkle(c: Canvas, x: Float, y: Float, r: Float) {
+        spark.reset()
+        spark.moveTo(x, y - r)
+        spark.quadTo(x, y, x + r, y); spark.quadTo(x, y, x, y + r)
+        spark.quadTo(x, y, x - r, y); spark.quadTo(x, y, x, y - r)
+        spark.close()
+        c.drawPath(spark, fill)
+    }
+
+    /** Bloom: flowers grow in the fur on top of the head, more as it grows up. */
+    private fun bloomCrown(b: Breed, pose: Pose) {
+        val hat = pose.hat ?: look?.hat
+        if (hat != null && hat != Hat.NONE) return
+        val n = when (look?.form ?: 1) { 0 -> 1; 2 -> 5; else -> 3 }
+        for (i in 0 until n) {
+            val u = if (n == 1) 0f else (i / (n - 1f)) * 2f - 1f
+            val fx = u * hw * 0.62f
+            val fy = -hh * (0.98f - 0.16f * u * u)
+            headMatrix(u * 18f, fx, fy)
+            val pr = if (i % 2 == 0) 0.024f else 0.02f
+            val petals = path()
+            for (k in 0 until 5) {
+                val a = k * 72f * PI.toFloat() / 180f - PI.toFloat() / 2f
+                petals.addOval(RectF(cos(a) * pr * 1.15f - pr, sin(a) * pr * 1.15f - pr, cos(a) * pr * 1.15f + pr, sin(a) * pr * 1.15f + pr), Path.Direction.CW)
+            }
+            val pw = path(); petals.transform(mx, pw)
+            add(pw, if (i % 2 == 0) 0xFFFFF4F0.toInt() else 0xFFFFC2CF.toInt(), T_FLOWER, grain = false)
+            val ctr = path(); oval(0f, 0f, pr * 0.62f, pr * 0.62f).transform(mx, ctr)
+            add(ctr, 0xFFF6C443.toInt(), T_FLOWER, ink = false, grain = false)
+        }
     }
 
     // ------------------------------------------------------------------ tail
@@ -1313,6 +1700,7 @@ class AnimalRenderer {
         headPath = head
         add(head, headColor(b), T_HEAD)
         if (b.yuzu) yuzu(pose)
+        if (b.gift == Gift.BLOOM) bloomCrown(b, pose)
 
         // hanging and folded ears sit in front, swinging a beat behind the head
         if (hangingEars(b)) for (side in intArrayOf(-1, 1)) {
@@ -1468,7 +1856,7 @@ class AnimalRenderer {
         // same job for far less (the tufts are a pixel or two)
         val clip = if (unitPx < 140f) p.edge ?: p.path!! else p.path!!
         when (p.tag) {
-            T_BODY -> { bodyMarks(c, clip, b, posture); sweater(c, clip, posture) }
+            T_BODY -> { bodyMarks(c, clip, b, posture); sweater(c, clip, posture); if (b.starry) stars(c, clip, b, time, 10) }
             T_HEAD -> {
                 c.save()
                 c.translate(hx, hy); c.rotate(hRot); c.scale(hScale, hScale)
@@ -1476,7 +1864,9 @@ class AnimalRenderer {
                 face(c, b, pose, mo, time)
                 c.restore()
             }
-            T_TAIL -> tailMarks(c, clip, b)
+            T_TAIL -> { tailMarks(c, clip, b); if (b.starry) stars(c, clip, b, time, 3) }
+            in T_WING..(T_WING + 3) -> wingMarks(c, p, b, p.tag - T_WING)
+            T_CLOUD -> cloudMarks(c, b, pose, time)
             T_BIB -> if (unitPx > 60f) bibStrokes(c, b)
             T_BELL -> {
                 // the bell's slot and shine
