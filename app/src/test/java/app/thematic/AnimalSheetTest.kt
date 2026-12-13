@@ -16,6 +16,7 @@ import app.thematic.character.Eyes
 import app.thematic.character.Look
 import app.thematic.character.Mouth
 import app.thematic.character.Pose
+import app.thematic.character.Prop
 import app.thematic.character.Species
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -139,6 +140,41 @@ class AnimalSheetTest {
             }
         }
         FileOutputStream(File(dir, "animals-packs.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Idle moments (grooming, head tilt, yawn, nose wiggle, panting) and things held in the paws. */
+    @Test
+    fun renderIdleAndProps() {
+        val r = AnimalRenderer()
+        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 20f; color = 0xFF2B2235.toInt() }
+        val cols = listOf("groom", "tilt", "yawn", "nose", "pant", "letter", "cookie", "sign", "walk+fish", "balloon")
+        val breeds = listOf(BreedBook.gingerTabby, BreedBook.shiba, BreedBook.golden, BreedBook.capybara, BreedBook.hamster, BreedBook.redPanda, BreedBook.lopBunny)
+        val cell = 220
+        val bmp = Bitmap.createBitmap(cell * cols.size, cell * breeds.size + 30, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(0xFFF6F1EA.toInt())
+        cols.forEachIndexed { i, n -> c.drawText(n, i * cell + 10f, 22f, label) }
+        breeds.forEachIndexed { row, b ->
+            val look = Look(Species.CAT, b.base, b.dark, style = ArtStyle.STICKER)
+            cols.forEachIndexed { i, n ->
+                val p = Pose().apply { blush = 0.6f }
+                when (n) {
+                    "groom" -> r.rehearse(p, b, AnimalRenderer.GROOM, 0.5f)
+                    "tilt" -> r.rehearse(p, b, AnimalRenderer.TILT, 0.5f)
+                    "yawn" -> r.rehearse(p, b, AnimalRenderer.YAWN, 0.5f)
+                    "nose" -> r.rehearse(p, b, AnimalRenderer.NOSE, 0.5f)
+                    "pant" -> r.rehearse(p, b, AnimalRenderer.PANT, 0.5f)
+                    "letter" -> { p.prop = Prop.LETTER; p.holding = true; p.armL = -72f; p.armR = -72f }
+                    "cookie" -> { p.prop = Prop.COOKIE; p.holding = true; p.armL = -72f; p.armR = -72f; p.mouth = Mouth.NOM }
+                    "sign" -> { p.prop = Prop.SIGN; p.propText = "hi!"; p.holding = true; p.armL = -72f; p.armR = -72f; p.eyes = Eyes.HAPPY }
+                    "walk+fish" -> { p.prop = Prop.FISH; p.walk = 1.2f; p.walkAmt = 1f; p.lookX = 1f }
+                    "balloon" -> { p.armR = 172f; p.armL = 25f; p.dangle = 1f; p.eyes = Eyes.SPARKLE }
+                }
+                r.draw(c, look, b, p, i * cell + cell / 2f, 30f + row * cell + cell * 0.9f, cell * 0.72f, 1.3f, false)
+            }
+            c.drawText(b.name, 6f, 30f + row * cell + 20f, label)
+        }
+        FileOutputStream(File(dir, "animals-idle.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** One big cat, to judge fur, face and texture up close. */

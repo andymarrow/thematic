@@ -82,9 +82,32 @@ class AnimalRenderer {
         var headX = 0f; var headY = 0f; var headVX = 0f; var headVY = 0f
         var prevTilt = 0f; var prevLift = 0f
         var whisker = 0f; var nextWhisker = 4f
+        // little things animals do when nothing else is going on
+        var act = 0; var actT = 0f; var actDur = 0f; var nextAct = 5f; var actSide = 1f
         fun rand(): Float { rng = rng * 1103515245 + 12345; return ((rng ushr 8) and 0xFFFF) / 65535f }
     }
     private val motions = IdentityHashMap<Pose, Motion>()
+
+    /** For pictures and tests: freeze an idle moment ([act] is GROOM..PANT, [at] 0..1 through it). */
+    internal fun rehearse(pose: Pose, b: Breed, act: Int, at: Float) {
+        val m = Motion().also { it.rng = b.seed }
+        m.act = act
+        m.actDur = 2f
+        m.actT = at * 2f
+        m.actSide = 1f
+        motions[pose] = m
+    }
+
+    private fun pickIdle(b: Breed, m: Motion): Int {
+        val r = m.rand()
+        return when (b.kind) {
+            Kind.CAT -> if (r < 0.5f) GROOM else if (r < 0.75f) YAWN else TILT
+            Kind.DOG -> if (r < 0.4f) TILT else if (r < 0.8f) PANT else YAWN
+            Kind.RED_PANDA, Kind.OTTER -> if (r < 0.4f) GROOM else if (r < 0.7f) TILT else YAWN
+            Kind.HAMSTER, Kind.BUNNY -> if (r < 0.6f) NOSE else if (r < 0.8f) TILT else YAWN
+            Kind.CAPYBARA -> if (r < 0.5f) NOSE else YAWN
+        }
+    }
 
     private fun motion(pose: Pose, breed: Breed, time: Float): Motion {
         var m = motions[pose]
@@ -113,6 +136,18 @@ class AnimalRenderer {
         m.nextWhisker -= dt
         if (m.nextWhisker <= 0f) { m.whisker = 0.25f; m.nextWhisker = 3f + m.rand() * 6f }
         m.whisker = max(0f, m.whisker - dt)
+        if (m.act == 0) {
+            m.nextAct -= dt
+            if (m.nextAct <= 0f) {
+                m.act = pickIdle(breed, m)
+                m.actT = 0f
+                m.actDur = when (m.act) { GROOM -> 3.4f; TILT -> 2.2f; YAWN -> 2.4f; NOSE -> 1.6f; PANT -> 4f; else -> 2f }
+                m.actSide = if (m.rand() < 0.5f) -1f else 1f
+            }
+        } else {
+            m.actT += dt
+            if (m.actT >= m.actDur) { m.act = 0; m.nextAct = 6f + m.rand() * 10f }
+        }
         // the head lags a beat behind the body (follow-through)
         val dTilt = pose.tilt - m.prevTilt; val dLift = pose.lift - m.prevLift
         m.prevTilt = pose.tilt; m.prevLift = pose.lift
@@ -162,11 +197,57 @@ class AnimalRenderer {
         const val T_WEAR = 30
         const val T_BELL = 31
 
+        const val GROOM = 1
+        const val TILT = 2
+        const val YAWN = 3
+        const val NOSE = 4
+        const val PANT = 5
+
         const val SIT = 0
         const val LOAF = 1
         const val HANG = 2
         const val DANGLE = 3
         const val WALK = 4
+    }
+
+    private val scratch = Pose()
+    private var groomK = 0f
+    private var tiltK = 0f
+    private var noseK = 0f
+
+    /** Nothing else going on: let them groom, tilt their head, yawn, wiggle a nose or pant. */
+    private fun idle(p: Pose, b: Breed, mo: Motion): Pose {
+        groomK = 0f; tiltK = 0f; noseK = 0f
+        val calm = !p.gripL && !p.gripR && p.dangle < 0.05f && p.walkAmt < 0.3f && !p.legsHidden && p.prop == Prop.NONE &&
+            !p.holding && p.armL in -10f..40f && p.armR in -10f..40f && p.eyes == Eyes.OPEN && abs(p.tilt) < 20f &&
+            p.lift < 0.01f && p.alpha > 0.9f
+        if (!calm) {
+            if (mo.act != 0) { mo.act = 0; mo.nextAct = max(mo.nextAct, 4f) }
+            return p
+        }
+        if (mo.act == 0) return p
+        val t = mo.actT
+        val k = (min(1f, t / 0.4f) * min(1f, (mo.actDur - t) / 0.4f)).coerceIn(0f, 1f)
+        val ease = k * k * (3f - 2f * k)
+        val q = scratch
+        q.copyFrom(p)
+        when (mo.act) {
+            GROOM -> {
+                groomK = ease
+                tiltK = 0.35f * ease
+                if (ease > 0.6f) { q.eyes = Eyes.CLOSED; q.mouth = Mouth.TONGUE }
+            }
+            TILT -> { tiltK = ease * mo.actSide; q.earWiggle = 0f; q.lookY = 0.2f * ease }
+            YAWN -> {
+                if (ease > 0.3f) q.mouth = Mouth.YAWN
+                if (ease > 0.55f) q.eyes = Eyes.CLOSED
+                q.squash -= 0.06f * ease
+                q.lookY -= 0.6f * ease
+            }
+            NOSE -> { noseK = ease; if (b.kind == Kind.CAPYBARA && ease > 0.3f) q.mouth = Mouth.NOM }
+            PANT -> { if (ease > 0.25f) q.mouth = Mouth.BIG }
+        }
+        return q
     }
 
     private val tints = HashMap<Int, ColorFilter>()
@@ -346,6 +427,7 @@ class AnimalRenderer {
             else -> max(0.01f, 0.9f / size)   // soft: a faint pencil edge so pale fur never melts into the page
         }
         val mo = motion(pose, b, time)
+        val pose = idle(pose, b, mo)
 
         val save = c.save()
         c.translate(x, y)
@@ -360,7 +442,7 @@ class AnimalRenderer {
         if (alphaLayer) c.saveLayerAlpha(-2f, -2.6f, 2f, 1.2f, (pose.alpha * 255).toInt())
 
         val posture = when {
-            pose.gripL || pose.gripR || (pose.dangle > 0.8f && pose.armL > 150f && pose.armR > 150f) -> HANG
+            pose.gripL || pose.gripR || (pose.dangle > 0.5f && pose.armL > 150f && pose.armR > 150f) -> HANG
             pose.dangle > 0.3f -> DANGLE
             pose.walkAmt > 0.5f -> WALK
             pose.legsHidden -> LOAF
@@ -402,6 +484,28 @@ class AnimalRenderer {
                 c.drawPath(p.path!!, line)
             }
             if (hid != null) c.restore()
+        }
+        // something to hold: paws round it (sitting), or carried in the mouth (walking)
+        if (pose.prop != Prop.NONE) {
+            val px: Float; val py: Float
+            when (posture) {
+                WALK -> { headMatrix(0f, 0f, 0f); hatPt[0] = 0f; hatPt[1] = hh * 1.05f; mx.mapPoints(hatPt); px = hatPt[0]; py = hatPt[1] }
+                HANG, DANGLE -> { px = 0f; py = -0.42f }
+                LOAF -> { px = 0f; py = -0.12f }
+                else -> { px = 0f; py = if (b.kind == Kind.CAPYBARA || b.kind == Kind.HAMSTER || b.kind == Kind.BUNNY) torsoTop * 0.6f else -0.27f }
+            }
+            val ps = when { pose.prop == Prop.SIGN -> if (pixel) 0.4f else 0.34f; pixel -> 0.32f; else -> 0.28f }
+            PropPainter.draw(
+                c, pose.prop, px, py, ps, pose.propTint, pose.propIcon, pose.propText, time, pose.facing,
+                ink = 0xFF3B2A26.toInt(), ow = if (ow > 0f) ow * 0.9f else 0.018f, aa = !pixel, unitPx = size,
+            )
+            // the front paws go back over it, so it's held
+            if (posture != WALK) for (p in pieces) if ((p.tag == T_FOOT + 10 || p.tag == T_FOOT + 11) && pawUp[p.tag - T_FOOT - 10]) {
+                fill.color = p.color
+                c.drawPath(p.path!!, fill)
+                decorate(c, p, b, look, pose, mo, time, posture)
+                if (ow > 0f) { line.color = edge(p.color); line.strokeWidth = ow; c.drawPath(p.path!!, line) }
+            }
         }
         // a hat (seasonal outfits, the wardrobe) sits on the head, whatever the animal is doing
         hats?.let { hp ->
@@ -556,11 +660,29 @@ class AnimalRenderer {
         frontLegs(b, pose, mo, ch, -0.33f, 0.3f, 0.1f, SIT)
         addBib(b, SIT)
 
-        head(b, pose, mo, time, 0f + mo.headX, -0.615f + breath * 0.35f + mo.headY, pose.lookX * 2f)
+        head(b, pose, mo, time, 0f + mo.headX, -0.615f + breath * 0.35f + mo.headY, pose.lookX * 2f + tiltK * 14f)
+        if (groomK > 0.02f) groomPaw(b, time, ch)
+    }
+
+    /** Grooming: the right paw comes up to the mouth for a lick, then wipes over the face. */
+    private fun groomPaw(b: Breed, time: Float, ch: Float) {
+        val i = 1
+        val k = groomK
+        val sx0 = 0.078f * ch; val sy0 = -0.33f
+        val restX = 0.086f * ch; val restY = -0.032f
+        headMatrix(0f, 0f, 0f)
+        hatPt[0] = 0.035f; hatPt[1] = hh * 0.7f + sin(time * 9f) * 0.012f
+        mx.mapPoints(hatPt)
+        val px = restX + (hatPt[0] - restX) * k
+        val py = restY + (hatPt[1] - restY) * k
+        legTop[i] = sx0; legTopY[i] = sy0; pawX[i] = px; pawY[i] = py; pawUp[i] = true
+        add(leg(sx0, sy0, px, py + 0.02f, 0.1f, 0.088f), legCol(b), T_LEG)
+        add(oval(px, py, 0.056f, 0.052f), pawCol(b, true), T_FOOT + 10 + i)
     }
 
     private fun frontLegs(b: Breed, pose: Pose, mo: Motion, ch: Float, shoulderY: Float, len: Float, w: Float, posture: Int) {
         for (side in intArrayOf(-1, 1)) {
+            if (side == 1 && groomK > 0.02f && posture == SIT) continue
             val s = side.toFloat()
             val i = if (side == -1) 0 else 1
             val sx0 = s * 0.078f * ch
@@ -575,6 +697,10 @@ class AnimalRenderer {
             } else if (b.kind == Kind.OTTER && posture == SIT && ang <= 40f) {
                 // otters sit up with their little hands together at the chest
                 px = s * 0.035f; py = shoulderY + 0.07f
+                raised = true
+            } else if (posture == DANGLE && ang > 140f) {
+                // floating on a string, reaching for something: one paw stays up, out beside the head
+                px = s * 0.3f * ch; py = -1.0f
                 raised = true
             } else if (ang > 40f || ang < -20f || pose.holding || posture == DANGLE) {
                 // falling: paws flung out to the sides, never up behind the head
@@ -656,7 +782,7 @@ class AnimalRenderer {
             }
         }
         val hy = if (posture == LOAF) top - 0.02f else top - (if (capy) 0.02f else 0.03f)
-        head(b, pose, mo, time, mo.headX, hy + breath * 0.4f + mo.headY, 0f)
+        head(b, pose, mo, time, mo.headX, hy + breath * 0.4f + mo.headY, tiltK * 12f)
     }
 
     // ---------------- loafing / napping: legs tucked, a warm bread shape
@@ -685,7 +811,7 @@ class AnimalRenderer {
         }
         tail(b, pose, mo, time, ch, 0f, LOAF)?.let { add(it, tailColor(b), T_TAIL, hide = behind(fb, -0.075f)) }
         addBib(b, LOAF)
-        head(b, pose, mo, time, mo.headX, -0.43f + breath * 0.5f + mo.headY, 0f)
+        head(b, pose, mo, time, mo.headX, -0.43f + breath * 0.5f + mo.headY, tiltK * 10f)
     }
 
     // ---------------- hanging from the paws ("hang in there"): head between the arms, legs loose
@@ -1692,6 +1818,7 @@ class AnimalRenderer {
             fill.color = if (b.fur == Fur.URAJIRO || b.fur == Fur.HUSKY) b.light else b.third
             for (s in intArrayOf(-1, 1)) c.drawPath(oval(fx + s * (ex + 0.008f), ey - er * 1.75f, 0.024f, 0.015f), fill)
         }
+        if (noseK > 0f) { c.translate(0f, sin(time * 30f) * 0.005f * noseK) }
         if (b.kind == Kind.DOG) { dogNoseMouth(c, b, pose, fx, fy, ink, time); return }
         if (b.kind == Kind.CAPYBARA) { capyNoseMouth(c, b, pose, fx, fy, ink, time); return }
 
