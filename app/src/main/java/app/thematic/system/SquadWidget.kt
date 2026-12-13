@@ -110,7 +110,7 @@ class SquadWidget : AppWidgetProvider() {
             val streak = Care.streakNow(now)
             val caredToday = Care.day(now) in Care.progress.value.days
             rv.setTextViewText(R.id.streak, "🔥 $streak")
-            rv.setTextViewText(R.id.title, if (members.isEmpty()) "Thematic" else "My squad")
+            rv.setTextViewText(R.id.title, if (members.isEmpty()) "Floofs" else "My squad")
 
             // one line, in their own voice
             val urgent = members.indices.mapNotNull { i -> states[i].mostUrgent()?.let { i to it } }

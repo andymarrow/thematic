@@ -72,7 +72,7 @@ class OverlayService : Service() {
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle("Your squad is out and about")
-            .setContentText("Tap to open Thematic")
+            .setContentText("Tap to open Floofs")
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Send them home", stop).build())
             .setOngoing(true)

@@ -221,42 +221,42 @@ data class DeviceProfile(
         /** Where to stop the system from switching Thematic off, in this phone's own words. */
         fun keepAliveSteps(skin: String, hiddenFromRecents: Boolean = false): List<String> = when {
             skin == "ColorOS" || skin == "OxygenOS" || skin == "realme UI" -> listOf(
-                "Open your recent apps, pull Thematic's card down (or tap ⋮) and choose Lock.",
-                "Settings → Apps → App management → Thematic → Battery usage: turn on Allow background activity and Allow auto launch.",
+                "Open your recent apps, pull the Floofs card down (or tap ⋮) and choose Lock.",
+                "Settings → Apps → App management → Floofs → Battery usage: turn on Allow background activity and Allow auto launch.",
             )
             skin == "HyperOS" || skin == "MIUI" -> listOf(
-                "Open your recent apps, press and hold Thematic's card and tap the lock.",
-                "Settings → Apps → Thematic: turn on Autostart, and set Battery saver to No restrictions.",
+                "Open your recent apps, press and hold the Floofs card and tap the lock.",
+                "Settings → Apps → Floofs: turn on Autostart, and set Battery saver to No restrictions.",
             )
             skin.contains("Funtouch") || skin.contains("Origin") -> listOf(
-                "Open your recent apps and pull Thematic's card down to lock it.",
-                "Settings → Battery → Background power consumption: allow Thematic.",
+                "Open your recent apps and pull the Floofs card down to lock it.",
+                "Settings → Battery → Background power consumption: allow Floofs.",
             )
             skin == "EMUI" || skin == "MagicOS" -> listOf(
-                "Open your recent apps and pull Thematic's card down to lock it.",
-                "Settings → Battery → App launch → Thematic → Manage manually: turn on all three switches.",
+                "Open your recent apps and pull the Floofs card down to lock it.",
+                "Settings → Battery → App launch → Floofs → Manage manually: turn on all three switches.",
             )
             skin == "HiOS" || skin == "XOS" || skin == "itel OS" -> listOf(
-                "Open your recent apps and lock Thematic's card.",
-                "Phone Master → App management → Auto-start: allow Thematic.",
+                "Open your recent apps and lock the Floofs card.",
+                "Phone Master → App management → Auto-start: allow Floofs.",
             )
-            else -> listOf("Settings → Apps → Thematic → Battery: choose Unrestricted.")
+            else -> listOf("Settings → Apps → Floofs → Battery: choose Unrestricted.")
         }.filter { !hiddenFromRecents || !it.contains("recent apps") } // nothing to lock when it isn't there
 
         private fun tipsFor(skin: String, sdk: Int): List<String> {
             val t = ArrayList<String>()
             if (sdk >= 33) t += "Accessibility greyed out? App info → ⋮ → \"Allow restricted settings\"."
             when {
-                skin.startsWith("One UI") -> t += "Samsung: add Thematic to Settings → Battery → Background usage limits → Never sleeping apps."
+                skin.startsWith("One UI") -> t += "Samsung: add Floofs to Settings → Battery → Background usage limits → Never sleeping apps."
                 skin == "HyperOS" || skin == "MIUI" -> {
-                    t += "Xiaomi: turn on Autostart and set Battery saver to \"No restrictions\" for Thematic."
+                    t += "Xiaomi: turn on Autostart and set Battery saver to \"No restrictions\" for Floofs."
                     t += "Xiaomi: allow \"Display pop-up windows while running in background\" in Other permissions."
                 }
                 skin == "ColorOS" || skin == "OxygenOS" || skin == "realme UI" ->
-                    t += "Lock Thematic in Recents (pull its card down) and allow Auto launch, or the system may stop it."
-                skin.contains("Funtouch") || skin.contains("Origin") -> t += "vivo: allow Background power consumption & Autostart for Thematic."
-                skin == "EMUI" || skin == "MagicOS" -> t += "Set App launch → Thematic → Manage manually and enable all three switches."
-                skin == "HiOS" || skin == "XOS" -> t += "Add Thematic to the Phone Master whitelist so the characters keep running."
+                    t += "Lock Floofs in Recents (pull its card down) and allow Auto launch, or the system may stop it."
+                skin.contains("Funtouch") || skin.contains("Origin") -> t += "vivo: allow Background power consumption & Autostart for Floofs."
+                skin == "EMUI" || skin == "MagicOS" -> t += "Set App launch → Floofs → Manage manually and enable all three switches."
+                skin == "HiOS" || skin == "XOS" -> t += "Add Floofs to the Phone Master whitelist so the characters keep running."
             }
             return t
         }

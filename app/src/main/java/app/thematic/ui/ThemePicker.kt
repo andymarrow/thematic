@@ -1,5 +1,11 @@
 package app.thematic.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -78,19 +84,28 @@ fun ThemePickerPage(next: () -> Unit) {
     val current = Themes.current
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 44.dp)) {
-            Text("welcome to thematic", style = Type.h3, color = Ink.accent)
+            Text("welcome to floofs", style = Type.h3, color = Ink.accentText)
             SpacerH(4.dp)
             Text(hd("Pick your vibe"), style = Type.hero, color = Ink.ink)
             SpacerH(8.dp)
             Text("How should the app look? The characters are the same in all of them. Change it any time in My squad.", style = Type.body, color = Ink.soft)
         }
         SpacerH(18.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            for (row in Themes.all.chunked(2)) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (p in row) {
-                        ThemeCard(p, selected = p.id == current.id, Modifier.weight(1f)) {
-                            Store.update { it.copy(theme = p.id) }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // a card needs room for its mascot, name, line and button; on a short phone with big text
+            // the cards keep that room and the page scrolls instead of squashing them
+            val minRow = (112f + 58f * LocalDensity.current.fontScale).dp
+            val fits = (maxHeight - 16.dp) / 2 >= minRow
+            Column(
+                Modifier.fillMaxSize().then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                for (row in Themes.all.chunked(2)) {
+                    Row(if (fits) Modifier.weight(1f) else Modifier.height(minRow), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (p in row) {
+                            ThemeCard(p, selected = p.id == current.id, Modifier.weight(1f)) {
+                                Store.update { it.copy(theme = p.id) }
+                            }
                         }
                     }
                 }
@@ -130,16 +145,24 @@ private fun ThemeCard(p: Palette, selected: Boolean, modifier: Modifier, onClick
                 )
                 .border(if (selected) 3.dp else if (p.hard) 2.dp else 1.dp, if (selected) p.accent else p.line, shape)
                 .clip(shape)
-                .background(p.bg),
+                .background(p.bg)
+                .testTag("vibe-card-${p.id}"),
         ) {
-            MiniMock(p, Modifier.align(Alignment.TopStart).padding(start = 12.dp, end = 12.dp, top = 40.dp))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp)) {
+            // the name and button get their room first; the little preview fills what's left above
+            // (short phones and big text shrink the preview, never pile the name on top of it)
+            Column(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 40.dp)) {
+                    val tiles = (maxHeight - 18.dp).coerceIn(0.dp, 46.dp)
+                    if (maxHeight >= 10.dp) MiniMock(p, tiles, Modifier.testTag("vibe-mock-${p.id}"))
+                }
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Text(
                     if (p.caps) p.name.uppercase() else p.name,
                     style = TextStyle(fontFamily = p.display, fontWeight = p.displayWeight, fontSize = (25 * p.displayScale).sp, letterSpacing = (p.tracking * 0.6f).sp),
-                    color = p.ink,
+                    color = p.ink, maxLines = 1, softWrap = false,
+                    modifier = Modifier.testTag("vibe-name-${p.id}"),
                 )
-                Text(p.tagline, style = TextStyle(fontFamily = p.text, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp), color = p.soft, maxLines = 2)
+                Text(p.tagline, style = TextStyle(fontFamily = p.text, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 14.sp), color = p.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 SpacerH(8.dp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -158,6 +181,7 @@ private fun ThemeCard(p: Palette, selected: Boolean, modifier: Modifier, onClick
                     for (c in listOf(p.highlight, p.mint, p.sky)) {
                         Box(Modifier.padding(start = 3.dp).size(10.dp).clip(if (p.pillRound) CircleShape else pillShape(p)).background(c))
                     }
+                }
                 }
             }
             if (selected) {
@@ -178,7 +202,7 @@ private fun ThemeCard(p: Palette, selected: Boolean, modifier: Modifier, onClick
 
 /** A thumbnail of the gallery in this palette: filter chips over two pack cards. */
 @Composable
-private fun MiniMock(p: Palette, modifier: Modifier) {
+private fun MiniMock(p: Palette, tiles: Dp, modifier: Modifier) {
     val chip = pillShape(p)
     val tile = cardShape(p, 14)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -191,11 +215,11 @@ private fun MiniMock(p: Palette, modifier: Modifier) {
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (tiles >= 16.dp) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (c in listOf(0xFFB9A6FF, 0xFFFFC79A)) {
                 val fill = if (p.packTone > 0f) lerp(Color(c), p.card, p.packTone) else Color(c)
                 Box(
-                    Modifier.weight(1f).height(46.dp)
+                    Modifier.weight(1f).height(tiles)
                         .then(if (p.hard) Modifier.border(1.5.dp, p.line, tile) else Modifier)
                         .clip(tile).background(fill),
                 ) {

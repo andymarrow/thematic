@@ -1,5 +1,6 @@
 package app.thematic.ui
 
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -341,7 +342,8 @@ private fun GoalRow(g: Goal, n: Int, done: Boolean) {
     val f by animateFloatAsState(n / g.need.toFloat(), spring(dampingRatio = 0.7f), label = "goal")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(40.dp).clip(Shapes.r(14)).background(if (done) Ink.mint.copy(alpha = 0.6f) else Ink.line.copy(alpha = 0.6f)),
+            Modifier.size(40.dp).clip(Shapes.r(14)).background(if (done) Ink.mint.copy(alpha = 0.6f) else if (Ink.hard) Ink.cream else Ink.line.copy(alpha = 0.6f))
+                .then(if (Ink.hard) Modifier.border(1.5.dp, Ink.line, Shapes.r(14)) else Modifier),
             contentAlignment = Alignment.Center,
         ) { Text(if (done) "✓" else g.emoji, fontSize = if (done) 18.sp else 20.sp, color = Ink.ink) }
         Spacer(Modifier.width(12.dp))
@@ -400,9 +402,10 @@ private fun MiniMeter(n: Need, v: Float, modifier: Modifier) {
 
 @Composable
 private fun Stat(emoji: String, n: Int, label: String, bg: Color, modifier: Modifier) {
-    Column(modifier.themedEdge(Shapes.r(22)).clip(Shapes.r(22)).background(if (Ink.hard) bg else bg.copy(alpha = if (Ink.dark) 0.16f else 0.4f)).padding(14.dp)) {
+    val fill = if (Ink.hard) bg else bg.copy(alpha = if (Ink.dark) 0.16f else 0.4f)
+    Column(modifier.themedEdge(Shapes.r(22)).clip(Shapes.r(22)).background(fill).padding(14.dp)) {
         Text(emoji, style = Type.h3)
         Text("$n", style = Type.h1, color = Ink.ink)
-        Text(label, style = Type.tiny, color = Ink.soft)
+        Text(label, style = Type.tiny, color = Ink.readable(Ink.soft, fill.compositeOver(Ink.cream)))
     }
 }

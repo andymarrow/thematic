@@ -83,7 +83,7 @@ fun TheirStory(member: Member, tint: Color) {
             maxLines = if (more) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
         )
         Text(
-            if (more) "Show less" else "Read the whole story", style = Type.small, color = Ink.accent,
+            if (more) "Show less" else "Read the whole story", style = Type.small, color = Ink.accentText,
             modifier = Modifier.padding(top = 6.dp).squishy { more = !more },
         )
         SpacerH(12.dp)
@@ -115,7 +115,7 @@ fun TheirStory(member: Member, tint: Color) {
         for (b in if (all) ties else ties.take(4)) TieRow(member, b)
         if (ties.size > 4) {
             Text(
-                if (all) "Show less" else "Show all ${ties.size}", style = Type.small, color = Ink.accent,
+                if (all) "Show less" else "Show all ${ties.size}", style = Type.small, color = Ink.accentText,
                 modifier = Modifier.padding(top = 12.dp).squishy { all = !all },
             )
         }

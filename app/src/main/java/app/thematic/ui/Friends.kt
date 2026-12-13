@@ -6,8 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,27 +32,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.thematic.character.Member
 import app.thematic.character.Packs
-import app.thematic.character.Personality
 import app.thematic.core.Care
 import app.thematic.core.Store
 import app.thematic.engine.AtHome
 import app.thematic.engine.Portrait
 import app.thematic.engine.Social
+import app.thematic.engine.Still
+import app.thematic.engine.still
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-fun Personality.emoji() = when (this) {
-    Personality.PLAYFUL -> "😜"
-    Personality.SLEEPY -> "😴"
-    Personality.CURIOUS -> "🧐"
-    Personality.SHY -> "🙈"
-    Personality.ENERGETIC -> "⚡"
-    Personality.GRUMPY -> "😤"
-    Personality.SWEET -> "🥰"
-}
-
 /** Who they are, who they hang out with, and what the squad got up to lately. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PersonalityAndFriends(member: Member, tint: Color) {
     val s by Store.settings.collectAsState()
@@ -66,27 +54,30 @@ fun PersonalityAndFriends(member: Member, tint: Color) {
     val shape = Shapes.r(22)
     Column(Modifier.fillMaxWidth().themedEdge(shape).clip(shape).background(Ink.card).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(46.dp).clip(CircleShape).background(lerp(Ink.card, tint, 0.45f)),
-                contentAlignment = Alignment.Center,
-            ) { Text(p.emoji(), fontSize = 24.sp) }
-            SpacerW(12.dp)
+            // the trait, acted out by them
+            Box(Modifier.size(64.dp).clip(CircleShape).background(lerp(Ink.card, tint, 0.45f)), contentAlignment = Alignment.Center) {
+                val img = rememberStill(member, p.still(), 64, fill = 0.74f)
+                if (img != null) Image(img, null, Modifier.fillMaxSize())
+            }
+            SpacerW(14.dp)
             Column(Modifier.weight(1f)) {
                 Text(p.label, style = Type.h3, color = Ink.ink)
                 Text(Social.blurb(p), style = Type.small, color = Ink.soft)
             }
         }
-        SpacerH(12.dp)
+        SpacerH(14.dp)
         Text("Loves doing", style = Type.tiny, color = Ink.soft)
-        SpacerH(6.dp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SpacerH(8.dp)
+        // their favourite things, done by them
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (t in Social.favourites(p)) {
-                Row(
-                    Modifier.clip(Shapes.pill).background(lerp(Ink.cream, tint, 0.25f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    Modifier.weight(1f).clip(Shapes.r(18)).background(lerp(Ink.cream, tint, 0.25f)).padding(bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(t.emoji, fontSize = 15.sp); SpacerW(6.dp)
-                    Text(t.label, style = Type.small, color = Ink.ink)
+                    val img = rememberStill(member, t.still(), 84)
+                    Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) { if (img != null) Image(img, null, Modifier.fillMaxSize()) }
+                    Text(t.label, style = Type.small, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -169,7 +160,7 @@ private fun FriendRow(o: Member, b: Care.Bond, tint: Color) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(o.name, style = Type.body, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 SpacerW(8.dp)
-                Text(rel, style = Type.tiny, color = relColor, maxLines = 1)
+                Text(rel, style = Type.tiny, color = Ink.readable(relColor, Ink.card), maxLines = 1)
             }
             SpacerH(5.dp)
             BondBar(b.value, relColor)
@@ -177,7 +168,7 @@ private fun FriendRow(o: Member, b: Care.Bond, tint: Color) {
             val bits = buildList {
                 add(if (b.times == 0) "Haven't played yet" else "${b.times} playdate${if (b.times == 1) "" else "s"}")
                 if (b.fights > 0) add("${b.fights} play fight${if (b.fights == 1) "" else "s"}")
-                add("${o.personality.emoji()} ${o.personality.label}")
+                add(o.personality.label)
             }
             Text(bits.joinToString(" · "), style = Type.tiny, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -199,6 +190,18 @@ fun rememberFace(m: Member, sizeDp: Int = 46): ImageBitmap? {
     val img by produceState<ImageBitmap?>(null, m.id, px) {
         value = withContext(Dispatchers.Default) {
             runCatching { Portrait.snap(m, px, px, fill = 0.82f, at = 0.2f).asImageBitmap() }.getOrNull()
+        }
+    }
+    return img
+}
+
+/** [m] striking a pose, drawn once off the main thread. */
+@Composable
+fun rememberStill(m: Member, still: Still, sizeDp: Int, fill: Float = 0.6f): ImageBitmap? {
+    val px = (sizeDp * LocalDensity.current.density).toInt()
+    val img by produceState<ImageBitmap?>(null, m.id, still, px) {
+        value = withContext(Dispatchers.Default) {
+            runCatching { Portrait.snap(m, px, px, still.act, still.prop, fill = fill, at = still.at, beside = still.beside).asImageBitmap() }.getOrNull()
         }
     }
     return img

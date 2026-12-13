@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -104,7 +105,7 @@ object Themes {
         bg = Color(0xFFFFF6EA), paper = Color(0xFFFFFCF7), card = Color(0xFFFFFFFF), line = Color(0xFFF0E6DA),
         ink = Color(0xFF2B2235), soft = Color(0xFF6E6478), faint = Color(0xFFB8AFC0),
         strong = Color(0xFF2B2235), onStrong = Color.White,
-        accent = Color(0xFFFF5C8A), accentDeep = Color(0xFFD93A6A), onAccent = Color.White,
+        accent = Color(0xFFF2467D), accentDeep = Color(0xFFD02F63), onAccent = Color.White,
         highlight = Color(0xFFFFD24D), onHighlight = Color(0xFF2B2235),
         mint = Color(0xFF7ED3A8), sky = Color(0xFF8EC5FF), lilac = Color(0xFFB9A4FF), peach = Color(0xFFFFB38A), night = Color(0xFF231B33),
         display = Fredoka, displayWeight = FontWeight.SemiBold, text = Nunito, displayScale = 1f, tracking = -0.3f, caps = false,
@@ -174,6 +175,8 @@ object Ink {
     val berry get() = P.accent
     val berryDeep get() = P.accentDeep
     val onAccent get() = P.onAccent
+    /** The accent as words and links: deepened just enough to read on the page and on cards. */
+    val accentText: Color get() = readable(readable(P.accent, P.bg), P.card)
     val sun get() = P.highlight
     val onSun get() = P.onHighlight
     val mint get() = P.mint
@@ -194,6 +197,28 @@ object Ink {
 
     /** Pack colours are pastel; dark themes sink them into the card colour so the app stays moody. */
     fun pack(c: Color): Color = if (P.packTone > 0f) androidx.compose.ui.graphics.lerp(c, P.card, P.packTone) else c
+
+    /**
+     * A coloured word on [bg] that stays easy to read: the same hue, pushed darker on light
+     * surfaces (lighter on dark ones) until it clears [min]:1 contrast. Readable colours pass through.
+     */
+    fun readable(c: Color, bg: Color, min: Float = 4.5f): Color {
+        val on = c.compositeOver(bg)
+        if (contrast(on, bg) >= min) return on
+        val to = if (bg.luminance() > 0.4f) Color.Black else Color.White
+        var t = 0.1f
+        while (t < 1f) {
+            val k = androidx.compose.ui.graphics.lerp(on, to, t)
+            if (contrast(k, bg) >= min) return k
+            t += 0.05f
+        }
+        return to
+    }
+
+    fun contrast(a: Color, b: Color): Float {
+        val la = a.luminance(); val lb = b.luminance()
+        return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+    }
 
     /** Text that sits on a (possibly toned) pack colour. */
     val onPack get() = if (P.packTone > 0f) P.ink else Color(0xFF2B2235)

@@ -1,4 +1,4 @@
-# Thematic: research notes
+# Floofs (formerly Thematic): research notes
 
 Goal: cute, interactive characters that live on the phone itself. They hang off the
 battery, clock and network icons, sit on app icons (Instagram, Facebook, Claude…),
@@ -303,6 +303,22 @@ What testers said: the intro cut the characters' heads off, you couldn't choose 
 | [NN/g: Direct manipulation](https://www.nngroup.com/articles/direct-manipulation/) | Act on the thing itself, and show the result right away | Drop a character onto a friend and they come down together and play, straight away |
 
 Testing: a crawl taps every button on every screen and checks for cut text, small targets and overlaps; a "day on the phone" test goes through page swipes, an app, the shade, the keyboard, a notification, charging, a shake, turning the phone, battery saver, bigger characters, free roam, outfits, getting together and a night locked, and fails on any jump of more than 40 dp in one frame.
+
+## 13. Floofs: readable dark looks, characters instead of emoji (v0.6.2)
+
+What testers said: the vibe names ran over the little previews, a lot of the app was hard to read in the dark Arcade look, the personality card used plain emoji, the previews still flickered after the app was left open for a while, and the app needed a cuter name. It's now called **Floofs**.
+
+| Reference | Principle | Where it shows up |
+| --- | --- | --- |
+| [W3C: Understanding SC 1.4.3 Contrast (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) | Text needs 4.5:1 against what's behind it (3:1 for large text); inactive controls and pure decoration are exempt | A test walks every screen in all four looks and fails on any text under 3:1; `Ink.readable()` deepens coloured words (snack tags, trait names, links) until they reach 4.5:1; the decorative drop numbers are hidden from screen readers |
+| [Material Design: Dark theme](https://m2.material.io/design/color/dark-theme) | Saturated colours and very faint greys don't read on dark surfaces; use medium-emphasis text, not near-background tones | Arcade and Street no longer use their faintest grey for any words; secondary text uses the readable "soft" tone |
+| [Android: Dark theme and Force Dark](https://developer.android.com/develop/ui/views/theming/darktheme) | Apps with their own dark theme should not be darkened again by the system | `forceDarkAllowed=false` on the app theme, and the window background follows the chosen look |
+| [Material Design: Text legibility](https://m2.material.io/design/color/text-legibility.html) and [NN/g: Text over images](https://www.nngroup.com/articles/text-over-images/) | Protect text on pictures with a scrim, tested against the worst background | Pocketville's title sits on a soft dark fade with a text shadow, readable on the brightest daytime sky |
+| [Compose: Support user-scalable content](https://developer.android.com/develop/ui/compose/accessibility/scalable-content) | No fixed heights for text; check layouts at large font sizes so nothing overlaps | Vibe cards stack the preview above the name and let the preview shrink; the page scrolls on short screens; tested at 640–850 dp tall and 100–130 % text |
+| [Duolingo: Character illustration guidelines](https://design.duolingo.com/illustration/characters) | Simple characters can be posed; eyes and poses carry personality | The personality card shows the character itself acting out its trait, and its favourite things as small pictures of it doing them, instead of emoji |
+| [Khronos: EGL_KHR_partial_update](https://skia.googlesource.com/external/github.com/KhronosGroup/EGL-Registry/+/7ac3cbcf2e1c4ee83091a61098c4aca559cbb8c4/extensions/KHR/EGL_KHR_partial_update.txt) | When only part of the screen is redrawn, the rest comes from older buffers; if those are stale, old frames show through | All previews now step on one shared beat and the whole window is repainted on that beat, so no part of the screen relies on an old buffer |
+
+Also: in the Paper look, a card's hard shadow was drawn under the whole card, so see-through card colours turned dark; the shadow is now drawn only where it sticks out. Pack cards scrolled into view no longer wait their turn to appear.
 
 ## Sources
 

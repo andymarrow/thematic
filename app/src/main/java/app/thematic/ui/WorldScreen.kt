@@ -36,6 +36,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -242,11 +245,15 @@ fun WorldScreen() {
         }
 
         // top: the town's name, the time, and live or fast
-        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 10.dp)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(0f to Color(0x8C1A1426), 0.55f to Color(0x661A1426), 1f to Color.Transparent))
+                .statusBarsPadding().padding(top = 10.dp, bottom = 14.dp),
+        ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(hd("Pocketville"), style = Type.h2, color = Color.White, modifier = Modifier.shadowText())
-                    Text(if (up == 0) "Everyone's asleep" else "$up of ${town.folks.size} up and about", style = Type.small, color = Color.White.copy(alpha = 0.92f))
+                    Text(hd("Pocketville"), style = Type.h2.copy(shadow = lift), color = Color.White)
+                    Text(if (up == 0) "Everyone's asleep" else "$up of ${town.folks.size} up and about", style = Type.small.copy(shadow = lift), color = Color.White)
                 }
                 val mn = town.minuteOfDay
                 Pill("${painter.phase(mn)} ${hhmm(mn)}", Color.White.copy(alpha = 0.92f), Color(0xFF2B2235))
@@ -282,7 +289,7 @@ fun WorldScreen() {
     }
 }
 
-private fun Modifier.shadowText(): Modifier = this
+private val lift = Shadow(Color(0x99000000), Offset(0f, 2f), 10f)
 
 @Composable
 private fun Pill(text: String, bg: Color, fg: Color, modifier: Modifier = Modifier) {
@@ -325,7 +332,7 @@ private fun NewsCard(town: Town, newsV: Int, up: Int, onGo: (News) -> Unit, onFo
             LiveDot()
             SpacerW(8.dp)
             Text(hd("Happening now"), style = Type.tiny, color = Ink.soft, modifier = Modifier.weight(1f))
-            Text(if (open) "Less" else "More", style = Type.tiny, color = Ink.accent)
+            Text(if (open) "Less" else "More", style = Type.tiny, color = Ink.accentText)
         }
         SpacerH(8.dp)
         val shown = if (open) more else items
@@ -351,7 +358,7 @@ private fun NewsCard(town: Town, newsV: Int, up: Int, onGo: (News) -> Unit, onFo
                         Text(town.activity(o), style = Type.small, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     SpacerW(8.dp)
-                    Text("Go", style = Type.small, color = Ink.accent)
+                    Text("Go", style = Type.small, color = Ink.accentText)
                 }
             }
             if (open && shown.isNotEmpty()) SpacerH(12.dp)
@@ -369,7 +376,7 @@ private fun NewsCard(town: Town, newsV: Int, up: Int, onGo: (News) -> Unit, onFo
                     Text("${n.place.label} · ${hhmm(n.minute.toFloat())}", style = Type.small, color = Ink.soft)
                 }
                 SpacerW(8.dp)
-                Text("Go", style = Type.small, color = Ink.accent)
+                Text("Go", style = Type.small, color = Ink.accentText)
             }
         }
     }

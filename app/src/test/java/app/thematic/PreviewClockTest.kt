@@ -23,4 +23,23 @@ class PreviewClockTest {
         }
         assertTrue("15 fps ran at $steps15 steps in 10 minutes", steps15 in 8990..9010)
     }
+
+    /** A busy scene and a calm one on the same page step on exactly the same frames. */
+    @Test
+    fun calmAndBusyScenesStepTogether() {
+        PreviewClock.reset()
+        var n = 123_456_789_000L
+        var lastA = Long.MIN_VALUE; var lastB = Long.MIN_VALUE
+        var together = 0; var apart = 0
+        repeat(60 * 60) { i ->
+            // A is busy for a while, then calm; B is always calm
+            val a = PreviewClock.slot(n, PreviewClock.rate(n, if (i < 1800) 24 else 12))
+            val b = PreviewClock.slot(n, PreviewClock.rate(n, 12))
+            val sa = a != lastA; val sb = b != lastB
+            lastA = a; lastB = b
+            if (sa && sb) together++ else if (sa || sb) apart++
+            n += 16_666_667L
+        }
+        assertTrue("calm and busy scenes step together ($together together, $apart apart)", apart <= 2 && together > 1300)
+    }
 }

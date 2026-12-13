@@ -585,7 +585,7 @@ private fun Gauge(n: Need, value: Float, word: String, selected: Boolean, low: B
         SpacerH(4.dp)
         Text(hd(n.label), style = Type.small, color = Ink.ink)
         // two short lines rather than a word cut off ("Squeaky clean" doesn't fit one line under a meter)
-        Text(word, style = Type.tiny, color = if (low) hue else Ink.soft, textAlign = TextAlign.Center, maxLines = 2)
+        Text(word, style = Type.tiny, color = if (low) Ink.readable(Ink.readable(hue, Ink.cream), Ink.card) else Ink.soft, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 
@@ -612,7 +612,7 @@ private fun Tray(
 @Composable
 private fun TrayTitle(title: String, sub: String, warn: Boolean = false) {
     Text(hd(title), style = Type.h3, color = Ink.ink)
-    Text(sub, style = Type.small, color = if (warn) Need.FOOD.color() else Ink.soft)
+    Text(sub, style = Type.small, color = if (warn) Ink.readable(Need.FOOD.color(), Ink.card) else Ink.soft)
     SpacerH(12.dp)
 }
 
@@ -690,7 +690,7 @@ private fun ItemTile(emoji: String, label: String, tag: String, tagColor: Color,
         Text(emoji, fontSize = 28.sp)
         SpacerH(2.dp)
         Text(label, style = Type.tiny, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (tag.isNotEmpty()) Text(tag, style = Type.tiny.copy(fontSize = 9.sp), color = tagColor, maxLines = 1)
+        if (tag.isNotEmpty()) Text(tag, style = Type.tiny.copy(fontSize = 9.sp), color = Ink.readable(tagColor, if (Ink.dark) Ink.paper else Ink.cream), maxLines = 1)
     }
 }
 

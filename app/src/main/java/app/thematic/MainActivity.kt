@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.lifecycleScope
 import app.thematic.core.Store
 import app.thematic.system.KeepOn
@@ -60,5 +61,7 @@ class MainActivity : ComponentActivity() {
         val style = if (Themes.current.dark) SystemBarStyle.dark(Color.TRANSPARENT)
         else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        // the window behind the app matches the look, so a dark look never flashes cream
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Themes.current.bg.toArgb()))
     }
 }

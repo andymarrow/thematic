@@ -48,7 +48,7 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="Open Thematic to meet your squad"
+        android:text="Open Floofs to meet your squad"
         android:textColor="#6B6378"
         android:textSize="12sp" />
 

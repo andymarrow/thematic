@@ -1,17 +1,17 @@
-# Thematic
+# Floofs
 
-Tiny animated characters that live on your Android phone. They hang off the battery icon, nap on the clock, deliver notifications, sit on your app icons and react to what you do: charging, shaking, tilting, typing, opening Instagram or Claude, late nights and more. Drop one and it bounces off your apps, rolls to the bottom and makes its own way home.
+Fluffy little digital companions: tiny animated characters that live on your Android phone. They hang off the battery icon, nap on the clock, deliver notifications, sit on your app icons and react to what you do: charging, shaking, tilting, typing, opening Instagram or Claude, late nights and more. Drop one and it bounces off your apps, rolls to the bottom and makes its own way home.
 
 ## Install the test build
 
-1. Download `Thematic-0.6.1.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
-2. Open Thematic and pick a look (Sweet, Arcade, Street or Paper). You can change it any time in **Settings → Look & feel**.
+1. Download `Floofs-0.6.2.apk` and open it on your phone. It installs over the earlier test builds (called Thematic) and keeps your squad. Allow "install unknown apps" for your browser or file manager if Android asks.
+2. Open Floofs and pick a look (Sweet, Arcade, Street or Paper). You can change it any time in **Settings → Look & feel**.
 3. The app checks your phone (brand, Android skin, status bar, camera cut-out), then walks you through two switches:
-   - **Accessibility** (the full experience). On Android 13 and newer, sideloaded apps need an extra step first: **App info → ⋮ (top right) → Allow restricted settings**. Then **Settings → Accessibility → Downloaded apps → Thematic → On**.
+   - **Accessibility** (the full experience). On Android 13 and newer, sideloaded apps need an extra step first: **App info → ⋮ (top right) → Allow restricted settings**. Then **Settings → Accessibility → Downloaded apps → Floofs → On**.
    - **Display over other apps** (backup mode). Characters still float around, but without knowing exactly where your icons are.
 4. Pick a pack, choose a size (S, M, L or XL; M is the small default), tap **Wear this pack**, and go to your home screen.
 
-Some phones (OPPO, realme, OnePlus, Xiaomi, Redmi, POCO, vivo, Huawei, Honor, Tecno, Infinix, itel) switch Accessibility off when you swipe an app away from your recent apps. Thematic notices: the Squad tab shows a card with a button that takes you straight back to the switch, and on those phones Thematic keeps itself out of the recent apps list so it can't be swiped away by accident. **Settings → Fix-its → Keep Accessibility on** has the switch for that and the steps for your phone brand.
+Some phones (OPPO, realme, OnePlus, Xiaomi, Redmi, POCO, vivo, Huawei, Honor, Tecno, Infinix, itel) switch Accessibility off when you swipe an app away from your recent apps. Floofs notices: the Squad tab shows a card with a button that takes you straight back to the switch, and on those phones Floofs keeps itself out of the recent apps list so it can't be swiped away by accident. **Settings → Fix-its → Keep Accessibility on** has the switch for that and the steps for your phone brand.
 
 Builds are signed with the shared key in `keystore/debug.keystore`, so newer builds install over older ones without losing your squad.
 
@@ -103,12 +103,12 @@ Nothing ever dies, runs away or gets sick. Low needs show up as a wish in their 
 - **XP and levels** per character, with a gentle daily cap so it stays calm. Level 5 unlocks "Best friends".
 - **Streak**: any care in a day counts. A week in a row earns a streak freeze (up to two), which quietly covers a missed day. A missed day is a grey dot, not a red X.
 - **Today's goals**: three kind goals a day with the reward shown up front.
-- **Personality and friends**: every friend has a trait (playful, sleepy, curious, shy, hyper, grumpy or sweet), the things they love doing, a list of friends with how close they are, and a short diary of what they did together.
+- **Personality and friends**: every friend has a trait (playful, sleepy, curious, shy, hyper, grumpy or sweet), shown by the character acting it out, the three things they love doing, drawn as them doing it (kicking a ball, stirring a pot, sipping coffee…), a list of friends with how close they are, and a short diary of what they did together.
 - **Out on the phone**: pats on the home screen, snacks, tumbles, shakes, charging and notifications all count, and some become memories. Dirt and weight show on the overlay characters too.
 
 ### Widget
 
-Long-press your home screen → Widgets → Thematic → **Squad**. It shows up to four friends wearing how they feel, one word each ("Hungry", "Stinky", "Thriving"), your streak and one line in their voice. Tap a friend to open their care page.
+Long-press your home screen → Widgets → Floofs → **Squad**. It shows up to four friends wearing how they feel, one word each ("Hungry", "Stinky", "Thriving"), your streak and one line in their voice. Tap a friend to open their care page.
 
 ## Inside apps
 
@@ -129,7 +129,7 @@ They also hide while the notification shade or quick settings are pulled down. T
 | Street | Black, acid lime, tall condensed caps |
 | Paper | Off-white paper, black ink outlines, signal orange |
 
-The characters are the same in every look. Dark looks tone the pastel pack colours down to match.
+The characters are the same in every look. Dark looks tone the pastel pack colours down to match. Every screen in every look is checked so that all text stands out from what's behind it (at least 3:1, the WCAG minimum for large text), and the app turns off Android's automatic darkening so the dark looks are never inverted.
 
 ## How it works
 
@@ -139,7 +139,7 @@ The characters are the same in every look. Dark looks tone the pastel pack colou
 - `core/`: device profile (brand, skin, cut-out, status bar), settings store, installed apps.
 - `ui/`: the Compose app (theme picker and four themes, onboarding, pack gallery with toy-box cards in `PackBox.kt`, live phone preview with an event simulator, squad studio, care corner).
 
-Battery and smoothness: previews run at 24 frames a second while something moves and 12 while everyone just breathes, and pause while you scroll. The overlay draws in step with the screen: every refresh while someone moves on a 60 or 90 Hz screen and every other one on a 120 Hz screen, about 24 to 30 a second when idle, 8 when everyone sleeps and 4 while you're in Thematic itself (30/20 with battery saver on). Frames are always evenly spaced, so movement never stutters, and the clock keeps working however long the phone stays on. Sensors are read 25 times a second. The app has no internet permission.
+Battery and smoothness: previews run at 24 frames a second while something moves and 12 while everyone just breathes, and pause while you scroll. The overlay draws in step with the screen: every refresh while someone moves on a 60 or 90 Hz screen and every other one on a 120 Hz screen, about 24 to 30 a second when idle, 8 when everyone sleeps and 4 while you're in Floofs itself (30/20 with battery saver on). Frames are always evenly spaced, so movement never stutters, and the clock keeps working however long the phone stays on. Sensors are read 25 times a second. The app has no internet permission.
 
 ## Build
 

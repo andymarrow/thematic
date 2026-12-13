@@ -129,7 +129,7 @@ private fun Welcome(next: () -> Unit) {
     val cushions = remember { listOf(Ink.peach, Ink.sky, Ink.lilac) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 40.dp)) {
-            Text("hi from", style = Type.h3, color = Ink.accent)
+            Text("hi from", style = Type.h3, color = Ink.accentText)
             Text(hd("your phone's new\ntiny roommates"), style = Type.hero, color = Ink.ink)
             SpacerH(12.dp)
             Text("Animated characters that hang off your battery, nap on the clock, carry your notifications and sit on your apps. They notice what you do, and they react.", style = Type.body, color = Ink.soft)
@@ -156,7 +156,7 @@ private fun Welcome(next: () -> Unit) {
                     drawRoundRect(if (Ink.hard) Ink.ink else Ink.line, androidx.compose.ui.geometry.Offset(0f, size.height - 6f * density), Size(size.width, 6f * density), CornerRadius(3f * density))
                 },
             )
-            Text("psst… grab one and fling it", style = Type.small, color = Ink.faint, modifier = Modifier.align(Alignment.TopEnd).padding(end = 24.dp))
+            Text("psst… grab one and fling it", style = Type.small, color = Ink.soft, modifier = Modifier.align(Alignment.TopEnd).padding(end = 24.dp))
         }
         ToyButton("Let's set it up", Modifier.fillMaxWidth().padding(18.dp), leading = "🐾", onClick = next)
     }
@@ -230,7 +230,7 @@ private fun DeviceScan(next: () -> Unit) {
                             Text(emoji, style = Type.body)
                             SpacerW(10.dp)
                             Column {
-                                Text(kv.first.uppercase(), style = Type.tiny, color = Ink.faint)
+                                Text(kv.first.uppercase(), style = Type.tiny, color = Ink.soft)
                                 Text(kv.second, style = Type.small, color = Ink.ink)
                             }
                         }
@@ -290,18 +290,18 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
                     go(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
                 }
                 SpacerH(6.dp)
-                StepRow("2", "Accessibility → Downloaded apps → Thematic → turn it on", "Open Accessibility") {
+                StepRow("2", "Accessibility → Downloaded apps → Floofs → turn it on", "Open Accessibility") {
                     go(app.thematic.system.KeepOn.settingsIntent(ctx))
                 }
             } else {
-                StepRow("→", "Accessibility → Thematic → turn it on", "Open Accessibility") { go(app.thematic.system.KeepOn.settingsIntent(ctx)) }
+                StepRow("→", "Accessibility → Floofs → turn it on", "Open Accessibility") { go(app.thematic.system.KeepOn.settingsIntent(ctx)) }
             }
         }
         PermCard(
             "🎈", "Display over other apps", "Backup plan if Accessibility is off: they still float around, just without knowing where your icons are.",
             done = st.overlay, required = false,
         ) {
-            StepRow("→", "Find Thematic and allow it", "Allow") {
+            StepRow("→", "Find Floofs and allow it", "Allow") {
                 go(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
             }
         }
@@ -309,7 +309,7 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
             "🔋", "Keep them awake", "Stops ${profile.skin} from putting your squad to sleep in the background.",
             done = st.battery, required = false,
         ) {
-            StepRow("→", "Allow Thematic to run in the background", "Allow") {
+            StepRow("→", "Allow Floofs to run in the background", "Allow") {
                 go(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
             }
         }
@@ -353,7 +353,7 @@ private fun PermCard(emoji: String, title: String, body: String, done: Boolean, 
             SpacerW(12.dp)
             Column(Modifier.weight(1f)) {
                 Text(title, style = Type.h3, color = Ink.ink)
-                Text(if (done) "All set" else if (required) "Recommended" else "Optional", style = Type.tiny, color = if (done) (if (Ink.dark) Ink.mint else Color(0xFF2E9E6A)) else if (required) Ink.accent else Ink.faint)
+                Text(if (done) "All set" else if (required) "Recommended" else "Optional", style = Type.tiny, color = if (done) (if (Ink.dark) Ink.mint else Color(0xFF2E9E6A)) else if (required) Ink.accentText else Ink.soft)
             }
         }
         SpacerH(8.dp)

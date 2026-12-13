@@ -39,6 +39,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -93,7 +97,11 @@ fun Modifier.themedEdge(shape: Shape, emphasis: Boolean = false): Modifier = com
         Ink.hard -> this
             .drawBehind {
                 val o = (if (emphasis) 5 else 3).dp.toPx()
-                translate(o, o) { drawOutline(shape.createOutline(size, layoutDirection, this), Ink.line) }
+                val outline = shape.createOutline(size, layoutDirection, this)
+                // only the part that sticks out: a see-through card colour must not turn dark over its own shadow
+                clipPath(Path().apply { addOutline(outline) }, ClipOp.Difference) {
+                    translate(o, o) { drawOutline(outline, Ink.line) }
+                }
             }
             .border(2.dp, Ink.line, shape)
         Ink.dark && Themes.current.id == "arcade" -> this.border(1.dp, Ink.accent.copy(alpha = if (emphasis) 0.55f else 0.22f), shape)
@@ -222,6 +230,7 @@ fun EngineView(
     foreground: DrawScope.() -> Unit = {},
 ) {
     val ctx = LocalContext.current
+    val root = androidx.compose.ui.platform.LocalView.current
     val tick = remember { mutableLongStateOf(0L) }
     LaunchedEffect(engine) {
         engine.setTypeface(ResourcesCompat.getFont(ctx, R.font.fredoka_semibold))
@@ -238,13 +247,17 @@ fun EngineView(
             withFrameNanos { n ->
                 if (last == 0L) last = n - 16_666_667L
                 val dragging = engine.pets.any { it.mode == app.thematic.engine.Mode.DRAG }
-                val fps = PreviewClock.snap(if (dragging) 60 else if (engine.isBusy()) maxFps else minOf(maxFps, idleFps))
+                val fps = PreviewClock.rate(n, if (dragging) 60 else if (engine.isBusy()) maxFps else minOf(maxFps, idleFps))
                 val slot = PreviewClock.slot(n, fps)
                 if (slot != lastSlot) {
                     lastSlot = slot
                     engine.step(((n - last) / 1e9f).coerceIn(0f, 0.25f))
                     last = n
                     tick.longValue = n
+                    // repaint the whole screen on the beat, not just this little box: some phones fill
+                    // the parts of the screen that weren't repainted with old frames, and a calm scene
+                    // next to a busy one would flick between old poses
+                    if (PreviewClock.firstThisFrame(n)) root.invalidate()
                 }
             }
         }
@@ -311,12 +324,38 @@ fun SwitchGlyph(on: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** The shared beat of every in-app preview (see [EngineView]). */
+/**
+ * The shared beat of every in-app preview (see [EngineView]). Every scene on screen moves on the
+ * same frames at the same rate: the fastest any of them asked for in the last half second. A calm
+ * scene next to a busy one is drawn on every beat too, so no part of the screen is ever left out
+ * of a repaint while the rest moves.
+ */
 object PreviewClock {
     /** 60, 30 or 15: rates that divide each other, so slower views step on frames the faster ones use. */
     fun snap(fps: Int) = when { fps >= 45 -> 60; fps >= 20 -> 30; else -> 15 }
     /** Which beat a frame falls in; slots of every rate are whole multiples of one 60 Hz beat. */
     fun slot(frameNanos: Long, fps: Int) = frameNanos / (16_666_667L * (60 / snap(fps)))
+
+    private var fast = 15
+    private var fastUntil = Long.MIN_VALUE
+    private var lastFrame = Long.MIN_VALUE
+
+    /** The rate everyone uses this frame, given what this view would like. */
+    fun rate(frameNanos: Long, want: Int): Int {
+        val w = snap(want)
+        if (frameNanos > fastUntil) fast = w
+        if (w >= fast) { fast = w; fastUntil = frameNanos + 500_000_000L }
+        return fast
+    }
+
+    /** True for the first view to step in a frame (one full repaint per beat is enough). */
+    fun firstThisFrame(frameNanos: Long): Boolean {
+        if (frameNanos == lastFrame) return false
+        lastFrame = frameNanos
+        return true
+    }
+
+    internal fun reset() { fast = 15; fastUntil = Long.MIN_VALUE; lastFrame = Long.MIN_VALUE }
 }
 
 /** One-shot confetti burst drawn in Compose (used by "Wear this pack"). */

@@ -1,5 +1,6 @@
 package app.thematic.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -177,7 +178,7 @@ private fun SquadStrip(settings: Settings) {
     )
     rig.mock.strip = true
     androidx.compose.runtime.SideEffect { rig.engine.config = rig.engine.config.copy(scale = settings.scale, homeApps = settings.engineConfig().homeApps) }
-    Column(Modifier.fillMaxWidth().background(Ink.cream).padding(bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().background(Ink.cream).padding(bottom = 10.dp).testTag("squad-strip")) {
         Box(
             Modifier.fillMaxWidth().height(200.dp).themedEdge(Shapes.r(30), emphasis = true).clip(Shapes.r(30))
                 .background(Color(0xFF1C1726)).padding(5.dp),
@@ -209,10 +210,10 @@ internal fun DebugCard(mode: String?) {
         Chip(if (copied) "✓ Copied" else "📋 Copy report", copied, color = Ink.accent) {
             val p = DeviceProfile.get(ctx)
             val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-            val header = "Thematic ${info.versionName} · ${p.prettyName} · ${p.skinLabel} · Android ${p.androidVersion} · mode=${mode ?: "off"} · " +
+            val header = "Floofs ${info.versionName} · ${p.prettyName} · ${p.skinLabel} · Android ${p.androidVersion} · mode=${mode ?: "off"} · " +
                 "status bar ${p.statusBarDp}dp · cutout ${p.cutoutShape.label}"
             val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("Thematic report", app.thematic.core.Diag.report(header)))
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Floofs report", app.thematic.core.Diag.report(header)))
             copied = true
         }
     }
@@ -299,7 +300,7 @@ private fun SlotCard(m: Member, slot: SquadSlot, squad: List<SquadSlot>) {
             Text("Lives on", style = Type.small, color = Ink.soft)
             SpacerW(10.dp)
             Text("${slot.spot.emoji} ${placeName(slot) { apps.label(it) }}", style = Type.h3, color = Ink.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (open) "Done" else "Change", style = Type.small, color = Ink.accent)
+            Text(if (open) "Done" else "Change", style = Type.small, color = Ink.accentText)
         }
         if (open) {
             SpotChooser(m, slot, squad, tint, apps) { closeNow -> if (closeNow) { open = false; folded++ } }
@@ -344,7 +345,7 @@ private fun SpotTile(sp: Spot, selected: Boolean, here: List<String>, tint: Colo
         }
         // the tick sits on the second line, so a long name like "Notifications" keeps its whole word
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (here.isNotEmpty()) "with ${here.joinToString(", ")}" else " ", style = Type.tiny, color = Ink.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (here.isNotEmpty()) "with ${here.joinToString(", ")}" else " ", style = Type.tiny, color = Ink.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (selected) Text("✓", style = Type.body, color = Ink.ink)
         }
     }
@@ -391,7 +392,7 @@ private fun AppChooser(m: Member, slot: SquadSlot, squad: List<SquadSlot>, tint:
     }
     if (sorted.size > 8) {
         Text(
-            if (everyone) "Fewer apps" else "All apps (${sorted.size})", style = Type.small, color = Ink.accent,
+            if (everyone) "Fewer apps" else "All apps (${sorted.size})", style = Type.small, color = Ink.accentText,
             modifier = Modifier.clip(Shapes.pill).squishy { everyone = !everyone }.padding(horizontal = 10.dp, vertical = 6.dp),
         )
     }
@@ -413,7 +414,7 @@ private fun AppTile(e: app.thematic.core.AppEntry, apps: app.thematic.core.Insta
         else Box(Modifier.size(40.dp).clip(Shapes.r(12)).background(Ink.cream), contentAlignment = Alignment.Center) { Text(e.label.take(1), style = Type.h3, color = Ink.ink) }
         SpacerH(4.dp)
         Text(e.label, style = Type.tiny, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (owner != null) Text(owner, style = Type.tiny, color = Ink.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (owner != null) Text(owner, style = Type.tiny, color = Ink.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -475,7 +476,7 @@ internal fun SwitchedOffCard() {
             Column(Modifier.weight(1f)) {
                 Text("Accessibility got switched off", style = Type.h3, color = Ink.ink)
                 Text(
-                    if (profile.killsOnSwipe) "Your phone does this when Thematic is swiped away. Turn it back on once and it'll stay on from now on."
+                    if (profile.killsOnSwipe) "Your phone does this when Floofs is swiped away. Turn it back on once and it'll stay on from now on."
                     else "Your phone switched it off, so they've lost track of your icons. Turn it back on and they'll find them again.",
                     style = Type.small, color = Ink.soft,
                 )
@@ -495,7 +496,7 @@ internal fun SwitchedOffCard() {
             for (t in DeviceProfile.keepAliveSteps(profile.skin, KeepOn.hidesFromRecents(ctx))) Text("• $t", style = Type.tiny, color = Ink.ink, modifier = Modifier.padding(top = 3.dp))
             SpacerH(6.dp)
             Box(Modifier.clip(Shapes.pill).background(Ink.card).squishy { go(KeepOn.appInfoIntent(ctx)) }.padding(horizontal = 12.dp, vertical = 7.dp)) {
-                Text("Open Thematic's app info", style = Type.tiny, color = Ink.ink)
+                Text("Open Floofs app info", style = Type.tiny, color = Ink.ink)
             }
         }
     }
@@ -576,7 +577,7 @@ internal fun CalibrateCard(s: Settings) {
         Nudge("App icons ↑↓", s.calIconY) { d -> Store.update { it.copy(calIconY = (it.calIconY + d).coerceIn(-40f, 40f)) } }
         if (s.calStatusX != 0f || s.calStatusY != 0f || s.calIconY != 0f) {
             SpacerH(6.dp)
-            Text("Reset", style = Type.small, color = Ink.accent, modifier = Modifier.squishy { Store.update { it.copy(calStatusX = 0f, calStatusY = 0f, calIconY = 0f) } })
+            Text("Reset", style = Type.small, color = Ink.accentText, modifier = Modifier.squishy { Store.update { it.copy(calStatusX = 0f, calStatusY = 0f, calIconY = 0f) } })
         }
     }
 }
@@ -623,7 +624,7 @@ private fun MemberPicker(onDismiss: () -> Unit) {
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp)) {
             item {
                 Text(hd("Add a friend"), style = Type.h1, color = Ink.ink)
-                if (settings.squad.size >= 6) Text("Squad's full (6)", style = Type.small, color = Ink.accent)
+                if (settings.squad.size >= 6) Text("Squad's full (6)", style = Type.small, color = Ink.accentText)
                 SpacerH(8.dp)
             }
             for (pack in Packs.all) {

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Thematic</string>
-    <string name="a11y_label">Thematic characters</string>
+    <string name="app_name">Floofs</string>
+    <string name="a11y_label">Floofs characters</string>
     <string name="a11y_summary">Lets your characters live on the status bar and your app icons</string>
-    <string name="a11y_description">Thematic uses Accessibility only to place and animate your characters: it reads where the clock, battery, signal and app icons are on screen, which app is open, and when a notification arrives, so the characters can sit on them and react. Nothing you see or type is stored or sent anywhere. Everything stays on your phone.</string>
+    <string name="a11y_description">Floofs uses Accessibility only to place and animate your characters: it reads where the clock, battery, signal and app icons are on screen, which app is open, and when a notification arrives, so the characters can sit on them and react. Nothing you see or type is stored or sent anywhere. Everything stays on your phone.</string>
     <string name="widget_name">Squad</string>
     <string name="widget_desc">See how your characters are doing: who\'s hungry, who needs a bath, and your care streak.</string>
 </resources>

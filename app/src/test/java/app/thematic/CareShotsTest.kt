@@ -193,6 +193,9 @@ class CareShotsTest {
         bringUp("Friends & rivals")
         shot("12b-ties")
         bringUp("Personality & friends")
+        // back down a little so the whole trait card shows
+        rule.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipe(Offset(centerX, bottom * 0.3f), Offset(centerX, bottom * 0.42f), 700) }
+        advance(1200)
         shot("14-friends")
         bringUp("Lately")
         shot("15-lately")

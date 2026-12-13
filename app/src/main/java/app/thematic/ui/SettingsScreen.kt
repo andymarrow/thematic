@@ -191,18 +191,18 @@ private fun StayOnCard(s: app.thematic.core.Settings) {
     Card {
         Text("Keep Accessibility on", style = Type.h3, color = Ink.ink)
         Text(
-            if (profile.killsOnSwipe) "Your phone turns Accessibility off when you swipe Thematic away from your recent apps. These stop that."
+            if (profile.killsOnSwipe) "Your phone turns Accessibility off when you swipe Floofs away from your recent apps. These stop that."
             else "If Accessibility keeps turning itself off, these help.",
             style = Type.small, color = Ink.soft,
         )
         SpacerH(6.dp)
         val hidden = s.hideFromRecents ?: profile.killsOnSwipe
-        ToggleRow("🗂️", "Hide Thematic from recent apps", hidden) { v ->
+        ToggleRow("🗂️", "Hide Floofs from recent apps", hidden) { v ->
             Store.update { it.copy(hideFromRecents = v) }
             KeepOn.applyRecents(ctx)
         }
         Text(
-            "Then there's nothing to swipe away. Open Thematic from its icon like normal.",
+            "Then there's nothing to swipe away. Open Floofs from its icon like normal.",
             style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(start = 30.dp),
         )
         SpacerH(10.dp)
@@ -234,8 +234,8 @@ private fun AboutCard() {
     val ctx = LocalContext.current
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Thematic $version", style = Type.small, color = Ink.soft)
-        Text("Every character is an original Thematic design.", style = Type.tiny, color = Ink.faint)
+        Text("Floofs $version", style = Type.small, color = Ink.soft)
+        Text("Every character is an original Floofs design.", style = Type.tiny, color = Ink.soft)
     }
 }
 
@@ -305,7 +305,7 @@ internal fun WardrobeCard(s: Settings) {
                 }
             }
             SpacerH(10.dp)
-            Text("Tip: each character's own wardrobe is on their Care page.", style = Type.tiny, color = Ink.faint)
+            Text("Tip: each character's own wardrobe is on their Care page.", style = Type.tiny, color = Ink.soft)
         }
     }
 }

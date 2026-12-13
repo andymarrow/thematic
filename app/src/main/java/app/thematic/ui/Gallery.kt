@@ -1,5 +1,6 @@
 package app.thematic.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
@@ -117,7 +118,7 @@ fun Gallery(scope: AnimatedVisibilityScope) {
         item(span = StaggeredGridItemSpan.FullLine) {
             Column(Modifier.statusBarsPadding().padding(top = 18.dp, start = 6.dp, end = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(hd("thematic"), style = Type.h2, color = Ink.accent)
+                    Text(hd("floofs"), style = Type.h2, color = Ink.accentText)
                     SpacerW(8.dp)
                     Tag("beta", Ink.sun)
                 }
@@ -140,7 +141,7 @@ fun Gallery(scope: AnimatedVisibilityScope) {
         }
         item(span = StaggeredGridItemSpan.FullLine) {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("more packs moving in soon ✨", style = Type.small, color = Ink.faint)
+                Text("more packs moving in soon ✨", style = Type.small, color = Ink.soft)
             }
         }
     }
@@ -198,7 +199,7 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope, run
     // entrance: cards bounce up one after another
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        delay(60L * index)
+        delay(60L * index.coerceAtMost(5)) // only the first screenful takes turns; cards scrolled into view come straight up
         enter.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
     }
     Box(
@@ -235,6 +236,7 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope, run
             if (mat == Material.DROP) Box(Modifier.padding(top = pad, start = inset, end = inset).height(winH).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
                     "%02d".format(no), maxLines = 1,
+                    modifier = Modifier.clearAndSetSemantics {}, // decoration, not something to read
                     style = TextStyle(fontFamily = Anton, fontSize = 84.sp, lineHeight = 84.sp, drawStyle = Stroke(1.5f * density)),
                     color = Ink.ink.copy(alpha = 0.16f),
                 )
@@ -266,14 +268,14 @@ private fun BoxLabel(pack: Pack, no: Int, mat: Material, wearing: Boolean) {
                 StyleLabel(pack, mat)
                 SpacerW(6.dp)
                 if (wearing) WearingTag()
-                else Text("No.%02d · $n friends".format(no), style = Type.tiny.copy(fontSize = 10.sp), color = pack.fg().copy(alpha = 0.6f), maxLines = 1)
+                else Text("No.%02d · $n friends".format(no), style = Type.tiny.copy(fontSize = 10.sp), color = Ink.readable(pack.fg().copy(alpha = 0.6f), pack.bg(), 3.2f), maxLines = 1)
             }
             SpacerH(6.dp)
-            Text(pack.tagline, style = Type.small.copy(fontSize = 12.sp, lineHeight = 16.sp), color = pack.fg().copy(alpha = 0.72f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(pack.tagline, style = Type.small.copy(fontSize = 12.sp, lineHeight = 16.sp), color = Ink.readable(pack.fg().copy(alpha = 0.72f), pack.bg(), 3.2f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Material.CARTRIDGE -> Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("#%04d".format(no), style = Type.tiny.copy(fontSize = 10.sp), color = Ink.accent, maxLines = 1)
+                Text("#%04d".format(no), style = Type.tiny.copy(fontSize = 10.sp), color = Ink.accentText, maxLines = 1)
                 SpacerW(8.dp)
                 // one lit segment per friend, in their colours
                 pack.members.forEach { m ->

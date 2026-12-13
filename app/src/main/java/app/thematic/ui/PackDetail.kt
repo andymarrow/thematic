@@ -1,5 +1,6 @@
 package app.thematic.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -95,7 +96,7 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                         // the pack's number, printed big on the box like a collectible series
                         Text(
                             "%02d".format(no), maxLines = 1,
-                            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 4.dp, end = 14.dp),
+                            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 4.dp, end = 14.dp).clearAndSetSemantics {},
                             style = androidx.compose.ui.text.TextStyle(
                                 fontFamily = Anton, fontSize = 120.sp, lineHeight = 120.sp,
                                 drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(2f * density),
@@ -119,7 +120,7 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                             }
                             SpacerH(8.dp)
                             Text(hd(pack.name), style = Type.hero, color = pack.fg())
-                            Text(pack.tagline, style = Type.body, color = pack.fg().copy(alpha = 0.8f))
+                            Text(pack.tagline, style = Type.body, color = Ink.readable(pack.fg().copy(alpha = 0.8f), pack.bg(), 3.2f))
                         }
                     }
                 }
@@ -247,7 +248,7 @@ private fun MemberCard(pack: Pack, m: Member, i: Int) {
         }
         Column(Modifier.padding(14.dp)) {
             Text(hd(m.name), style = Type.h2, color = Ink.ink)
-            Text(m.personality.label, style = Type.tiny, color = Color(pack.glow))
+            Text(m.personality.label, style = Type.tiny, color = Ink.readable(Color(pack.glow), Ink.card))
             SpacerH(6.dp)
             Text(m.bio, style = Type.small, color = Ink.soft, minLines = 3, maxLines = 4)
         }
