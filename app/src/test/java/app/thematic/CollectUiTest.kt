@@ -7,6 +7,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performClick
 import app.thematic.battle.Battle
 import app.thematic.character.Tier
@@ -158,6 +162,11 @@ class CollectUiTest {
         }
     }
 
+    /** Pictures of creatures are drawn off the main thread: give them real time to land. */
+    private fun settle() {
+        repeat(30) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(48) }
+    }
+
     private fun has(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     private fun desc(d: String) = rule.onAllNodesWithContentDescription(d).fetchSemanticsNodes().isNotEmpty()
     private fun click(text: String) = rule.onAllNodesWithText(text, substring = true).onFirst().performClick()
@@ -181,14 +190,20 @@ class CollectUiTest {
         tap("Collect")
         until("the collection") { has("of ${Wilds.all.size}") }
         advance(1500)
+        settle()
         shot("01-home")
 
         // one of yours
+        rule.onNodeWithTag("collect").performScrollToKey(kinds[10])
+        advance(600)
+        shot("01b-rares")
         tap(Wilds.wild(kinds[10])!!.name)
         advance(1500)
         shot("02-creature")
         rule.activity.onBackPressedDispatcher.onBackPressed()
         advance(600)
+        rule.onNodeWithTag("collect").performScrollToIndex(0)
+        advance(400)
 
         // a box: three taps, then the lid comes off
         click("Open")
@@ -200,10 +215,13 @@ class CollectUiTest {
         shot("04-box-open")
         click("Keep")
         advance(800)
+        rule.onNodeWithTag("collect").performScrollToIndex(0)
+        advance(400)
 
         // the team and a battle
         tap("Your team")
         advance(1200)
+        settle()
         shot("05-team")
         click("Done")
         advance(600)
@@ -211,13 +229,13 @@ class CollectUiTest {
         until("the battle page") { has("Find a match") }
         until("the last battles") { has("Recent") }
         advance(1200)
+        settle()
         shot("06-arena")
         click("Find a match")
         until("a match") { has("Wild team") && has("vs") }
-        advance(800)
+        settle()
         shot("07-match")
-        rule.onAllNodesWithText("Battle").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
-        click("Battle")
+        rule.onAllNodesWithText("Battle").onLast().performClick()
         until("the battle") { desc("Battle") }
         advance(9000)
         shot("08-fight")
@@ -238,14 +256,40 @@ class CollectUiTest {
         tap("Friends")
         until("friends") { has("@mika") && has("You give") }
         advance(1200)
+        settle()
         shot("11-friends")
         click("@jo_b")
         until("a friend's collection") { has("of ${Wilds.all.size}") }
         advance(1500)
+        settle()
         shot("12-friend")
+        rule.onNodeWithTag("friend-grid").performScrollToKey(520L)
+        advance(400)
         tap(Wilds.wild(rare)!!.name)
         advance(1200)
+        settle()
         shot("13-offer")
+    }
+
+    /** The collection card someone posts: their name, how many, their six best. */
+    @Test
+    fun collectionCard() {
+        val ctx = rule.activity
+        val fonts = app.thematic.share.CardFonts(
+            androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.fredoka_semibold)!!,
+            androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.fredoka_medium)!!,
+            androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.nunito_semibold)!!,
+            androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.nunito_extrabold)!!,
+        )
+        val owned = (0 until mine.length()).map { Account.owned(mine.getJSONObject(it)) } + Account.owned(owned(300, epic, form = 2, gold = true))
+        val card = app.thematic.ui.collectionCard("sam", owned)
+        assertTrue("six best, rarest first", card.best.size == 6 && card.best.first().first.name == Wilds.wild(epic)!!.name)
+        for (size in app.thematic.share.CardSize.entries) {
+            val bmp = app.thematic.share.CardPainter(fonts).paint(card, size)
+            FileOutputStream(File(dir, "collect-14-card-${size.name.lowercase()}.png")).use {
+                Bitmap.createScaledBitmap(bmp, bmp.width / 2, bmp.height / 2, true).compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
     }
 
     @Test

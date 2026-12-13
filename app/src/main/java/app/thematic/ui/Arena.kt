@@ -72,7 +72,11 @@ fun ArenaScreen(friend: String? = null) {
     LaunchedEffect(Unit) { reload() }
 
     fun play(f: Account.Fought, replay: Boolean) {
-        val show = BattleShow(f.mine, f.foe.team, f.log, f.left, apps, palette())
+        // a creature this copy of the app doesn't know yet can't be shown: say so instead
+        val sizes = if (f.left == 0) intArrayOf(f.mine.size, f.foe.team.size) else intArrayOf(f.foe.team.size, f.mine.size)
+        val fits = sizes.all { it > 0 } && f.log.all { e -> e !is Battle.Ev.In || e.i < sizes[e.s] }
+        val show = if (!fits) null else runCatching { BattleShow(f.mine, f.foe.team, f.log, f.left, apps, palette()) }.getOrNull()
+        if (show == null) { err = "Update Floofs to watch this one."; stage = Stage.Ready; return }
         show.speed = if (fast) 2f else 1f
         stage = Stage.Fight(f, show, replay)
     }
@@ -101,7 +105,7 @@ fun ArenaScreen(friend: String? = null) {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
-            .padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 40.dp).testTag("arena"),
+            .padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 40.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(

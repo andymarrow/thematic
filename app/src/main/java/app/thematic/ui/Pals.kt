@@ -79,7 +79,7 @@ fun PalsScreen() {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
-            .padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 40.dp).testTag("pals"),
+            .padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Header("Friends", onBack = { nav.popBackStack() })
@@ -228,7 +228,7 @@ fun FriendScreen(handle: String) {
     val theirs = shown?.creatures.orEmpty()
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
-        modifier = Modifier.fillMaxSize().testTag("friend"),
+        modifier = Modifier.fillMaxSize().testTag("friend-grid"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
