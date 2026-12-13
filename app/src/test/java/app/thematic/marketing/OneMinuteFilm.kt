@@ -111,13 +111,13 @@ class OneMinuteFilm {
             // ---------------------------------------------------------------- camera
             val target = when {
                 t < 1.0f -> Cam(540f, 420f, 1.45f + 0.08f * t)
-                mt != null && mt.phase >= 1 -> { val z = if (mt.kind == Together.FOOTBALL) 1.85f else 2.5f; Cam(mt.cx, floor - 290f / z, z) }
+                mt != null && mt.phase >= 1 -> { val z = if (mt.kind == Together.FOOTBALL) 1.45f else 2.4f; Cam(mt.cx, floor - 290f / z, z) }
                 mt != null -> {
                     val xs = listOf(mt.a.x, mt.b.x, mt.cx); val ys = listOf(mt.a.y, mt.b.y, floor)
                     val bw = xs.max() - xs.min() + 500f; val bh = ys.max() - ys.min() + 700f
                     Cam((xs.max() + xs.min()) / 2, (ys.max() + ys.min()) / 2, min(1.4f, max(0.72f, min(1080f / bw, 1500f / bh))))
                 }
-                finaleAt > 0 && t >= finaleAt - 0.3f -> Cam(540f, 1380f, 0.92f)
+                finaleAt > 0 && t >= finaleAt - 0.3f -> Cam(540f, 1450f, 1.0f)
                 else -> wide
             }
             val k = 1f - exp(-(1f / fps) * 2.6f)

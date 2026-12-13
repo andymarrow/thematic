@@ -1,4 +1,4 @@
-"""Builds the "I put my phone down for one minute" reel.
+"""Builds the "left my phone alone for one minute…" reel.
 
 1. Frames:  ./gradlew :app:testDebugUnitTest --tests app.thematic.marketing.OneMinuteFilm  (app/screenshots/film-oneminute)
 2. Assets:  marketing/assets/ (not in git; see fetch.sh): music and sound effects found through colors.et/sounds
@@ -102,7 +102,7 @@ def main():
     D = cut + tail + 0.4
     n = int(round(D * FPS))
 
-    cap = ImageFont.truetype(os.path.join(FONT, "fredoka_semibold.ttf"), 62)
+    cap = ImageFont.truetype(os.path.join(FONT, "fredoka_semibold.ttf"), 54)
     big = ImageFont.truetype(os.path.join(FONT, "fredoka_semibold.ttf"), 120)
     small = ImageFont.truetype(os.path.join(FONT, "nunito_extrabold.ttf"), 46)
     for i in range(n):
@@ -110,8 +110,8 @@ def main():
         img = Image.open(os.path.join(SRC, frames[min(i, n_film - 1)])).convert("RGBA")
         lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(lay)
-        pill(d, "I put my phone down for one minute", cap, 1330, ramp(t, -1, 2.7))
-        pill(d, "…and they act like nothing happened", cap, 330, ramp(t, hi - 0.1, cut - 0.15))
+        pill(d, "left my phone alone for one minute…", cap, 1330, ramp(t, -1, 2.7))
+        pill(d, "…they act like nothing happened", cap, 330, ramp(t, hi - 0.1, cut - 0.15))
         k = ramp(t, cut, 99)
         if k > 0:
             pill(d, "Floofs", big, 300, k, fill=GOLD)
