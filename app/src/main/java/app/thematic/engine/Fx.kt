@@ -10,10 +10,12 @@ import app.thematic.character.PropPainter
 import app.thematic.character.Prop
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
-enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR, BUBBLE, BALLOON, FLOWER }
+enum class FxKind { HEART, NOTE, Z, SPARK, STAR, BOLT, CONFETTI, PUFF, EXCLAIM, QUESTION, FLASH, CRUMB, SNOW, DOTS, FOOD, TEAR, BUBBLE, BALLOON, FLOWER, POOF, RING }
 
 class Particle {
     var kind = FxKind.HEART
@@ -179,6 +181,34 @@ class Fx {
             FxKind.CRUMB -> {
                 fill.color = withA(if (p.color != 0) p.color else 0xFFE0A86B.toInt(), a)
                 c.drawCircle(p.x, p.y, s * 0.2f, fill)
+            }
+            FxKind.POOF -> {
+                // a cartoon poof: a puff, a ring of little clouds, then dots that shrink away
+                val t = p.life / p.max
+                val ringR = s * (0.18f + 0.62f * sqrt(t))
+                val blob = s * 0.2f * (if (t < 0.12f) t / 0.12f else 1f - 0.85f * ((t - 0.12f) / 0.88f))
+                val inkA = (0.45f * (1f - t)).coerceIn(0f, 1f)
+                stroke.color = withA(0xFF2B2235.toInt(), inkA); stroke.strokeWidth = max(1f, s * 0.025f)
+                fill.color = 0xFFFBF8F3.toInt()
+                if (t < 0.35f) {
+                    val cr = s * 0.32f * (1f - t / 0.35f)
+                    c.drawCircle(p.x, p.y, cr, fill); c.drawCircle(p.x, p.y, cr, stroke)
+                }
+                val n = 7
+                for (i in 0 until n) {
+                    val ang = p.rot + i * 2f * PI.toFloat() / n
+                    val bx = p.x + cos(ang) * ringR; val by = p.y + sin(ang) * ringR * 0.82f
+                    val br = blob * (0.8f + 0.35f * ((i * 37) % 5) / 4f)
+                    if (br > 0.4f) { c.drawCircle(bx, by, br, fill); c.drawCircle(bx, by, br, stroke) }
+                }
+            }
+            FxKind.RING -> {
+                // a ripple along the ground: a flat ring that spreads and fades
+                val t = p.life / p.max
+                val r = s * (0.4f + 3.2f * t)
+                stroke.color = withA(0xFF2B2235.toInt(), 0.45f * (1f - t)); stroke.strokeWidth = max(1f, s * 0.05f * (1f - t * 0.5f))
+                rect.set(p.x - r, p.y - r * 0.16f, p.x + r, p.y + r * 0.16f)
+                c.drawOval(rect, stroke)
             }
             FxKind.PUFF -> {
                 // a soft dust wisp: small, translucent, no hard outline

@@ -430,4 +430,60 @@ class MotionTest {
             app.thematic.character.Wilds.variant = { null }
         }
     }
+
+    @Test
+    fun powersFilm() {
+        app.thematic.character.Wilds.variant = { 1 to false }
+        try {
+            // one creature per power, each on the clock, filmed through the whole gift
+            val rows = listOf(
+                Triple(app.thematic.character.Gift.VANISH, "wild.smudge", 4.4f), Triple(app.thematic.character.Gift.TELEPORT, "wild.toffee", 3.8f), Triple(app.thematic.character.Gift.GIANT, "wild.button", 3.6f),
+                Triple(app.thematic.character.Gift.TINY, "wild.hazel", 3.6f), Triple(app.thematic.character.Gift.SHIELD, "wild.clem", 3.2f), Triple(app.thematic.character.Gift.ZOOM, "wild.otis", 2.4f),
+                Triple(app.thematic.character.Gift.COPIES, "wild.inky", 3.6f), Triple(app.thematic.character.Gift.QUAKE, "wild.acorn", 2.4f), Triple(app.thematic.character.Gift.HEAL, "wild.posy", 3f),
+                Triple(app.thematic.character.Gift.LIFT, "wild.domino", 3.8f), Triple(app.thematic.character.Gift.ECHO, "wild.pretzel", 2.2f), Triple(app.thematic.character.Gift.STILL, "wild.wisp", 3.4f),
+            )
+            val cols = 9
+            val cw = 300; val ch = 300
+            val film = Bitmap.createBitmap(cols * cw, rows.size * ch, Bitmap.Config.ARGB_8888)
+            val fc = Canvas(film)
+            fc.drawColor(0xFF15181C.toInt())
+            for ((r, row) in rows.withIndex()) {
+                val (g, id, dur) = row
+                val base = Packs.member(id)!!
+                val m = base.copy(look = base.look.copy(breed = base.look.breed!!.copy(gift = g)))
+                val w = world()
+                val e = Engine(w, noIcons)
+                e.setSquad(listOf(m to Spot.CLOCK, Packs.member("wild.clem")!! to Spot.BATTERY))
+                repeat(90) { e.step(dt) }
+                val p = e.pets[0]
+                e.perform(p, Act.GIFT, dur)
+                val frames = (dur / dt).toInt()
+                var col = 0
+                val wide = g == app.thematic.character.Gift.TELEPORT || g == app.thematic.character.Gift.ZOOM
+                for (i in 0..frames) {
+                    e.step(dt)
+                    // wide ones (they travel): three frames, each three cells wide
+                    val every = if (wide) frames / 3 else frames / (cols - 1)
+                    if (i % every == 0 && (i > 0 || !wide) && col < cols) {
+                        val f = frame(e)
+                        val span = if (wide) 3 else 1
+                        val cx = if (wide) (p.x + p.teleDx * 0.5f + (if (g == app.thematic.character.Gift.ZOOM) (if (p.x < w.width / 2) 1f else -1f) * 0f else 0f)).toInt() else p.x.toInt()
+                        val cy = (p.y - 40f).toInt()
+                        val half = cw * span / 2
+                        val crop = crop(f, Rect(cx - half, cy - 150, cx + half, cy + 150), 1f)
+                        fc.drawBitmap(crop, col * cw.toFloat(), r * ch.toFloat(), null)
+                        ink.color = 0xFFFFFFFF.toInt(); ink.textSize = 18f
+                        fc.drawText(g.word + " " + (i * dt).let { "%.1f".format(it) }, col * cw + 8f, r * ch + 292f, ink)
+                        col += span
+                    }
+                }
+                repeat((0.5f / dt).toInt()) { e.step(dt) }
+                assertTrue("${g.word} finished (${p.act} ${p.actT}/${p.actDur})", p.act != Act.GIFT)
+                assertTrue("${g.word} back to normal", p.giftScale == 1f && p.giftDx == 0f && p.copies == 0f && !e.pets[1].still)
+            }
+            save("motion-10-powers", film, 1f)
+        } finally {
+            app.thematic.character.Wilds.variant = { null }
+        }
+    }
 }

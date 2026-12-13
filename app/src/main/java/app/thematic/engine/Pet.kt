@@ -159,6 +159,13 @@ class Pet(var member: Member, val index: Int) {
     var nextGift = 0.0               // engine clock: when the gift next shows
     var giftAlpha = 1f              // a blink fades the creature out and back
     var giftStep = 0                 // one-off moments inside a gift (the bolt lands, the stars puff)
+    var giftScale = 1f               // Giant / Tiny: drawn this much bigger or smaller
+    var giftDx = 0f; var giftDy = 0f // Teleport / Zoom / Tiny: drawn this far from where it really is (px)
+    var teleDx = 0f                  // Teleport: where it pops up (px from where it lives)
+    var copies = 0f                  // Copies: 0..1 how far out the two copies have stepped
+    val trailX = FloatArray(4); val trailY = FloatArray(4); var trailT = 0f  // Zoom: where it just was
+    var still = false                // time stands still for this one (someone's Freeze time)
+    var stillAt = 0f                 // the moment it stopped (drawn as it was then)
     var homeSize = 120f
     var homeSurf = Surf.FLOOR
     var homeId: String? = null

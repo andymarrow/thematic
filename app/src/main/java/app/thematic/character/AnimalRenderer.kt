@@ -474,6 +474,11 @@ class AnimalRenderer {
         build(b, look, pose, mo, time, posture)
         if (b.cloudy) cloud(b, pose, time)
 
+        // Vanish: everything fades to a whisper inside its own layer; a dotted outline stays
+        val ghost = pose.ghost.coerceIn(0f, 1f)
+        val ghostLayer = ghost > 0.01f
+        if (ghostLayer) c.saveLayerAlpha(-2.2f, -2.8f, 2.2f, 1.3f, ((1f - 0.94f * ghost) * 255).toInt())
+
         // ---------- sticker halo: a white die-cut border round everything ----------
         if (style == ArtStyle.STICKER && !pixel) {
             // a real die-cut runs smooth round the fur, not into every tuft: cut along the shape
@@ -515,7 +520,8 @@ class AnimalRenderer {
             }
             if (hid != null) c.restore()
         }
-        if (b.gift != Gift.NONE) { giftOverlay(c, b, pose, time, posture); giftOverlay2(c, b, pose, time, posture) }
+        if (ghostLayer) { c.restore(); ghostOutline(c, ghost, time) }
+        if (b.gift != Gift.NONE) { giftOverlay(c, b, pose, time, posture); giftOverlay2(c, b, pose, time, posture); giftOverlay3(c, b, pose, time, posture) }
         // something to hold: paws round it (sitting), or carried in the mouth (walking)
         if (pose.prop != Prop.NONE) {
             val px: Float; val py: Float
@@ -1339,6 +1345,170 @@ class AnimalRenderer {
         line.color = Colors.alpha(Colors.darken(col, 0.35f), a); line.strokeWidth = max(0.006f, ow * 0.6f)
         c.drawLine(-0.036f, 0f, 0.036f, 0f, line)
         c.restore()
+    }
+
+    // ------------------------------------------------------------------ the newer gifts
+    private val ghostPath = Path()
+
+    /** Vanish: the shape of the animal as a dotted line, slowly crawling round, like a stencil. */
+    private fun ghostOutline(c: Canvas, z: Float, time: Float) {
+        ghostPath.reset()
+        var first = true
+        for (p in pieces) {
+            if (p.tag == T_INNER || p.tag == T_BIB || p.tag == T_CLOUD) continue
+            val e = p.edge ?: p.path ?: continue
+            if (first) { ghostPath.set(e); first = false } else ghostPath.op(e, Path.Op.UNION)
+        }
+        if (first) return
+        val w = max(0.017f, 1.5f / unitPx)
+        line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(w * 2.4f, w * 2.1f), -time * 0.05f)
+        line.strokeCap = Paint.Cap.ROUND
+        line.strokeWidth = w * 2.1f; line.color = Colors.alpha(0xFF3B2A26.toInt(), 0.3f * z); c.drawPath(ghostPath, line)
+        line.strokeWidth = w; line.color = Colors.alpha(0xFFFFFFFF.toInt(), z); c.drawPath(ghostPath, line)
+        line.pathEffect = null
+        line.strokeCap = Paint.Cap.BUTT
+        // a few specks drifting up off it, like dust in a sunbeam
+        for (i in 0..2) {
+            val t = (time * 0.7f + i / 3f) % 1f
+            fill.color = Colors.alpha(0xFFFFFFFF.toInt(), z * (1f - t) * 0.9f)
+            c.drawCircle((i - 1) * 0.16f + sin(time * 2f + i) * 0.03f, torsoTop * 0.6f - t * 0.35f, 0.012f * (1f - t * 0.5f), fill)
+        }
+    }
+
+    /** Where the middle of the body is, for things that surround it (shield, rings). */
+    private fun bodyMid(b: Breed, posture: Int): Float = when (posture) {
+        WALK -> -0.34f
+        HANG, DANGLE -> -0.48f
+        LOAF -> -0.24f
+        else -> -bodyHeight(b) * 0.52f
+    }
+
+    private fun easeBack(x: Float): Float { val k = x.coerceIn(0f, 1f) - 1f; return 1f + k * k * (2.7f * k + 1.7f) }
+
+    /** Shield, Lift, Echo, Freeze time, Quake and Heal: drawn round the animal while the gift is on. */
+    private fun giftOverlay3(c: Canvas, b: Breed, pose: Pose, time: Float, posture: Int) {
+        val z = pose.gift.coerceIn(0f, 1f)
+        if (z <= 0f) return
+        when (b.gift) {
+            Gift.SHIELD -> {
+                // a round bubble pops up (a little overshoot), wobbles while it holds, pops into dashes
+                val cy = bodyMid(b, posture)
+                val r0 = if (posture == WALK) 0.6f else 0.56f + 0.04f * ((look?.form ?: 1) - 1)
+                val col = 0xFF5BA8DC.toInt()
+                line.strokeCap = Paint.Cap.ROUND
+                if (z < 0.86f) {
+                    val k = z / 0.14f
+                    val r = r0 * (if (k < 1f) easeBack(k) else 1f + 0.018f * sin(time * 6f))
+                    fill.color = Colors.alpha(0xFFBFE4F8.toInt(), 0.22f); c.drawCircle(0f, cy, r, fill)
+                    line.color = col; line.strokeWidth = max(0.02f, 2f / unitPx); c.drawCircle(0f, cy, r, line)
+                    line.color = 0xE6FFFFFF.toInt(); line.strokeWidth = max(0.026f, 2.4f / unitPx)
+                    rect.set(-r * 0.74f, cy - r * 0.74f, r * 0.74f, cy + r * 0.74f)
+                    c.drawArc(rect, 200f, 46f, false, line)
+                } else {
+                    val t = (z - 0.86f) / 0.14f
+                    val r = r0 * (1f + 0.35f * t)
+                    line.color = Colors.alpha(col, 1f - t); line.strokeWidth = max(0.02f, 2f / unitPx)
+                    rect.set(-r, cy - r, r, cy + r)
+                    for (i in 0..5) c.drawArc(rect, i * 60f + 15f, 16f, false, line)
+                }
+                line.strokeCap = Paint.Cap.BUTT
+            }
+            Gift.LIFT -> {
+                // a ball of yarn rises off the paw and hangs in the air, turning; two little swirl marks under it
+                val up = sstep(z / 0.18f) * (1f - sstep((z - 0.84f) / 0.12f))
+                val drop = sstep((z - 0.84f) / 0.12f)
+                val bx = if (posture == WALK) 0.32f else 0.4f
+                val by = torsoTop * 0.55f - 0.34f * up + 0.3f * drop + sin(time * 2.6f) * 0.025f * up
+                val r = 0.12f
+                val rot = time * 1.8f
+                fill.color = 0xFFE88AA4.toInt(); c.drawCircle(bx, by, r, fill)
+                line.color = edge(0xFFE88AA4.toInt()); line.strokeWidth = max(0.012f, ow)
+                c.drawCircle(bx, by, r, line)
+                // the wound strands
+                line.strokeWidth = max(0.008f, ow * 0.6f); line.color = 0xFFC9607F.toInt()
+                for (k in 0..2) {
+                    val a = rot + k * 1.05f
+                    rect.set(bx - r * 0.75f, by - r * 0.32f, bx + r * 0.75f, by + r * 0.32f)
+                    c.save(); c.rotate(Math.toDegrees(a.toDouble()).toFloat(), bx, by); c.drawArc(rect, 200f, 140f, false, line); c.restore()
+                }
+                if (up > 0.6f) {
+                    line.color = Colors.alpha(0xFF3B2A26.toInt(), 0.45f * up); line.strokeWidth = max(0.01f, ow * 0.7f)
+                    line.strokeCap = Paint.Cap.ROUND
+                    for (k in 0..1) {
+                        val sw = (time * 3f + k * 0.5f) % 1f
+                        rect.set(bx - 0.11f, by + r + 0.03f + k * 0.035f, bx + 0.11f, by + r + 0.08f + k * 0.035f)
+                        c.drawArc(rect, 20f + sw * 40f, 110f, false, line)
+                    }
+                    line.strokeCap = Paint.Cap.BUTT
+                }
+            }
+            Gift.ECHO -> if (z > 0.24f && z < 0.86f) {
+                // one big meow, drawn as rings coming off both sides of the head
+                headMatrix(0f, 0f, 0f); hatPt[0] = 0f; hatPt[1] = hh * 0.35f; mx.mapPoints(hatPt)
+                val cx = hatPt[0]; val cy = hatPt[1]
+                val env = sstep((z - 0.24f) / 0.08f) * (1f - sstep((z - 0.74f) / 0.12f))
+                line.strokeCap = Paint.Cap.ROUND
+                val sw = max(0.022f, 2.2f / unitPx)
+                for (k in 0..2) {
+                    val ph = (time * 1.9f + k / 3f) % 1f
+                    val r = hw * hScale * (1.1f + ph * 1.6f)
+                    rect.set(cx - r, cy - r, cx + r, cy + r)
+                    // a dark edge under a white line, so it reads on any wallpaper
+                    for (pass in 0..1) {
+                        line.strokeWidth = if (pass == 0) sw * 1.9f else sw
+                        line.color = if (pass == 0) Colors.alpha(0xFF3B2A26.toInt(), env * (1f - ph) * 0.35f)
+                                     else Colors.alpha(0xFFFFFFFF.toInt(), env * (1f - ph))
+                        if (posture == WALK) c.drawArc(rect, -32f, 64f, false, line)
+                        else { c.drawArc(rect, -30f, 60f, false, line); c.drawArc(rect, 150f, 60f, false, line) }
+                    }
+                }
+                line.strokeCap = Paint.Cap.BUTT
+            }
+            Gift.STILL -> {
+                // a little clock over its head: the hands whizz, stop dead while time stands still, then go on
+                // beside the head (clear of hats and ears)
+                headMatrix(0f, 0f, 0f); hatPt[0] = hw * 1.55f; hatPt[1] = -hh * 0.95f; mx.mapPoints(hatPt)
+                val pop = easeBack(z / 0.12f) * (1f - sstep((z - 0.88f) / 0.1f))
+                if (pop <= 0.01f) return
+                val cx = hatPt[0] + 0.04f; val cy = hatPt[1] - 0.06f
+                val r = 0.1f * pop
+                fill.color = 0xFFFFFFFF.toInt(); c.drawCircle(cx, cy, r, fill)
+                line.color = 0xFF3B2A26.toInt(); line.strokeWidth = max(0.012f, ow); c.drawCircle(cx, cy, r, line)
+                line.strokeWidth = max(0.007f, ow * 0.5f)
+                for (k in 0..3) { val a = k * PI.toFloat() / 2f; c.drawLine(cx + cos(a) * r * 0.72f, cy + sin(a) * r * 0.72f, cx + cos(a) * r * 0.88f, cy + sin(a) * r * 0.88f, line) }
+                val stopped = z > 0.24f && z < 0.8f
+                val turn = if (stopped) 0.3f else time * 9f
+                line.strokeCap = Paint.Cap.ROUND; line.strokeWidth = max(0.012f, ow * 0.9f)
+                c.drawLine(cx, cy, cx + sin(turn) * r * 0.6f, cy - cos(turn) * r * 0.6f, line)
+                c.drawLine(cx, cy, cx + sin(turn * 0.25f + 2f) * r * 0.42f, cy - cos(turn * 0.25f + 2f) * r * 0.42f, line)
+                line.strokeCap = Paint.Cap.BUTT
+            }
+            Gift.QUAKE -> if (z > 0.38f && z < 0.82f) {
+                // the stomp: a few cracks run out from its feet
+                val k = sstep((z - 0.38f) / 0.08f) * (1f - sstep((z - 0.7f) / 0.12f))
+                line.color = Colors.alpha(0xFF3B2A26.toInt(), 0.7f * k); line.strokeWidth = max(0.012f, ow)
+                line.strokeCap = Paint.Cap.ROUND
+                for (sd in -1..1 step 2) {
+                    bolt.reset(); bolt.moveTo(sd * 0.16f, 0f)
+                    bolt.lineTo(sd * 0.26f, 0.015f); bolt.lineTo(sd * 0.33f, -0.01f); bolt.lineTo(sd * (0.33f + 0.12f * k), 0.012f)
+                    c.drawPath(bolt, line)
+                }
+                line.strokeCap = Paint.Cap.BUTT
+            }
+            Gift.HEAL -> {
+                // soft plus-shaped twinkles rising round it
+                for (i in 0..3) {
+                    val t = (time * 0.8f + i / 4f) % 1f
+                    val x = (i - 1.5f) * 0.17f + sin(time * 1.7f + i) * 0.03f
+                    val y = bodyMid(b, posture) + 0.25f - t * 0.6f
+                    fill.color = Colors.alpha(if (i % 2 == 0) 0xFF79CFA6.toInt() else 0xFFF29BB0.toInt(), z * (1f - t))
+                    val r = 0.022f * (1f - t * 0.4f)
+                    rect.set(x - r * 0.32f, y - r, x + r * 0.32f, y + r); c.drawRoundRect(rect, r * 0.3f, r * 0.3f, fill)
+                    rect.set(x - r, y - r * 0.32f, x + r, y + r * 0.32f); c.drawRoundRect(rect, r * 0.3f, r * 0.3f, fill)
+                }
+            }
+            else -> {}
+        }
     }
 
     /** Tiny stars scattered in the coat, each twinkling on its own beat. */

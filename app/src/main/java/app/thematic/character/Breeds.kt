@@ -45,13 +45,25 @@ enum class Gift(val word: String) {
     FLY("Flies"),        // feathered wings: a few beats, then a long glide
     THUNDER("Thunder"),  // a little cloud gathers overhead and drops one bolt beside it
     RAIN("Rain"),        // a small rain cloud follows it about
-    BLINK("Blink"),      // vanishes in a puff of stars and turns up somewhere else
+    BLINK("Blink"),      // fades out in a puff of stars and back again
     FROST("Frost"),      // snowflakes drift round it; frosty breath
     BLOOM("Bloom"),      // flowers pop up where it steps
     GLOW("Glow"),        // a soft light at the tail tip, brightest at night
     BUBBLES("Bubbles"),  // blows bubbles
     SPARKS("Sparks"),    // ember-bright tail rings, little sparks when it runs
     BREEZE("Breeze"),    // leaves swirl round it, ears blow back
+    VANISH("Vanish"),    // goes see-through: only a dotted outline left, a shimmer when it moves
+    TELEPORT("Teleport"),// poof: gone, and pops up somewhere else on the screen, then poofs home
+    GIANT("Giant"),      // grows huge for a moment, a few heavy happy stomps, then back
+    TINY("Tiny"),        // shrinks to a speck and scurries about, then pops back
+    SHIELD("Shield"),    // a round bubble shield pops up round it
+    ZOOM("Zoom"),        // super speed: zips off and back, a trail of copies behind
+    COPIES("Copies"),    // two more of it pop out, copy what it does, then jump back in
+    QUAKE("Quake"),      // one big stomp: a ripple runs along the ground, everyone hops
+    HEAL("Heal"),        // a warm glow and little hearts; friends nearby perk up
+    LIFT("Lift"),        // floats a ball of yarn with its mind
+    ECHO("Echo"),        // one big meow (or woof) that comes out in rings
+    STILL("Freeze time"),// everything else stops for a moment; a little clock spins over it
 }
 
 /** Colour patterns. base = main coat, light = white/cream parts, dark = stripes/patches/points, third = calico orange / tan. */

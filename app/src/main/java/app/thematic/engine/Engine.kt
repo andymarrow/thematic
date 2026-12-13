@@ -520,10 +520,24 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (lastPlan != world.version || (clock * 2.0).toLong() != ((clock - dt) * 2.0).toLong()) {
             planAll(); lastPlan = world.version
         }
-        for (p in pets) stepPet(p, dt)
+        stepStill()
+        for (p in pets) if (!p.still) stepPet(p, dt)
         stepMeet(dt)
         fx.step(dt) { food -> food.target?.let { eat(it, food.prop) } }
         if (sinceAnyTouch > 60f * 25f) { sinceAnyTouch = 0f; onEvent(PhoneEvent.Bored) }
+    }
+
+    /** Freeze time: while someone's clock stands still, everyone else does too. */
+    private fun stepStill() {
+        val holder = pets.firstOrNull {
+            it.act == Act.GIFT && gift(it) == app.thematic.character.Gift.STILL && it.actDur > 0f &&
+                (it.actT / it.actDur) in 0.24f..0.8f
+        }
+        for (o in pets) {
+            val on = holder != null && o !== holder && o.mode != Mode.HIDDEN
+            if (on && !o.still) o.stillAt = time
+            o.still = on
+        }
     }
 
     private fun stepPet(p: Pet, dt: Float) {
@@ -1306,6 +1320,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** Heroes fly. Everyone else ties on a balloon. */
     private fun hasCape(p: Pet) = app.thematic.character.Outfits.hasCape(p.look)
     private fun gift(p: Pet) = p.look.breed?.gift ?: app.thematic.character.Gift.NONE
+    private val roaming = setOf(
+        app.thematic.character.Gift.TELEPORT, app.thematic.character.Gift.ZOOM, app.thematic.character.Gift.TINY,
+        app.thematic.character.Gift.QUAKE, app.thematic.character.Gift.COPIES, app.thematic.character.Gift.GIANT,
+    )
     private fun winged(p: Pet) = p.look.breed?.winged == true
 
     private fun startFloat(p: Pet) {
@@ -1406,13 +1424,34 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun useGift(p: Pet) {
         val g = gift(p)
         if (g == app.thematic.character.Gift.NONE) return
+        // the gifts that move it about need a seat, not a handhold
+        val seated = p.mode == Mode.PERCH && p.stance != Perch.HANG && p.stance != Perch.CLING
+        if (!seated && g in roaming) { p.nextGift = clock + 20.0 + Random.nextDouble() * 20.0; return }
         val dur = when (g) {
             app.thematic.character.Gift.THUNDER -> 3.4f
             app.thematic.character.Gift.RAIN -> 5f
             app.thematic.character.Gift.BLINK -> 2.6f
             app.thematic.character.Gift.FLY -> 3.4f
             app.thematic.character.Gift.SPARKS -> 2.6f
+            app.thematic.character.Gift.VANISH -> 4.4f
+            app.thematic.character.Gift.TELEPORT -> 3.8f
+            app.thematic.character.Gift.GIANT -> 3.6f
+            app.thematic.character.Gift.TINY -> 3.6f
+            app.thematic.character.Gift.SHIELD -> 3.2f
+            app.thematic.character.Gift.ZOOM -> 2.4f
+            app.thematic.character.Gift.QUAKE -> 2.4f
+            app.thematic.character.Gift.HEAL -> 3f
+            app.thematic.character.Gift.LIFT -> 3.8f
+            app.thematic.character.Gift.ECHO -> 2.2f
+            app.thematic.character.Gift.STILL -> 3.4f
             else -> 3.6f
+        }
+        if (g == app.thematic.character.Gift.TELEPORT) {
+            // pops up a good way off, towards the side with more room, on the same line
+            val w = world.width
+            val d = w * (0.26f + Random.nextFloat() * 0.14f)
+            val tx = (p.x + if (p.x < w * 0.5f) d else -d).coerceIn(w * 0.1f, w * 0.9f)
+            p.teleDx = tx - p.x
         }
         p.setAct(Act.GIFT, dur)
         p.giftStep = 0
@@ -1774,6 +1813,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** Play a reaction now (bath, workout, too full, play…). */
     fun perform(p: Pet, a: Act, dur: Float, prop: Prop = Prop.NONE) {
         touched(p)
+        if (a == Act.GIFT && gift(p) != app.thematic.character.Gift.NONE) { useGift(p); return }
         p.setAct(a, dur, prop)
         p.kick(1.6f)
     }
@@ -2670,8 +2710,84 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 p.giftStep = 1
                 fx.spawn(FxKind.PUFF, p.x, p.y - 2f * dp, p.size * 0.18f) { max = 0.6f }
             }
+            app.thematic.character.Gift.TELEPORT -> {
+                val mid = p.y - bodyH(p) * 0.45f
+                val at = floatArrayOf(0.1f, 0.165f, 0.66f, 0.725f)
+                if (p.giftStep < 4 && u > at[p.giftStep]) {
+                    val there = p.giftStep == 1 || p.giftStep == 2
+                    poof(p.x + if (there) p.teleDx else 0f, mid, p.size * (if (p.giftStep % 2 == 0) 0.55f else 0.42f))
+                    p.giftStep++
+                }
+            }
+            app.thematic.character.Gift.VANISH -> {
+                if (p.giftStep == 0 && u > 0.04f) { p.giftStep = 1; twinkles(p, 4) }
+                if (p.giftStep == 1 && u > 0.82f) { p.giftStep = 2; twinkles(p, 4) }
+            }
+            app.thematic.character.Gift.GIANT -> {
+                if (p.giftStep == 0 && u > 0.11f) { p.giftStep = 1; dust(p, 0.5f, 3) }
+                if (p.giftStep == 1 && u > 0.38f) { p.giftStep = 2; dust(p, 1.1f, 4); shake(p, 0.6f) }
+                if (p.giftStep == 2 && u > 0.55f) { p.giftStep = 3; dust(p, 1.1f, 4); shake(p, 0.6f) }
+                if (p.giftStep == 3 && u > 0.82f) { p.giftStep = 4; poof(p.x, p.y - bodyH(p) * 0.6f, p.size * 0.6f) }
+            }
+            app.thematic.character.Gift.TINY -> {
+                if (p.giftStep == 0 && u > 0.06f) { p.giftStep = 1; poof(p.x, p.y - bodyH(p) * 0.4f, p.size * 0.4f) }
+                if (p.giftStep == 1 && u > 0.82f) { p.giftStep = 2; poof(p.x, p.y - bodyH(p) * 0.4f, p.size * 0.45f) }
+                if (u in 0.14f..0.8f && Random.nextFloat() < 0.4f) fx.spawn(FxKind.PUFF, p.x + p.giftDx, p.y - 1f * dp, p.size * 0.08f) { max = 0.4f }
+            }
+            app.thematic.character.Gift.ZOOM -> if (p.trailT > 0.3f && Random.nextFloat() < 0.7f) {
+                fx.spawn(FxKind.PUFF, p.x + p.trailX[2], p.y - 2f * dp, p.size * 0.14f) { max = 0.5f; vx = -(p.giftDx - p.trailX[0]) * 0.5f }
+            }
+            app.thematic.character.Gift.COPIES -> {
+                val off = 1.15f * p.size
+                if (p.giftStep == 0 && u > 0.03f) { p.giftStep = 1; poof(p.x - off, p.y - bodyH(p) * 0.45f, p.size * 0.4f); poof(p.x + off, p.y - bodyH(p) * 0.45f, p.size * 0.4f) }
+                if (p.giftStep == 1 && u > 0.9f) { p.giftStep = 2; poof(p.x, p.y - bodyH(p) * 0.45f, p.size * 0.35f) }
+            }
+            app.thematic.character.Gift.QUAKE -> if (p.giftStep == 0 && u > 0.38f) {
+                p.giftStep = 1
+                fx.spawn(FxKind.RING, p.x, p.y, p.size * 0.5f) { max = 0.9f }
+                dust(p, 1f, 4)
+                shake(p, 1f)
+            }
+            app.thematic.character.Gift.HEAL -> if (p.giftStep == 0 && u > 0.15f) {
+                p.giftStep = 1
+                fx.burst(FxKind.HEART, p.headX(), p.y - bodyH(p) * 0.9f, p.size * 0.16f, 4, 70f * dp, intArrayOf(0xFFF29BB0.toInt(), 0xFF79CFA6.toInt()))
+                for (o in pets) if (o !== p && o.mode != Mode.HIDDEN && abs(o.x - p.x) < 4f * p.size) {
+                    o.joy = (o.joy + 8f).coerceAtMost(100f)
+                    fx.spawn(FxKind.HEART, o.headX(), o.y - bodyH(o) * 1.1f, o.size * 0.16f) { vy = -40f * dp; max = 1.2f; color = 0xFFF29BB0.toInt() }
+                }
+            }
+            app.thematic.character.Gift.ECHO -> if (p.giftStep == 0 && u > 0.26f) {
+                p.giftStep = 1
+                for (o in pets) if (o !== p && o.mode == Mode.PERCH && o.act == Act.IDLE && abs(o.x - p.x) < 5f * p.size) {
+                    o.setAct(Act.SURPRISED, 1.1f); o.kick(1f)
+                }
+            }
             else -> {}
         }
+    }
+
+    /** A cartoon poof: a ring of little clouds that breaks into dots (teleports, pops). */
+    private fun poof(x: Float, y: Float, size: Float) {
+        fx.spawn(FxKind.POOF, x, y, size) { max = 0.45f; rot = Random.nextFloat() * 6f }
+    }
+
+    private fun twinkles(p: Pet, n: Int) {
+        fx.burst(FxKind.SPARK, p.x + p.giftDx, p.y - bodyH(p) * 0.5f, p.size * 0.12f, n, 60f * dp, intArrayOf(0xFFFFFFFF.toInt(), 0xFFE8F3FF.toInt()))
+    }
+
+    /** Dust kicked up at its feet, both sides. */
+    private fun dust(p: Pet, k: Float, n: Int) {
+        for (i in 0 until n) {
+            val sd = if (i % 2 == 0) 1f else -1f
+            fx.spawn(FxKind.PUFF, p.x + sd * halfW(p) * p.giftScale * (0.6f + Random.nextFloat() * 0.5f), p.y - 2f * dp, p.size * 0.16f * k) {
+                vx = sd * (40f + Random.nextFloat() * 40f) * dp * k; vy = -20f * dp; max = 0.6f
+            }
+        }
+    }
+
+    /** A stomp: everyone close by hops. */
+    private fun shake(p: Pet, k: Float) {
+        for (o in pets) if (o !== p && o.mode == Mode.PERCH && abs(o.x - p.x) < 6f * p.size) o.kick(1.4f * k)
     }
 
     // ------------------------------------------------------------------
@@ -3078,6 +3194,90 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             val u = (p.actT / max(0.01f, p.actDur)).coerceIn(0f, 1f)
             p.giftAlpha = when { u < 0.32f -> 1f - u / 0.32f; u < 0.62f -> 0f; else -> ((u - 0.62f) / 0.3f).coerceAtMost(1f) }
         }
+        p.giftScale = 1f; p.giftDx = 0f; p.giftDy = 0f; p.copies = 0f; p.trailT = 0f
+        if (p.act == Act.GIFT) giftMotion(p, po)
+    }
+
+    private fun easeBack(x: Float): Float { val k = x.coerceIn(0f, 1f) - 1f; return 1f + k * k * (2.7f * k + 1.7f) }
+
+    /** Zoom: out to one side and back, then the other side. Returns px from home at u. */
+    private fun zoomDx(p: Pet, u: Float): Float {
+        val half = if (u < 0.5f) 0 else 1
+        val k = (u * 2f) % 1f
+        val dir = (if (p.x < world.width * 0.5f) 1f else -1f) * (if (half == 0) 1f else -1f)
+        val far = min(2.8f * p.size, world.width * 0.3f) * dir
+        return when {
+            k < 0.14f -> -0.06f * p.size * dir * sstep(k / 0.14f)
+            k < 0.3f -> -0.06f * p.size * dir + (far + 0.06f * p.size * dir) * sstep((k - 0.14f) / 0.16f)
+            k < 0.58f -> far
+            k < 0.74f -> far * (1f - sstep((k - 0.58f) / 0.16f))
+            else -> 0f
+        }
+    }
+
+    /** Where a gift moves, grows, shrinks or copies the creature (drawing only: it never really leaves its spot). */
+    private fun giftMotion(p: Pet, po: app.thematic.character.Pose) {
+        val u = (p.actT / max(0.01f, p.actDur)).coerceIn(0f, 1f)
+        when (gift(p)) {
+            app.thematic.character.Gift.VANISH -> {
+                po.ghost = sstep(u / 0.16f) * (1f - sstep((u - 0.8f) / 0.12f))
+                p.giftDx = sin(time * 23f) * 0.006f * p.size * po.ghost
+            }
+            app.thematic.character.Gift.TELEPORT -> {
+                p.giftAlpha = when {
+                    u < 0.1f -> 1f
+                    u < 0.14f -> 1f - (u - 0.1f) / 0.04f
+                    u < 0.19f -> 0f
+                    u < 0.66f -> 1f
+                    u < 0.7f -> 1f - (u - 0.66f) / 0.04f
+                    u < 0.75f -> 0f
+                    else -> 1f
+                }
+                p.giftDx = if (u >= 0.165f && u < 0.725f) p.teleDx else 0f
+                val pin = when {
+                    u >= 0.19f && u < 0.3f -> (u - 0.19f) / 0.11f
+                    u >= 0.75f -> ((u - 0.75f) / 0.11f).coerceAtMost(1f)
+                    else -> 1f
+                }
+                p.giftScale = 0.6f + 0.4f * easeBack(pin)
+            }
+            app.thematic.character.Gift.GIANT -> {
+                val big = 1.75f
+                p.giftScale = when {
+                    u < 0.1f -> 1f
+                    u < 0.22f -> 1f + (big - 1f) * easeBack((u - 0.1f) / 0.12f)
+                    u < 0.8f -> big
+                    u < 0.9f -> big - (big - 0.92f) * sstep((u - 0.8f) / 0.1f)
+                    else -> 0.92f + 0.08f * sstep((u - 0.9f) / 0.06f)
+                }
+            }
+            app.thematic.character.Gift.TINY -> {
+                val small = 0.42f
+                p.giftScale = when {
+                    u < 0.12f -> 1f - (1f - small) * sstep(u / 0.12f)
+                    u < 0.8f -> small
+                    else -> small + (1f - small) * easeBack((u - 0.8f) / 0.12f)
+                }
+                if (u in 0.14f..0.8f) {
+                    val k = (u - 0.14f) / 0.66f
+                    p.giftDx = sin(k * 2f * PI.toFloat()) * 0.95f * p.size
+                    po.facing = if (cos(k * 2f * PI.toFloat()) >= 0f) 1f else -1f
+                }
+            }
+            app.thematic.character.Gift.ZOOM -> {
+                p.giftDx = zoomDx(p, u)
+                for (k in 0..2) p.trailX[k] = zoomDx(p, (u - 0.022f * (k + 1)).coerceAtLeast(0f))
+                p.trailT = (abs(p.giftDx - p.trailX[0]) / (0.5f * p.size)).coerceIn(0f, 1f)
+                val moving = abs(p.giftDx - p.trailX[0]) > 0.02f * p.size
+                if (moving) {
+                    po.facing = if (p.giftDx - p.trailX[0] > 0f) 1f else -1f
+                    po.walkAmt = 1f; po.walk = time * 30f; po.tilt = 8f * po.facing
+                    po.legsHidden = false; po.earDroop = 0.6f
+                }
+            }
+            app.thematic.character.Gift.COPIES -> p.copies = sstep(u / 0.14f) * (1f - sstep((u - 0.84f) / 0.12f))
+            else -> {}
+        }
     }
 
     private fun sstep(x: Float): Float { val k = x.coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
@@ -3111,6 +3311,72 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 po.fly = (e * 2.2f).coerceAtMost(1f); po.flapAmt = 1f; po.flap = t * 12f
                 if (sitting) po.lift = 0.34f * sstep(e * 1.5f) + sin(t * 12f) * 0.012f * e
                 po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG
+            }
+            app.thematic.character.Gift.VANISH -> { po.eyes = Eyes.HAPPY; po.mouth = Mouth.CAT; po.lookX = sin(t * 1.3f) }
+            app.thematic.character.Gift.TELEPORT -> {
+                po.gift = u
+                when {
+                    u < 0.12f -> { po.eyes = Eyes.CLOSED; po.squash += 0.12f * sstep(u / 0.1f); po.mouth = Mouth.CAT }
+                    u < 0.68f -> { po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG; po.lookX = if (p.teleDx > 0f) -1f else 1f
+                        if (sitting && u in 0.3f..0.6f) po.armR = 130f + 25f * sin(t * 12f) }
+                    else -> { po.eyes = Eyes.HAPPY; po.mouth = Mouth.CAT }
+                }
+            }
+            app.thematic.character.Gift.GIANT -> {
+                po.gift = u
+                when {
+                    u < 0.1f -> { po.squash += 0.14f * sstep(u / 0.1f); po.eyes = Eyes.CLOSED }
+                    u < 0.8f -> {
+                        po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG; po.blush = 1f
+                        // two heavy happy stomps
+                        val st = maxOf(0f, 1f - abs(u - 0.38f) / 0.05f, 1f - abs(u - 0.55f) / 0.05f)
+                        po.squash += 0.16f * st
+                    }
+                    else -> { po.eyes = Eyes.HAPPY; po.mouth = Mouth.CAT }
+                }
+            }
+            app.thematic.character.Gift.TINY -> {
+                po.eyes = Eyes.WIDE; po.mouth = Mouth.OPEN
+                if (u in 0.14f..0.8f) { po.walkAmt = 1f; po.walk = t * 22f; po.legsHidden = false; po.earDroop = 0.3f }
+            }
+            app.thematic.character.Gift.SHIELD -> {
+                po.gift = u; po.eyes = if (u < 0.12f) Eyes.CLOSED else Eyes.HAPPY; po.mouth = Mouth.SMILE
+                if (sitting && u < 0.86f) { val k = sstep(u / 0.12f); po.armL = 18f + 80f * k; po.armR = 18f + 80f * k }
+            }
+            app.thematic.character.Gift.ZOOM -> { po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG; po.blush = 1f }
+            app.thematic.character.Gift.COPIES -> {
+                po.eyes = Eyes.HAPPY; po.mouth = Mouth.BIG
+                // a little dance the copies copy
+                po.squash += 0.06f * sin(t * 9f)
+                if (sitting) { po.armL = 60f + 60f * sin(t * 4.5f); po.armR = 60f - 60f * sin(t * 4.5f) }
+            }
+            app.thematic.character.Gift.QUAKE -> {
+                po.gift = u
+                when {
+                    u < 0.36f -> { val k = sstep(u / 0.3f); po.lift = 0.1f * k; po.squash -= 0.14f * k; po.eyes = Eyes.CLOSED; po.mouth = Mouth.CAT
+                        if (sitting) { po.armL = 18f + 130f * k; po.armR = 18f + 130f * k } }
+                    u < 0.46f -> { po.squash += 0.24f * (1f - (u - 0.36f) / 0.1f); po.eyes = Eyes.WIDE; po.mouth = Mouth.BIG }
+                    else -> { po.eyes = Eyes.HAPPY; po.mouth = Mouth.SMILE }
+                }
+            }
+            app.thematic.character.Gift.HEAL -> { po.gift = 1f; po.eyes = Eyes.CLOSED; po.mouth = Mouth.SMILE; po.blush = 1f
+                if (sitting) { po.armL = 70f; po.armR = 70f } }
+            app.thematic.character.Gift.LIFT -> {
+                po.gift = u; po.eyes = if (u < 0.84f) Eyes.WIDE else Eyes.HAPPY; po.mouth = Mouth.CAT; po.lookY = -0.6f; po.lookX = 0.6f
+                if (sitting && u < 0.86f) po.armR = 40f + 100f * sstep(u / 0.16f)
+            }
+            app.thematic.character.Gift.ECHO -> {
+                po.gift = u
+                when {
+                    u < 0.24f -> { po.squash -= 0.1f * sstep(u / 0.2f); po.mouth = Mouth.OPEN; po.eyes = Eyes.OPEN }
+                    u < 0.8f -> { po.mouth = Mouth.BIG; po.eyes = Eyes.CLOSED; po.shiver = 0.2f; po.earDroop = -0.2f }
+                    else -> { po.mouth = Mouth.CAT; po.eyes = Eyes.HAPPY }
+                }
+            }
+            app.thematic.character.Gift.STILL -> {
+                po.gift = u; po.mouth = Mouth.CAT
+                po.eyes = if (u in 0.24f..0.8f) Eyes.HAPPY else Eyes.SPARKLE
+                if (sitting && u < 0.24f) po.armR = 40f + 100f * sstep(u / 0.2f)
             }
             app.thematic.character.Gift.NONE -> {}
         }
@@ -3197,9 +3463,24 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** Draw a puppet where it stands (its speech bubble too, when [bubble]). */
     fun drawPuppet(c: Canvas, p: Pet, bubble: Boolean = true) {
         if (p.vis <= 0.01f) return
-        p.pose.alpha = p.vis * p.giftAlpha
-        renderer.draw(c, p.look, p.pose, p.x, p.y, p.size, time)
+        drawGifted(c, p, p.y, p.size * p.giftScale)
         if (bubble) drawBubbleOf(c, p)
+    }
+
+    /** The creature itself, plus what a gift adds: copies at its sides, a trail when it zooms. */
+    private fun drawGifted(c: Canvas, p: Pet, y: Float, s: Float) {
+        val tm = if (p.still) p.stillAt else time
+        val a = p.vis * p.giftAlpha
+        if (p.trailT > 0.05f) for (k in 2 downTo 0) {
+            p.pose.alpha = a * p.trailT * (0.32f - 0.09f * k)
+            renderer.draw(c, p.look, p.pose, p.x + p.trailX[k], y + p.giftDy, s, tm)
+        }
+        if (p.copies > 0.01f) for (sd in -1..1 step 2) {
+            p.pose.alpha = a * min(1f, p.copies * 1.6f)
+            renderer.draw(c, p.look, p.pose, p.x + sd * 1.15f * p.size * p.copies, y + p.giftDy, s * (0.7f + 0.3f * p.copies), tm)
+        }
+        p.pose.alpha = a
+        renderer.draw(c, p.look, p.pose, p.x + p.giftDx, y + p.giftDy, s, tm)
     }
 
     /** Just a puppet's bubble (drawn after the scenery's night tint so it stays bright). */
@@ -3237,11 +3518,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
      */
     fun visualBounds(p: Pet, out: RectF) {
         val s = drawSize(p)
-        val r = max(bodyH(p), halfW(p) * 2f) * 0.5f
+        val r = max(bodyH(p), halfW(p) * 2f) * 0.5f * p.giftScale
         val cy = drawY(p) - r
         // a generous circle around the body covers any tilt, tumble or squash
         val R = r * 1.75f + 6f * dp
-        out.set(p.x - R, cy - R, p.x + R, cy + R)
+        val cx = p.x + p.giftDx
+        out.set(cx - R, cy - R, cx + R, cy + R)
+        if (p.copies > 0.01f) { val o = 1.15f * p.size * p.copies; out.union(p.x - o - R, cy - R, p.x + o + R, cy + R) }
+        if (p.trailT > 0.05f) for (k in 0..2) out.union(p.x + p.trailX[k] - R, cy - R, p.x + p.trailX[k] + R, cy + R)
+        if (gift(p) == app.thematic.character.Gift.STILL || gift(p) == app.thematic.character.Gift.LIFT) out.top -= 0.35f * s
         if (p.stance == Perch.HANG || p.mode == Mode.SHIMMY || p.mode == Mode.MANTLE || p.mode == Mode.CLIMB) {
             out.top = min(out.top, p.y - (renderer.hangLength(p.look) + 0.25f) * s)
         }
@@ -3275,8 +3560,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             c.drawOval(tmpRect, shadow)
         }
         if (p.balloon > 0.02f && !p.flyCape) drawBalloon(c, p)
-        p.pose.alpha = p.vis * p.giftAlpha
-        renderer.draw(c, p.look, p.pose, p.x, drawY(p), s, time)
+        drawGifted(c, p, drawY(p), s * p.giftScale)
     }
 
     private fun drawBubbleOf(c: Canvas, p: Pet) {
