@@ -139,6 +139,7 @@ class CollectUiTest {
     }
 
     @After fun tearDown() {
+        app.thematic.ui.Sheets.close()
         Supa.forget()
         Account.clear()
         Supa.base = ""

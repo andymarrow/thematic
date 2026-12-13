@@ -401,6 +401,8 @@ object Sheets {
 
 @Composable
 fun SheetHost() {
+    // a sheet belongs to this screen: when the app's screen goes away, so does the sheet
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { Sheets.close() } }
     val c = Sheets.current.value ?: return
     BackHandler { Sheets.close() }
     c()
