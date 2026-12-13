@@ -113,10 +113,10 @@ class ShareUiTest {
             advance(700)
             if (q == 2) shot("03-quiz-q4")
         }
-        advance(2500)
+        advance(1500); rule.waitForIdle(); advance(1500); rule.waitForIdle(); advance(400)
         shot("04-quiz-result")
         tag("soul-share").performClick()
-        advance(2500)
+        advance(1200); rule.waitForIdle(); advance(2500)
         tag("share-sheet").assertIsDisplayed()
         shot("05-share-soul")
         rule.onAllNodesWithText("Post").onFirst().performClick()

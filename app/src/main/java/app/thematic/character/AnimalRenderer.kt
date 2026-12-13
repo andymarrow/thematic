@@ -59,6 +59,8 @@ class AnimalRenderer {
         var ink = true
         var grain = true
         var hide: Path? = null   // the part of this piece that is behind something
+        var edge: Path? = null   // the smooth shape under the fur: the sticker's die-cut follows this
+        var pad = 0f             // how far the fur reaches past it
     }
     private val pieces = ArrayList<Piece>()
     private val piecePool = ArrayList<Piece>()
@@ -67,7 +69,19 @@ class AnimalRenderer {
         if (pieceIdx >= piecePool.size) piecePool.add(Piece())
         val pc = piecePool[pieceIdx++]
         pc.path = p; pc.color = color; pc.tag = tag; pc.ink = ink; pc.grain = grain; pc.hide = hide
+        pc.edge = null; pc.pad = 0f
+        for (i in 0 until furN) if (furOut[i] === p) { pc.edge = furIn[i]; pc.pad = furA[i]; break }
         pieces.add(pc)
+    }
+
+    // fur outlines made this frame, and the smooth shapes they grew from
+    private val furOut = arrayOfNulls<Path>(48)
+    private val furIn = arrayOfNulls<Path>(48)
+    private val furA = FloatArray(48)
+    private var furN = 0
+    private fun grew(out: Path, src: Path, amp: Float) {
+        if (out === src || furN >= furOut.size) return
+        furOut[furN] = out; furIn[furN] = src; furA[furN] = amp; furN++
     }
 
     // ------------------------------------------------------------------ natural motion
@@ -285,7 +299,8 @@ class AnimalRenderer {
         pm.setPath(src, true)
         val len = pm.length
         if (len <= 0f) return src
-        val n = (len / step).toInt().coerceIn(12, fxs.size - 1)
+        // tufts closer than a few pixels apart can't be seen, only paid for
+        val n = (len / max(step, 3.2f / unitPx)).toInt().coerceIn(12, fxs.size - 1)
         var area = 0f
         for (i in 0 until n) {
             pm.getPosTan(len * i / n, pt, tn)
@@ -327,6 +342,7 @@ class AnimalRenderer {
             }
         }
         out.close()
+        grew(out, src, amp * 1.3f)
         return out
     }
 
@@ -414,7 +430,7 @@ class AnimalRenderer {
     private var unitPx = 100f
 
     fun draw(c: Canvas, look: Look, b: Breed, pose: Pose, x: Float, y: Float, size: Float, time: Float, pixel: Boolean) {
-        poolIdx = 0; pieceIdx = 0; pieces.clear()
+        poolIdx = 0; pieceIdx = 0; pieces.clear(); furN = 0
         this.pixel = pixel
         style = look.style
         unitPx = size
@@ -453,14 +469,21 @@ class AnimalRenderer {
 
         // ---------- sticker halo: a white die-cut border round everything ----------
         if (style == ArtStyle.STICKER && !pixel) {
+            // a real die-cut runs smooth round the fur, not into every tuft: cut along the shape
+            // under the fur, far enough out to clear the longest tuft. Parts that sit inside the
+            // outline (inner ears, bibs) never reach the edge, so they're left out.
             val border = 0.045f
-            line.strokeWidth = border * 2f + ow
-            c.save(); c.translate(0.02f, 0.035f)
-            fill.color = 0x2A000000; line.color = 0x2A000000
-            for (p in pieces) { c.drawPath(p.path!!, fill); c.drawPath(p.path!!, line) }
-            c.restore()
-            fill.color = 0xFFFFFFFF.toInt(); line.color = 0xFFFFFFFF.toInt()
-            for (p in pieces) { c.drawPath(p.path!!, fill); c.drawPath(p.path!!, line) }
+            for (pass in 0..1) {
+                if (pass == 0) { c.save(); c.translate(0.02f, 0.035f); fill.color = 0x2A000000; line.color = 0x2A000000 }
+                else { fill.color = 0xFFFFFFFF.toInt(); line.color = 0xFFFFFFFF.toInt() }
+                for (p in pieces) {
+                    if (p.tag == T_INNER || p.tag == T_BIB) continue
+                    val e = p.edge ?: p.path!!
+                    line.strokeWidth = (border + p.pad) * 2f + ow
+                    c.drawPath(e, fill); c.drawPath(e, line)
+                }
+                if (pass == 0) c.restore()
+            }
         } else if (style == ArtStyle.SOFT && !pixel && posture != HANG && posture != DANGLE) {
             fill.color = 0x1E000000
             rect.set(-0.34f, -0.035f, 0.34f, 0.035f)
@@ -472,7 +495,7 @@ class AnimalRenderer {
             if (hid != null) { c.save(); c.clipOutPath(hid) }
             fill.color = p.color
             c.drawPath(p.path!!, fill)
-            if (p.grain && grainOn) grain(c, p.path!!, p.color)
+            if (p.grain && grainOn && p.tag != T_FOOT && p.tag != T_INNER) grain(c, if (unitPx < 140f) p.edge ?: p.path!! else p.path!!, p.color)
             decorate(c, p, b, look, pose, mo, time, posture)
             if (p.ink && ow > 0f) {
                 line.color = when (style) {
@@ -532,7 +555,8 @@ class AnimalRenderer {
         grainPaint.colorFilter = tint(Colors.mix(col, if (lum > 0.5f) 0xFF3A2E2A.toInt() else 0xFFFFFFFF.toInt(), 0.35f))
         grainPaint.alpha = if (lum > 0.5f) 70 else 55
         c.drawPath(p, grainPaint)
-        // a second, lighter pass offset half a tile: crayon highlights
+        // a second, lighter pass offset half a tile: crayon highlights (too fine to see when small)
+        if (unitPx < 140f) { grainPaint.shader = null; grainPaint.colorFilter = null; return }
         mx.postTranslate(0.37f, 0.23f)
         grainShader.setLocalMatrix(mx)
         grainPaint.colorFilter = tint(Colors.mix(col, 0xFFFFFFFF.toInt(), 0.5f))
@@ -1212,6 +1236,7 @@ class AnimalRenderer {
         val head = path()
         headMatrix(0f, 0f, 0f)
         fh.transform(mx, head)
+        if (fh !== hp) { val hs = path(); hp.transform(mx, hs); grew(head, hs, amp * 0.6f * 1.3f * hScale) }
         headPath = head
         add(head, headColor(b), T_HEAD)
 
@@ -1335,6 +1360,7 @@ class AnimalRenderer {
         val e2 = path()
         val src = if (b.ears == Ears.FLUFFY) furry(ear, 0.03f, 0.03f, b.seed + side * 7, sweep = 0.6f, lock = 0.95f) else ear
         src.transform(mx, e2)
+        if (src !== ear) { val es = path(); ear.transform(mx, es); grew(e2, es, 0.03f * 1.3f) }
         add(e2, earColor(b), T_EAR)
     }
 
@@ -1348,8 +1374,11 @@ class AnimalRenderer {
 
     // ------------------------------------------------------------------ decoration (markings + face)
     private fun decorate(c: Canvas, p: Piece, b: Breed, look: Look, pose: Pose, mo: Motion, time: Float, posture: Int) {
+        // markings are clipped to the shape; when small, the smooth shape under the fur does the
+        // same job for far less (the tufts are a pixel or two)
+        val clip = if (unitPx < 140f) p.edge ?: p.path!! else p.path!!
         when (p.tag) {
-            T_BODY -> bodyMarks(c, p.path!!, b, posture)
+            T_BODY -> bodyMarks(c, clip, b, posture)
             T_HEAD -> {
                 c.save()
                 c.translate(hx, hy); c.rotate(hRot); c.scale(hScale, hScale)
@@ -1357,7 +1386,7 @@ class AnimalRenderer {
                 face(c, b, pose, mo, time)
                 c.restore()
             }
-            T_TAIL -> tailMarks(c, p.path!!, b)
+            T_TAIL -> tailMarks(c, clip, b)
             T_BIB -> if (unitPx > 60f) bibStrokes(c, b)
             T_BELL -> {
                 // the bell's slot and shine

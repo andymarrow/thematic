@@ -345,12 +345,23 @@ class CardPainter(private val fonts: CardFonts = CardFonts.fallback) {
                 hearts = true
             }
             Together.SCUFFLE -> {
-                // nobody's visible: it's all cloud, paws and stars
+                // a dust cloud with paws flying, and both heads popping out of the top
                 val col = { m: Member -> Engine.dress(m).body }
-                things.cloud(c, cx, floor - h * 0.5f, h * 1.15f, 1.7f, col(a), col(b))
-                sparkle(c, cx - h * 0.62f, floor - h * 0.95f, h * 0.08f, 0xFFF2C14E.toInt())
-                sparkle(c, cx + h * 0.7f, floor - h * 0.82f, h * 0.06f, 0xFFF2C14E.toInt())
-                text(c, "!", cx + h * 0.48f, floor - h * 1.0f, fonts.display, h * 0.2f, INK)
+                val cy = floor - h * 0.4f
+                pa.eyes = Eyes.ANGRY; pa.mouth = Mouth.OPEN
+                pb.eyes = Eyes.WIDE; pb.mouth = Mouth.BIG
+                pa.armL = 150f; pb.armR = 150f
+                val pop = { m: Member, p: Pose, x: Float, lean: Float ->
+                    c.save(); c.rotate(lean, x, floor - h * 0.44f)
+                    drawMember(c, m, p, x, floor - h * 0.44f, h * 0.9f, h * 0.9f, 0)
+                    c.restore()
+                }
+                pop(b, pb, cx + h * 0.27f, 18f)
+                pop(a, pa, cx - h * 0.27f, -18f)
+                things.cloud(c, cx, cy, h * 1.12f, 1.7f, col(a), col(b))
+                sparkle(c, cx - h * 0.86f, floor - h * 0.8f, h * 0.08f, 0xFFF2C14E.toInt())
+                sparkle(c, cx + h * 0.88f, floor - h * 0.6f, h * 0.06f, 0xFFF2C14E.toInt())
+                text(c, "!", cx, floor - h * 1.3f, fonts.display, h * 0.2f, INK)
                 return
             }
             Together.NAP -> {

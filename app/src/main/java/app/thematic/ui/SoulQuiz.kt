@@ -1,6 +1,12 @@
 package app.thematic.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -200,13 +206,28 @@ private fun Result(m: Member, onAgain: () -> Unit, onShare: (ShareCard) -> Unit)
     }
     val inSquad = settings.squad.any { it.memberId == m.id }
     Column(Modifier.fillMaxSize().padding(top = 16.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // the card lies face down while it's drawn, then turns over
+        val flip = remember(m.id) { Animatable(0f) }
+        LaunchedEffect(img) { if (img != null) flip.animateTo(180f, tween(640, easing = FastOutSlowInEasing)) }
+        val accent = remember(m.id) { Color(Packs.all.firstOrNull { p -> p.members.any { it.id == m.id } }?.glow ?: 0xFFE0866A.toInt()) }
         Box(
             Modifier.weight(1f).aspectRatio(CardSize.POST.w.toFloat() / CardSize.POST.h, matchHeightConstraintsFirst = true)
-                .clip(RoundedCornerShape(16.dp)).background(Ink.card),
+                .graphicsLayer { rotationY = flip.value; cameraDistance = 16 * density },
             contentAlignment = Alignment.Center,
         ) {
             val b = img
-            if (b != null) Image(remember(b) { b.asImageBitmap() }, "${m.name}, your soul floof", Modifier.fillMaxSize())
+            if (b == null || flip.value < 90f) {
+                Box(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(accent).padding(12.dp)
+                        .border(2.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Text("floofs", style = Type.h1, fontSize = 44.sp, color = Color.White) }
+            } else {
+                Image(
+                    remember(b) { b.asImageBitmap() }, "${m.name}, your soul floof",
+                    Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }.clip(RoundedCornerShape(16.dp)),
+                )
+            }
         }
         SpacerH(16.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -26,8 +26,8 @@ class RenderCostTest {
         val pose = Pose()
         val rows = ArrayList<Pair<String, Double>>()
         val all = Packs.all.flatMap { it.members }
-        // warm up
-        repeat(200) { i -> val m = all[i % all.size]; r.draw(c, m.look, pose, 110f, 190f, 90f, i * 0.016f) }
+        // warm up every character, so the first ones measured aren't paying for the JIT
+        repeat(3) { for ((i, m) in all.withIndex()) repeat(40) { k -> r.draw(c, m.look, pose, 110f, 190f, 90f, (i + k) * 0.016f) } }
         for (m in all) {
             val n = 300
             val t0 = System.nanoTime()
