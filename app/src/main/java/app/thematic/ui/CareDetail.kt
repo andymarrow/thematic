@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -330,11 +331,11 @@ private fun Header(member: Member, c: CareState, tint: Color, onBack: () -> Unit
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Lv $lv", style = Type.small, color = Ink.ink)
                 SpacerW(8.dp)
-                Box(Modifier.width(96.dp).height(8.dp).clip(Shapes.pill).background(if (Ink.hard) Ink.cream else Ink.line).then(if (Ink.hard) Modifier.border(1.5.dp, Ink.line, Shapes.pill) else Modifier)) {
+                Box(Modifier.weight(1f, fill = false).widthIn(max = 96.dp).fillMaxWidth().height(8.dp).clip(Shapes.pill).background(if (Ink.hard) Ink.cream else Ink.line).then(if (Ink.hard) Modifier.border(1.5.dp, Ink.line, Shapes.pill) else Modifier)) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(Shapes.pill).background(Ink.sun))
                 }
                 SpacerW(8.dp)
-                Text("${c.xp - from}/${to - from} XP", style = Type.tiny, color = Ink.soft)
+                Text("${c.xp - from}/${to - from} XP", style = Type.tiny, color = Ink.soft, maxLines = 1, softWrap = false)
             }
         }
         val share = LocalShare.current

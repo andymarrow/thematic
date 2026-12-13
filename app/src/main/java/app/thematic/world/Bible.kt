@@ -959,7 +959,7 @@ object Bible {
             wake = 7, sleep = 20,
             lines = listOf("Oh! Um... hi.", "Maple? Where'd you go?", "Minty... blink blink?", "Bao... it's okay. I guess.", "Puff's buns are... nice."),
         ),
-    ).associateBy { it.id }
+    ).plus(AnimalBible.bios).associateBy { it.id }
 
     val bonds: List<Bond> = listOf(
 
@@ -2192,5 +2192,5 @@ object Bible {
                 Scene(Together.CHAT, "Jelly and Gel both say 'you first' at the door. For ten minutes."),
             ),
         ),
-    )
+    ) + AnimalBible.bonds
 }

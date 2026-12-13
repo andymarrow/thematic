@@ -113,7 +113,8 @@ class ShareUiTest {
             advance(700)
             if (q == 2) shot("03-quiz-q4")
         }
-        advance(1500); rule.waitForIdle(); advance(1500); rule.waitForIdle(); advance(400)
+        // the card is drawn off the main thread, then turns over
+        repeat(6) { advance(800); rule.waitForIdle() }
         shot("04-quiz-result")
         tag("soul-share").performClick()
         advance(1200); rule.waitForIdle(); advance(2500)

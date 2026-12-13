@@ -47,7 +47,7 @@ class WardrobeTest {
     fun newPacks() {
         val r = CharacterRenderer()
         val packs = Packs.all.filter { it.isNew }
-        assertEquals(6, packs.size)
+        assertEquals(8, packs.size)
         val cell = 190
         val rows = packs.sumOf { it.members.size }
         val bmp = Bitmap.createBitmap(cell * poses.size + 140, cell * rows + 34, Bitmap.Config.ARGB_8888)
@@ -66,13 +66,13 @@ class WardrobeTest {
             row++
         }
         save("wardrobe-1-packs", bmp)
-        // every new body type is in there
+        // the new packs are the real animals
         val species = packs.flatMap { it.members }.map { it.look.species }.toSet()
-        assertTrue(species.containsAll(listOf(Species.PERSON, Species.BLOCK)))
-        assertTrue(packs.any { it.style == app.thematic.character.ArtStyle.PIXEL })
-        // the bodies added in 0.4 are still in the line-up
+        assertTrue(species.containsAll(listOf(Species.CAT, Species.DOG)))
+        // the bodies added in 0.4 and 0.5 are still in the line-up
         val all = Packs.allMembers.map { it.look.species }.toSet()
-        assertTrue(all.containsAll(listOf(Species.CAR, Species.HOUSE, Species.CUP)))
+        assertTrue(all.containsAll(listOf(Species.CAR, Species.HOUSE, Species.CUP, Species.PERSON, Species.BLOCK)))
+        assertTrue(Packs.all.any { it.style == app.thematic.character.ArtStyle.PIXEL })
     }
 
     @Test
