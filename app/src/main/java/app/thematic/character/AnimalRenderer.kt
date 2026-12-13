@@ -1,0 +1,1512 @@
+package app.thematic.character
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RectF
+import android.graphics.Shader
+import java.util.IdentityHashMap
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Real animals (cats, dogs, capybaras...) drawn like a cut-out puppet: each body part is a shape in
+ * its own frame, put in place every frame by a little skeleton. Edges get fur tufts, fills get a
+ * hand-drawn grain, and markings (stripes, patches, points, masks) are painted inside the shapes.
+ *
+ * Same frame as [CharacterRenderer]: units, feet at (0, 0), up is negative y, [Pose] drives it.
+ * Natural little motions (breathing, ear flicks, slow blinks, the tail tip) live here, so every
+ * screen that shows an animal gets them for free.
+ */
+class AnimalRenderer {
+
+    // ------------------------------------------------------------------ paints & pools
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val grainPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pm = PathMeasure()
+    private val pt = FloatArray(2)
+    private val tn = FloatArray(2)
+    private val mx = Matrix()
+    private val rect = RectF()
+
+    private val pool = ArrayList<Path>()
+    private var poolIdx = 0
+    private fun path(): Path {
+        if (poolIdx >= pool.size) pool.add(Path())
+        return pool[poolIdx++].also { it.reset() }
+    }
+
+    private class Piece {
+        var path: Path? = null
+        var color = 0
+        var tag = 0
+        var ink = true
+        var grain = true
+        var hide: Path? = null   // the part of this piece that is behind something
+    }
+    private val pieces = ArrayList<Piece>()
+    private val piecePool = ArrayList<Piece>()
+    private var pieceIdx = 0
+    private fun add(p: Path, color: Int, tag: Int = 0, ink: Boolean = true, grain: Boolean = true, hide: Path? = null) {
+        if (pieceIdx >= piecePool.size) piecePool.add(Piece())
+        val pc = piecePool[pieceIdx++]
+        pc.path = p; pc.color = color; pc.tag = tag; pc.ink = ink; pc.grain = grain; pc.hide = hide
+        pieces.add(pc)
+    }
+
+    // ------------------------------------------------------------------ natural motion
+    private class Motion {
+        var last = Float.NaN
+        var rng = 1
+        var earL = 0f; var earR = 0f
+        var flickL = 0f; var flickR = 0f
+        var nextL = 3f; var nextR = 5.5f
+        var tip = 0f; var tipV = 0f; var nextTip = 2.5f
+        var slow = 0f; var nextSlow = 8f
+        var headX = 0f; var headY = 0f; var headVX = 0f; var headVY = 0f
+        var prevTilt = 0f; var prevLift = 0f
+        var whisker = 0f; var nextWhisker = 4f
+        fun rand(): Float { rng = rng * 1103515245 + 12345; return ((rng ushr 8) and 0xFFFF) / 65535f }
+    }
+    private val motions = IdentityHashMap<Pose, Motion>()
+
+    private fun motion(pose: Pose, breed: Breed, time: Float): Motion {
+        var m = motions[pose]
+        if (m == null) {
+            if (motions.size > 48) motions.clear()
+            m = Motion().also { it.rng = breed.seed * 7919 + System.identityHashCode(pose) }
+            motions[pose] = m
+        }
+        val dt = if (m.last.isNaN()) 0f else (time - m.last).coerceIn(0f, 0.1f)
+        m.last = time
+        if (dt <= 0f) return m
+        // one ear flicks now and then, on its own (cats and dogs do this all day)
+        m.nextL -= dt; m.nextR -= dt
+        if (m.nextL <= 0f) { m.flickL = 0.32f; m.nextL = 3.5f + m.rand() * 7f }
+        if (m.nextR <= 0f) { m.flickR = 0.32f; m.nextR = 4f + m.rand() * 8f }
+        m.flickL = max(0f, m.flickL - dt); m.flickR = max(0f, m.flickR - dt)
+        // the tail tip has a mind of its own
+        m.nextTip -= dt
+        if (m.nextTip <= 0f) { m.tipV += (if (m.rand() < 0.5f) -1f else 1f) * (3f + 4f * m.rand()); m.nextTip = 1.5f + m.rand() * 4f }
+        m.tipV += (-26f * m.tip - 4.5f * m.tipV) * dt
+        m.tip = (m.tip + m.tipV * dt).coerceIn(-1.2f, 1.2f)
+        // a slow blink: the cat way of saying "I trust you"
+        m.nextSlow -= dt
+        if (m.nextSlow <= 0f) { m.slow = 1.6f; m.nextSlow = 9f + m.rand() * 12f }
+        m.slow = max(0f, m.slow - dt)
+        m.nextWhisker -= dt
+        if (m.nextWhisker <= 0f) { m.whisker = 0.25f; m.nextWhisker = 3f + m.rand() * 6f }
+        m.whisker = max(0f, m.whisker - dt)
+        // the head lags a beat behind the body (follow-through)
+        val dTilt = pose.tilt - m.prevTilt; val dLift = pose.lift - m.prevLift
+        m.prevTilt = pose.tilt; m.prevLift = pose.lift
+        m.headVX += (-dTilt * 0.004f) / max(dt, 0.008f) * 0.02f
+        m.headVY += (dLift * 0.6f) / max(dt, 0.008f) * 0.02f
+        m.headVX += (-140f * m.headX - 13f * m.headVX) * dt
+        m.headVY += (-140f * m.headY - 13f * m.headVY) * dt
+        m.headX = (m.headX + m.headVX * dt).coerceIn(-0.04f, 0.04f)
+        m.headY = (m.headY + m.headVY * dt).coerceIn(-0.04f, 0.04f)
+        return m
+    }
+
+    // ------------------------------------------------------------------ texture
+    companion object {
+        private var grainBmp: Bitmap? = null
+        /** Crayon tooth: sparse little flecks, tiled. Made once, shared by every animal. */
+        private fun grainBitmap(): Bitmap {
+            grainBmp?.let { return it }
+            val n = 96
+            val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+            val px = IntArray(n * n)
+            var s = 1234567
+            fun r(): Int { s = s * 1103515245 + 12345; return (s ushr 8) and 0xFFFF }
+            for (i in 0 until 900) {
+                val x = r() % n; val y = r() % n
+                val len = 1 + r() % 3
+                val a = 40 + r() % 120
+                for (k in 0 until len) {
+                    val xx = (x + k) % n; val yy = (y + (if (k == 2) 1 else 0)) % n
+                    px[yy * n + xx] = (a shl 24) or 0xFFFFFF
+                }
+            }
+            b.setPixels(px, 0, n, 0, 0, n, n)
+            grainBmp = b
+            return b
+        }
+
+        const val T_BODY = 1
+        const val T_HEAD = 2
+        const val T_LEG = 3
+        const val T_TAIL = 4
+        const val T_EAR = 5
+        const val T_FOOT = 6
+        const val T_INNER = 7
+        const val T_MUZZLE = 8
+        const val T_BIB = 9
+
+        const val SIT = 0
+        const val LOAF = 1
+        const val HANG = 2
+        const val DANGLE = 3
+        const val WALK = 4
+    }
+
+    private val tints = HashMap<Int, ColorFilter>()
+    private fun tint(c: Int): ColorFilter = tints.getOrPut(c) { if (tints.size > 64) tints.clear(); PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN) }
+    private val grainShader by lazy { BitmapShader(grainBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
+
+    // ------------------------------------------------------------------ geometry helpers
+    /** A pseudo-random number in [0, 1) that never changes for the same inputs (stable fur). */
+    private fun h(seed: Int, i: Int): Float {
+        var x = seed * 374761393 + i * 668265263
+        x = (x xor (x ushr 13)) * 1274126177
+        x = x xor (x ushr 16)
+        return (x and 0xFFFFFF) / 16777216f
+    }
+
+    /** Where fur sticks out more (cheeks, chest, tail) and where it lies flat. */
+    private fun interface Mask { fun at(x: Float, y: Float, nx: Float, ny: Float): Float }
+
+    /**
+     * Fur: walk round a smooth outline and pull out little pointed tufts along the outward normal,
+     * swept a touch downwards like real fur lies. The same seed gives the same tufts every frame.
+     */
+    private val fxs = FloatArray(400)
+    private val fys = FloatArray(400)
+    private val fnx = FloatArray(400)
+    private val fny = FloatArray(400)
+
+    /**
+     * Fur: follow a smooth outline and pull out little pointed flicks along the outward normal,
+     * swept down the way fur lies. Flicks come in small clumps where the [mask] says fur sticks out
+     * (cheeks, chest, tail) and the outline stays clean elsewhere. Same seed, same fur, every frame.
+     */
+    private fun furry(src: Path, amp: Float, step: Float, seed: Int, mask: Mask? = null, sweep: Float = 0.35f, lock: Float = 0.45f): Path {
+        if (amp < 0.002f) return src
+        pm.setPath(src, true)
+        val len = pm.length
+        if (len <= 0f) return src
+        val n = (len / step).toInt().coerceIn(12, fxs.size - 1)
+        var area = 0f
+        for (i in 0 until n) {
+            pm.getPosTan(len * i / n, pt, tn)
+            fxs[i] = pt[0]; fys[i] = pt[1]; fnx[i] = tn[1]; fny[i] = -tn[0]
+        }
+        for (i in 0 until n) { val k = (i + 1) % n; area += fxs[i] * fys[k] - fxs[k] * fys[i] }
+        // y points down, so a positive shoelace area runs clockwise on screen: (ty, -tx) points out
+        val sgn = if (area >= 0f) 1f else -1f
+        val out = path()
+        out.moveTo((fxs[0] + fxs[1]) / 2f, (fys[0] + fys[1]) / 2f)
+        for (q in 1..n) {
+            val i = q % n
+            val k = (q + 1) % n
+            val mx0 = (fxs[i] + fxs[k]) / 2f; val my0 = (fys[i] + fys[k]) / 2f
+            val nx = fnx[i] * sgn; val ny = fny[i] * sgn
+            val m = mask?.at(fxs[i], fys[i], nx, ny) ?: 1f
+            // clumps: a slow noise decides where tufts grow, a fast one how long each is
+            val clump = 0.5f + 0.5f * sin(i * 0.9f + seed * 1.7f) * sin(i * 0.37f + seed)
+            val r = h(seed, i)
+            val tl = amp * m * (0.25f + 0.75f * clump) * (0.5f + 0.8f * r)
+            if (tl < 0.006f) {
+                out.quadTo(fxs[i], fys[i], mx0, my0)
+            } else {
+                // a flick: out to a point, swept a little downwards and to one side, then back
+                val side = (h(seed + 3, i) - 0.5f) * 0.6f
+                val tx = fxs[i] + nx * tl + (-ny) * tl * side
+                val ty = fys[i] + ny * tl + nx * tl * side + sweep * tl * 0.6f
+                val pv = (i + n - 1) % n
+                val pmx = (fxs[pv] + fxs[i]) / 2f; val pmy = (fys[pv] + fys[i]) / 2f
+                // base of the flick: a little before and after this sample point
+                val ax = fxs[i] + (pmx - fxs[i]) * lock; val ay = fys[i] + (pmy - fys[i]) * lock
+                val bx = fxs[i] + (mx0 - fxs[i]) * lock; val by = fys[i] + (my0 - fys[i]) * lock
+                out.lineTo(ax, ay)
+                out.quadTo(ax + nx * tl * 0.55f, ay + ny * tl * 0.55f, tx, ty)
+                out.quadTo(bx + nx * tl * 0.25f, by + ny * tl * 0.25f, bx, by)
+                out.lineTo(mx0, my0)
+            }
+        }
+        out.close()
+        return out
+    }
+
+    /** A tapered tube through points (legs, tails), round at both ends. */
+    private fun tube(xs: FloatArray, ys: FloatArray, n: Int, w0: Float, w1: Float, out: Path, tipRound: Boolean = true) {
+        // left side forward, right side back
+        val lx = FloatArray(n); val ly = FloatArray(n); val rx = FloatArray(n); val ry = FloatArray(n)
+        for (i in 0 until n) {
+            val i0 = max(0, i - 1); val i1 = min(n - 1, i + 1)
+            var dx = xs[i1] - xs[i0]; var dy = ys[i1] - ys[i0]
+            val l = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-5f)
+            dx /= l; dy /= l
+            val t = i / (n - 1f)
+            val w = (w0 + (w1 - w0) * t) / 2f
+            lx[i] = xs[i] - dy * w; ly[i] = ys[i] + dx * w
+            rx[i] = xs[i] + dy * w; ry[i] = ys[i] - dx * w
+        }
+        out.moveTo(lx[0], ly[0])
+        for (i in 1 until n) {
+            val cx = (lx[i - 1] + lx[i]) / 2f; val cy = (ly[i - 1] + ly[i]) / 2f
+            out.quadTo(lx[i - 1], ly[i - 1], cx, cy)
+        }
+        out.lineTo(lx[n - 1], ly[n - 1])
+        // round tip
+        val w1h = w1 / 2f
+        if (tipRound) {
+            var dx = xs[n - 1] - xs[n - 2]; var dy = ys[n - 1] - ys[n - 2]
+            val l = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-5f); dx /= l; dy /= l
+            out.cubicTo(lx[n - 1] + dx * w1h * 1.3f, ly[n - 1] + dy * w1h * 1.3f, rx[n - 1] + dx * w1h * 1.3f, ry[n - 1] + dy * w1h * 1.3f, rx[n - 1], ry[n - 1])
+        } else out.lineTo(rx[n - 1], ry[n - 1])
+        for (i in n - 2 downTo 0) {
+            val cx = (rx[i + 1] + rx[i]) / 2f; val cy = (ry[i + 1] + ry[i]) / 2f
+            out.quadTo(rx[i + 1], ry[i + 1], cx, cy)
+        }
+        out.lineTo(rx[0], ry[0])
+        // round base
+        var dx = xs[1] - xs[0]; var dy = ys[1] - ys[0]
+        val l = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-5f); dx /= l; dy /= l
+        val w0h = w0 / 2f
+        out.cubicTo(rx[0] - dx * w0h * 1.3f, ry[0] - dy * w0h * 1.3f, lx[0] - dx * w0h * 1.3f, ly[0] - dy * w0h * 1.3f, lx[0], ly[0])
+        out.close()
+    }
+
+    private val txs = FloatArray(16)
+    private val tys = FloatArray(16)
+
+    /** A leg from (x0,y0) to the paw at (x1,y1): a soft tapered tube. */
+    private fun leg(x0: Float, y0: Float, x1: Float, y1: Float, w0: Float, w1: Float, bend: Float = 0f): Path {
+        val p = path()
+        val n = 5
+        val dx = x1 - x0; val dy = y1 - y0
+        val l = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-4f)
+        val nx = -dy / l; val ny = dx / l
+        for (i in 0 until n) {
+            val t = i / (n - 1f)
+            val b = sin(t * PI.toFloat()) * bend
+            txs[i] = x0 + dx * t + nx * b; tys[i] = y0 + dy * t + ny * b
+        }
+        tube(txs, tys, n, w0, w1, p)
+        return p
+    }
+
+    private fun oval(cx: Float, cy: Float, rx: Float, ry: Float): Path {
+        val p = path(); rect.set(cx - rx, cy - ry, cx + rx, cy + ry); p.addOval(rect, Path.Direction.CW); return p
+    }
+
+    // ------------------------------------------------------------------ public measures
+    /** Height of the sitting body to the top of the head (not the ears). */
+    fun bodyHeight(b: Breed): Float = when (b.kind) {
+        Kind.HAMSTER -> 0.7f
+        Kind.CAPYBARA -> 0.78f
+        else -> 0.84f
+    }
+
+    // ------------------------------------------------------------------ drawing
+    private var ow = 0.022f
+    private var style = ArtStyle.STICKER
+    private var pixel = false
+    private var grainOn = true
+    private var unitPx = 100f
+
+    fun draw(c: Canvas, look: Look, b: Breed, pose: Pose, x: Float, y: Float, size: Float, time: Float, pixel: Boolean) {
+        poolIdx = 0; pieceIdx = 0; pieces.clear()
+        this.pixel = pixel
+        style = look.style
+        unitPx = size
+        grainOn = !pixel && size > 40f && style != ArtStyle.PIXEL
+        fill.isAntiAlias = !pixel; line.isAntiAlias = !pixel
+        ow = when {
+            pixel -> 0.05f
+            style == ArtStyle.STICKER -> max(0.019f, 1.5f / size)
+            style == ArtStyle.LINE -> max(0.016f, 1.2f / size)
+            else -> 0.0f
+        }
+        val mo = motion(pose, b, time)
+
+        val save = c.save()
+        c.translate(x, y)
+        c.scale(size, size)
+        if (pose.shiver > 0f) c.translate(sin(time * 70f) * 0.012f * pose.shiver, 0f)
+        c.translate(0f, -pose.lift)
+        c.rotate(pose.tilt, 0f, -pose.pivotY)
+        val sq = pose.squash.coerceIn(-0.8f, 0.8f)
+        val sx = 1f + sq * 0.3f
+        c.scale(sx * pose.facing, 1f / sx)
+        val alphaLayer = pose.alpha < 0.99f
+        if (alphaLayer) c.saveLayerAlpha(-2f, -2.6f, 2f, 1.2f, (pose.alpha * 255).toInt())
+
+        val posture = when {
+            pose.gripL || pose.gripR || (pose.dangle > 0.8f && pose.armL > 150f && pose.armR > 150f) -> HANG
+            pose.dangle > 0.3f -> DANGLE
+            pose.walkAmt > 0.5f -> WALK
+            pose.legsHidden -> LOAF
+            else -> SIT
+        }
+        build(b, look, pose, mo, time, posture)
+
+        // ---------- sticker halo: a white die-cut border round everything ----------
+        if (style == ArtStyle.STICKER && !pixel) {
+            val border = 0.045f
+            line.strokeWidth = border * 2f + ow
+            c.save(); c.translate(0.02f, 0.035f)
+            fill.color = 0x2A000000; line.color = 0x2A000000
+            for (p in pieces) { c.drawPath(p.path!!, fill); c.drawPath(p.path!!, line) }
+            c.restore()
+            fill.color = 0xFFFFFFFF.toInt(); line.color = 0xFFFFFFFF.toInt()
+            for (p in pieces) { c.drawPath(p.path!!, fill); c.drawPath(p.path!!, line) }
+        } else if (style == ArtStyle.SOFT && !pixel && posture != HANG && posture != DANGLE) {
+            fill.color = 0x1E000000
+            rect.set(-0.34f, -0.035f, 0.34f, 0.035f)
+            c.drawOval(rect, fill)
+        }
+
+        for (p in pieces) {
+            val hid = p.hide
+            if (hid != null) { c.save(); c.clipOutPath(hid) }
+            fill.color = p.color
+            c.drawPath(p.path!!, fill)
+            if (p.grain && grainOn) grain(c, p.path!!, p.color)
+            decorate(c, p, b, look, pose, mo, time, posture)
+            if (p.ink && ow > 0f) {
+                line.color = if (style == ArtStyle.LINE) 0xFF5B4636.toInt() else edge(p.color)
+                line.strokeWidth = ow
+                c.drawPath(p.path!!, line)
+            }
+            if (hid != null) c.restore()
+        }
+        if (alphaLayer) c.restore()
+        c.restoreToCount(save)
+    }
+
+    /** The outline is a deep tone of the fur itself, like a pencil line in the same colour family. */
+    private fun edge(c: Int): Int {
+        val lum = Colors.luminance(c)
+        return if (lum < 0.25f) Colors.mix(c, 0xFF0E0C12.toInt(), 0.7f) else Colors.mix(c, 0xFF3B2A26.toInt(), 0.66f)
+    }
+
+    private fun grain(c: Canvas, p: Path, col: Int) {
+        mx.setScale(1.15f / unitPx, 1.15f / unitPx)
+        grainShader.setLocalMatrix(mx)
+        grainPaint.shader = grainShader
+        val lum = Colors.luminance(col)
+        grainPaint.colorFilter = tint(Colors.mix(col, if (lum > 0.5f) 0xFF3A2E2A.toInt() else 0xFFFFFFFF.toInt(), 0.35f))
+        grainPaint.alpha = if (lum > 0.5f) 70 else 55
+        c.drawPath(p, grainPaint)
+        // a second, lighter pass offset half a tile: crayon highlights
+        mx.postTranslate(0.37f, 0.23f)
+        grainShader.setLocalMatrix(mx)
+        grainPaint.colorFilter = tint(Colors.mix(col, 0xFFFFFFFF.toInt(), 0.5f))
+        grainPaint.alpha = 40
+        c.drawPath(p, grainPaint)
+        grainPaint.shader = null; grainPaint.colorFilter = null
+    }
+
+    // ------------------------------------------------------------------ the skeleton
+    // filled by build() for decorate()
+    private var hx = 0f; private var hy = 0f; private var hRot = 0f; private var hScale = 1f
+    private var hw = 0.25f; private var hh = 0.19f
+    private var bodyPath: Path? = null
+    private var headPath: Path? = null
+    private var chestY = -0.34f
+    private var haunchW = 0.3f
+    private var torsoTop = -0.5f
+    private val legTop = FloatArray(4); private val legTopY = FloatArray(4)
+    private val pawX = FloatArray(4); private val pawY = FloatArray(4)
+    private val pawUp = BooleanArray(4)
+
+    private fun coatAmp(b: Breed) = when (b.coat) {
+        Coat.BALD -> 0f
+        Coat.SHORT -> 0.016f + 0.012f * b.fluff
+        Coat.FLUFFY -> 0.024f + 0.012f * b.fluff
+        Coat.LONG -> 0.03f + 0.016f * b.fluff
+        Coat.CURLY -> 0.02f
+    }
+    private fun furStep(b: Breed) = if (b.coat == Coat.LONG) 0.04f else if (b.coat == Coat.FLUFFY) 0.03f else 0.024f
+    private fun furLock(b: Breed) = if (b.coat == Coat.LONG) 0.95f else if (b.coat == Coat.FLUFFY) 0.7f else 0.45f
+
+    /** How much of the body outline gets fur (short coats: only the chest and shoulders). */
+    private fun coatAll(b: Breed) = when (b.coat) {
+        Coat.SHORT, Coat.BALD -> 0.15f
+        Coat.FLUFFY -> 0.45f
+        else -> 0.8f
+    }
+
+    private var hanging = false
+
+    private fun build(b: Breed, look: Look, pose: Pose, mo: Motion, time: Float, posture: Int) {
+        hanging = posture == HANG || posture == DANGLE
+        val ch = 0.86f + 0.3f * b.chonk
+        val breath = sin(time * 1.65f + b.seed) * (if (posture == WALK) 0.004f else 0.009f)
+        val amp = coatAmp(b)
+        val tailUp = when {
+            posture == WALK -> 1f
+            pose.eyes == Eyes.HAPPY || pose.eyes == Eyes.SPARKLE || pose.mouth == Mouth.BIG || pose.eyes == Eyes.HEART -> 1f
+            pose.eyes == Eyes.WIDE -> 0.8f
+            else -> 0f
+        }
+        when (posture) {
+            SIT -> buildSit(b, pose, mo, time, ch, breath, amp, tailUp)
+            LOAF -> buildLoaf(b, pose, mo, time, ch, breath, amp)
+            HANG, DANGLE -> buildHang(b, pose, mo, time, ch, breath, amp, posture)
+            WALK -> buildWalk(b, pose, mo, time, ch, breath, amp)
+        }
+    }
+
+    private fun bodyCol(b: Breed) = when (b.fur) {
+        Fur.CALICO -> b.base
+        else -> b.base
+    }
+
+    /** Paws: white socks, dark points or the coat colour. */
+    private fun pawCol(b: Breed, front: Boolean) = when (b.fur) {
+        Fur.TUXEDO, Fur.MITTED, Fur.BICOLOR, Fur.URAJIRO, Fur.HUSKY, Fur.TRICOLOR, Fur.BLAZE -> b.light
+        Fur.POINTS -> b.dark
+        Fur.PANDA_FACE -> b.dark
+        else -> b.base
+    }
+
+    private fun legCol(b: Breed) = when (b.fur) {
+        Fur.POINTS, Fur.PANDA_FACE -> b.dark
+        Fur.URAJIRO, Fur.HUSKY -> b.light
+        else -> b.base
+    }
+
+    // ---------------- sitting, seen from the front: the pose people love most
+    private fun buildSit(b: Breed, pose: Pose, mo: Motion, time: Float, ch: Float, breath: Float, amp: Float, tailUp: Float) {
+        val sw = 0.15f * ch
+        val hwB = 0.31f * ch
+        haunchW = hwB
+        val neckY = -0.5f
+        torsoTop = neckY
+        chestY = -0.34f
+        val body = path()
+        body.moveTo(-sw, neckY)
+        body.cubicTo(-sw * 1.18f, -0.37f, -0.2f * ch, -0.28f, -hwB * 0.92f, -0.17f)
+        body.cubicTo(-hwB * 1.1f, -0.085f, -hwB * 1.02f, -0.004f, -hwB * 0.68f, 0f)
+        body.lineTo(hwB * 0.68f, 0f)
+        body.cubicTo(hwB * 1.02f, -0.004f, hwB * 1.1f, -0.085f, hwB * 0.92f, -0.17f)
+        body.cubicTo(0.2f * ch, -0.28f, sw * 1.18f, -0.37f, sw, neckY)
+        body.cubicTo(sw * 0.5f, neckY - 0.07f, -sw * 0.5f, neckY - 0.07f, -sw, neckY)
+        body.close()
+        mx.setScale(1f + breath, 1f + breath * 0.7f, 0f, 0f)
+        body.transform(mx)
+        val all = coatAll(b)
+        val fb = furry(body, amp, furStep(b), b.seed * 13 + 1, Mask { _, y, _, _ ->
+            when {
+                y > -0.03f -> 0f
+                y < -0.36f -> 0.9f          // the shoulders under the cheeks
+                else -> all
+            }
+        }, lock = furLock(b))
+        bodyPath = fb
+
+        // the tail: a raised one waves behind, a resting one wraps round the feet
+        if (tailUp > 0.5f) tail(b, pose, mo, time, ch, tailUp, SIT)?.let { add(it, tailColor(b), T_TAIL) }
+        add(fb, bodyCol(b), T_BODY)
+
+        // hind feet peeking out at the sides
+        for (s in intArrayOf(-1, 1)) {
+            val f = oval(s * hwB * 0.72f, -0.028f, 0.066f, 0.03f)
+            add(f, pawCol(b, false), T_FOOT)
+        }
+        if (tailUp <= 0.5f) tail(b, pose, mo, time, ch, tailUp, SIT)?.let { add(it, tailColor(b), T_TAIL, hide = behind(fb, -0.07f)) }
+
+        // front legs: straight columns, unless the engine lifts a paw
+        frontLegs(b, pose, mo, ch, -0.33f, 0.3f, 0.1f, SIT)
+        addBib(b, SIT)
+
+        head(b, pose, mo, time, 0f + mo.headX, -0.615f + breath * 0.35f + mo.headY, pose.lookX * 2f)
+    }
+
+    private fun frontLegs(b: Breed, pose: Pose, mo: Motion, ch: Float, shoulderY: Float, len: Float, w: Float, posture: Int) {
+        for (side in intArrayOf(-1, 1)) {
+            val s = side.toFloat()
+            val i = if (side == -1) 0 else 1
+            val sx0 = s * 0.078f * ch
+            val ang = if (side == -1) pose.armL else pose.armR
+            val grip = if (side == -1) pose.gripL else pose.gripR
+            var px: Float; var py: Float
+            val raised: Boolean
+            if (grip) {
+                px = if (side == -1) pose.gLX else pose.gRX
+                py = if (side == -1) pose.gLY else pose.gRY
+                raised = true
+            } else if (ang > 40f || ang < -20f || pose.holding || posture == DANGLE) {
+                // falling: paws flung out to the sides, never up behind the head
+                val aa = if (posture == DANGLE) ang.coerceIn(70f, 118f) else ang
+                val a = Math.toRadians(aa.toDouble()).toFloat()
+                val l = len * 0.92f + (if (side == -1) pose.armLenL else pose.armLenR) * 0.6f
+                px = sx0 + s * sin(a) * l
+                py = shoulderY + cos(a) * l
+                raised = py < shoulderY + len * 0.7f
+            } else {
+                px = s * 0.086f * ch; py = -0.032f
+                raised = false
+            }
+            legTop[i] = sx0; legTopY[i] = shoulderY; pawX[i] = px; pawY[i] = py; pawUp[i] = raised
+            val lp = leg(sx0, shoulderY, px, py, w, w * 0.86f)
+            // a resting front leg grows out of the chest: no hard outline, just the contour lines
+            add(lp, legCol(b), if (raised) T_LEG else T_LEG + 20 + i, ink = raised)
+            val paw = if (raised) oval(px, py, 0.056f, 0.052f) else oval(px, py, 0.062f, 0.038f)
+            add(paw, pawCol(b, true), T_FOOT + 10 + i)
+        }
+    }
+
+    // ---------------- loafing / napping: legs tucked, a warm bread shape
+    private fun buildLoaf(b: Breed, pose: Pose, mo: Motion, time: Float, ch: Float, breath: Float, amp: Float) {
+        val w = 0.36f * ch
+        haunchW = w
+        torsoTop = -0.4f
+        chestY = -0.22f
+        val body = path()
+        body.moveTo(-w, 0f)
+        body.cubicTo(-w * 1.06f, -0.2f, -w * 0.62f, -0.4f, 0f, -0.41f)
+        body.cubicTo(w * 0.62f, -0.4f, w * 1.06f, -0.2f, w, 0f)
+        body.close()
+        mx.setScale(1f + breath * 1.2f, 1f + breath, 0f, 0f)
+        body.transform(mx)
+        val all = coatAll(b)
+        val fb = furry(body, amp, furStep(b), b.seed * 13 + 2, Mask { _, y, _, _ -> if (y > -0.03f) 0f else if (y < -0.3f) 0.7f else all }, lock = furLock(b))
+        bodyPath = fb
+        add(fb, bodyCol(b), T_BODY)
+        // paw tips peek out in front
+        for (side in intArrayOf(-1, 1)) {
+            val i = if (side == -1) 0 else 1
+            pawX[i] = side * 0.075f; pawY[i] = -0.02f; pawUp[i] = false
+            legTop[i] = pawX[i]; legTopY[i] = -0.1f
+            add(oval(side * 0.075f, -0.022f, 0.055f, 0.03f), pawCol(b, true), T_FOOT + 10 + i)
+        }
+        tail(b, pose, mo, time, ch, 0f, LOAF)?.let { add(it, tailColor(b), T_TAIL, hide = behind(fb, -0.075f)) }
+        addBib(b, LOAF)
+        head(b, pose, mo, time, mo.headX, -0.43f + breath * 0.5f + mo.headY, 0f)
+    }
+
+    // ---------------- hanging from the paws ("hang in there"): head between the arms, legs loose
+    private fun buildHang(b: Breed, pose: Pose, mo: Motion, time: Float, ch: Float, breath: Float, amp: Float, posture: Int) {
+        val swing = pose.legSwing
+        val bw = 0.165f * ch
+        haunchW = bw * 1.25f
+        torsoTop = -0.6f
+        chestY = -0.46f
+        val body = path()
+        body.moveTo(-bw * 0.9f, -0.6f)
+        body.cubicTo(-bw * 1.2f, -0.46f, -bw * 1.3f, -0.3f, -bw * 0.95f + swing * 0.3f, -0.16f)
+        body.cubicTo(-bw * 0.5f + swing * 0.5f, -0.08f, bw * 0.5f + swing * 0.5f, -0.08f, bw * 0.95f + swing * 0.3f, -0.16f)
+        body.cubicTo(bw * 1.3f, -0.3f, bw * 1.2f, -0.46f, bw * 0.9f, -0.6f)
+        body.cubicTo(bw * 0.4f, -0.66f, -bw * 0.4f, -0.66f, -bw * 0.9f, -0.6f)
+        body.close()
+        val all = coatAll(b)
+        val fb = furry(body, amp, furStep(b), b.seed * 13 + 3, Mask { _, y, _, ny -> if (ny > 0.7f) 0.9f else if (y < -0.45f) 0.8f else all }, lock = furLock(b))
+        bodyPath = fb
+        tail(b, pose, mo, time, ch, 0f, HANG)?.let { add(it, tailColor(b), T_TAIL) }
+        // back legs dangle from the hips, swinging a beat behind the body
+        for (side in intArrayOf(-1, 1)) {
+            val s = side.toFloat()
+            val i = if (side == -1) 2 else 3
+            val hx0 = s * bw * 0.62f + swing * 0.4f
+            val kick = sin(time * 2.2f + s * 1.3f) * 0.012f
+            val fx = s * bw * 0.72f + swing * 1.5f + kick
+            val fy = -0.02f + abs(kick)
+            legTop[i] = hx0; legTopY[i] = -0.22f; pawX[i] = fx; pawY[i] = fy; pawUp[i] = false
+            add(leg(hx0, -0.22f, fx, fy, 0.11f, 0.08f), legCol(b), T_LEG)
+            add(oval(fx, fy, 0.052f, 0.036f), pawCol(b, false), T_FOOT + 10 + i)
+        }
+        add(fb, bodyCol(b), T_BODY)
+        addBib(b, HANG)
+        if (posture == HANG) {
+            // front legs reach up and out to the hold, the head sits between them
+            for (side in intArrayOf(-1, 1)) {
+                val s = side.toFloat()
+                val i = if (side == -1) 0 else 1
+                val sx0 = s * 0.11f * ch
+                val gx = if (side == -1 && pose.gripL) pose.gLX else if (side == 1 && pose.gripR) pose.gRX else s * 0.2f
+                val gy = if (side == -1 && pose.gripL) pose.gLY else if (side == 1 && pose.gripR) pose.gRY else -1.04f
+                legTop[i] = sx0; legTopY[i] = -0.56f; pawX[i] = gx; pawY[i] = gy; pawUp[i] = true
+                add(leg(sx0, -0.56f, gx, gy + 0.02f, 0.1f, 0.082f, s * 0.02f), legCol(b), T_LEG)
+                add(oval(gx, gy, 0.056f, 0.05f), pawCol(b, true), T_FOOT + 10 + i)
+            }
+        } else {
+            frontLegs(b, pose, mo, ch, -0.55f, 0.3f, 0.095f, DANGLE)
+        }
+        head(b, pose, mo, time, mo.headX * 0.5f, -0.7f + mo.headY, 0f, 0.96f)
+    }
+
+    // ---------------- walking, seen from the side (the head still looks at you)
+    private fun buildWalk(b: Breed, pose: Pose, mo: Motion, time: Float, ch: Float, breath: Float, amp: Float) {
+        val legL = 0.24f * b.legs
+        val half = 0.27f * b.long
+        val th = 0.135f * (0.92f + 0.2f * b.chonk)
+        val ty = -(legL + th * 0.9f)
+        val ph = pose.walk
+        val bob = abs(sin(ph)) * 0.012f
+        haunchW = half
+        torsoTop = ty - th
+        chestY = ty
+        val body = path()
+        body.moveTo(-half - 0.04f, ty + 0.01f - bob)
+        body.cubicTo(-half - 0.04f, ty - th * 1.05f - bob, -half * 0.55f, ty - th * 1.08f - bob, 0f, ty - th * 0.98f - bob)
+        body.cubicTo(half * 0.6f, ty - th * 0.95f - bob, half + 0.06f, ty - th * 1.0f - bob, half + 0.06f, ty - 0.01f - bob)
+        body.cubicTo(half + 0.06f, ty + th * 0.9f - bob, half * 0.5f, ty + th * 1.05f - bob, 0f, ty + th * 1.02f - bob)
+        body.cubicTo(-half * 0.6f, ty + th * 1.05f - bob, -half - 0.04f, ty + th * 0.9f - bob, -half - 0.04f, ty + 0.01f - bob)
+        body.close()
+        val fb = furry(body, amp, furStep(b), b.seed * 13 + 4, Mask { _, _, _, ny -> if (ny < -0.5f) 0.5f else 1f }, lock = furLock(b))
+        bodyPath = fb
+        val stride = 0.075f
+        // phases: far hind, far front go behind the body
+        val phases = floatArrayOf(0f, PI.toFloat() * 0.5f, PI.toFloat(), PI.toFloat() * 1.5f)
+        val xsLeg = floatArrayOf(-half * 0.62f, half * 0.7f, -half * 0.62f, half * 0.7f)
+        tail(b, pose, mo, time, ch, 1f, WALK)?.let { add(it, tailColor(b), T_TAIL) }
+        for (pass in 0..1) {
+            if (pass == 1) add(fb, bodyCol(b), T_BODY)
+            for (k in 0..3) {
+                val far = k == 0 || k == 1
+                if ((pass == 0) != far) continue
+                val f = ph + phases[k]
+                val fx = xsLeg[k] + sin(f) * stride + (if (far) 0.025f else 0f)
+                val lift = max(0f, cos(f)) * 0.045f
+                val hx0 = xsLeg[k] + (if (far) 0.025f else 0f)
+                val hy0 = ty + th * 0.4f - bob
+                val col = if (far) Colors.darken(legCol(b), 0.12f) else legCol(b)
+                legTop[k] = hx0; legTopY[k] = hy0; pawX[k] = fx; pawY[k] = -0.02f - lift; pawUp[k] = false
+                val hind = k == 0 || k == 2
+                add(leg(hx0, hy0, fx, -0.025f - lift, if (hind) 0.12f else 0.1f, 0.078f, if (hind) -0.025f else 0.012f), col, T_LEG)
+                add(oval(fx + 0.012f, -0.022f - lift, 0.05f, 0.03f), if (far) Colors.darken(pawCol(b, !hind), 0.1f) else pawCol(b, !hind), T_FOOT + 10 + k)
+            }
+        }
+        head(b, pose, mo, time, half + 0.02f + mo.headX, ty - th - 0.13f - bob + mo.headY, -6f, 0.94f)
+    }
+
+    // ------------------------------------------------------------------ tail
+    private fun tailColor(b: Breed) = when (b.fur) {
+        Fur.POINTS, Fur.MITTED -> b.dark
+        Fur.BICOLOR -> b.dark
+        else -> b.base
+    }
+
+    private val tailX = FloatArray(12)
+    private val tailY = FloatArray(12)
+    private val hideOp = Path()
+    private val hideRect = Path()
+
+    /** The part of [body] above [y]: what a tail lying on the floor disappears behind. */
+    private fun behind(body: Path, y: Float): Path {
+        hideRect.reset()
+        hideRect.addRect(-2f, -3f, 2f, y, Path.Direction.CW)
+        val out = path()
+        out.op(body, hideRect, Path.Op.INTERSECT)
+        return out
+    }
+
+    private fun tail(b: Breed, pose: Pose, mo: Motion, time: Float, ch: Float, up: Float, posture: Int): Path? {
+        if (b.tail == Tail.TINY) return null
+        val n = 9
+        val sway = (pose.tail * 0.6f + mo.tip * 0.4f).coerceIn(-1f, 1f)
+        val tw = mo.tip
+        when {
+            (posture == SIT || posture == LOAF) && up > 0.5f -> {
+                // raised like a question mark behind the shoulder, the tip curling with the mood
+                val pts = floatArrayOf(
+                    0.2f, -0.2f, 0.34f, -0.28f, 0.4f, -0.42f, 0.41f, -0.56f, 0.39f, -0.68f,
+                    0.35f, -0.78f, 0.29f, -0.84f, 0.23f, -0.85f, 0.2f, -0.81f,
+                )
+                for (i in 0 until n) {
+                    val t = i / (n - 1f)
+                    tailX[i] = pts[i * 2] * (0.9f + 0.1f * ch) + sway * 0.05f * t * t + sin(time * 1.8f) * 0.012f * t
+                    tailY[i] = pts[i * 2 + 1]
+                }
+            }
+            posture == SIT || posture == LOAF -> {
+                // resting: out from behind the right haunch, along the floor, tip curled up
+                val w = haunchW
+                val pts = floatArrayOf(
+                    0.55f, -0.26f, 0.86f, -0.2f, 1.04f, -0.11f, 1.04f, -0.04f, 0.88f, -0.02f,
+                    0.66f, -0.022f, 0.46f, -0.03f, 0.33f, -0.055f, 0.31f, -0.1f,
+                )
+                for (i in 0 until n) {
+                    val t = i / (n - 1f)
+                    tailX[i] = pts[i * 2] * w + (if (i >= n - 2) tw * 0.025f else 0f)
+                    tailY[i] = pts[i * 2 + 1] - (if (i == n - 1) max(0f, tw) * 0.02f else 0f)
+                    if (posture == LOAF) tailY[i] += 0.004f
+                    if (b.tail == Tail.PLUME) tailX[i] += 0f * t
+                }
+            }
+            posture == HANG || posture == DANGLE -> for (i in 0 until n) {
+                // hanging straight down between the legs, swinging behind the body
+                val t = i / (n - 1f)
+                tailX[i] = 0.05f + 0.04f * t + (pose.legSwing * 1.8f + sin(time * 1.7f) * 0.03f) * t * t
+                tailY[i] = -0.2f + 0.34f * t - 0.04f * t * t * (1f + tw)
+            }
+            else -> for (i in 0 until n) {
+                // walking: up and back, a soft S that sways with each step
+                val t = i / (n - 1f)
+                val bx = -0.27f * b.long - 0.02f
+                val by = -(0.24f * b.legs + 0.22f)
+                tailX[i] = bx - 0.1f * t - 0.06f * sin(t * 3f) + sin(time * 2.4f + t * 2f) * 0.03f * t + sway * 0.04f * t
+                tailY[i] = by - 0.36f * t + 0.1f * t * t
+            }
+        }
+        val p = path()
+        val (w0, w1) = when (b.tail) {
+            Tail.PLUME -> 0.1f to 0.11f
+            Tail.RINGED -> 0.13f to 0.1f
+            Tail.OTTER -> 0.12f to 0.04f
+            Tail.WHIP -> 0.06f to 0.03f
+            Tail.STUB -> 0.08f to 0.07f
+            else -> 0.07f to 0.058f
+        }
+        val count = if (b.tail == Tail.STUB) 3 else n
+        tailN = count; tailW = w1
+        tube(tailX, tailY, count, w0, w1, p)
+        val a = if (b.tail == Tail.PLUME) coatAmp(b) * 0.9f + 0.01f else coatAmp(b) * 0.6f
+        return furry(p, a, if (b.tail == Tail.PLUME) 0.036f else 0.024f, b.seed * 17 + posture,
+            Mask { _, _, _, _ -> if (b.tail == Tail.PLUME) 1f else coatAll(b) + 0.2f }, sweep = 0.2f, lock = if (b.tail == Tail.PLUME) 0.95f else 0.45f)
+    }
+
+    // ------------------------------------------------------------------ head
+    // right half of the head, as quads: control, point (in head widths/heights); k = cheek fluff
+    private val headQ = FloatArray(48)
+
+    /** The head with its cheek ruff: three soft flicks of fur on each side below the eyes. */
+    private fun headOutline(b: Breed, out: Path) {
+        val k = when (b.coat) { Coat.BALD -> 0f; Coat.SHORT -> 0.62f; Coat.FLUFFY -> 0.95f; else -> 1.25f } * (if (b.flat > 0.5f) 1.15f else 1f)
+        val chin = when {
+            b.kind == Kind.CAT && b.ears == Ears.BIG && b.fur == Fur.POINTS -> 0.8f
+            b.flat > 0.5f -> 1.08f
+            else -> 1f
+        }
+        val q = floatArrayOf(
+            0.55f, -1.0f, 0.82f, -0.72f,
+            1.02f, -0.48f, 0.99f, -0.12f,
+            1.0f + 0.07f * k, 0.06f, 1.0f + 0.16f * k, 0.24f + 0.06f * k,
+            1.0f, 0.18f, 0.97f, 0.3f,
+            1.0f + 0.08f * k, 0.4f, 1.0f + 0.12f * k, 0.58f + 0.05f * k,
+            0.93f, 0.52f, 0.86f, 0.6f,
+            0.87f + 0.04f * k, 0.7f, 0.84f + 0.07f * k, 0.86f + 0.03f * k,
+            0.74f, 0.8f, 0.6f, 0.86f,
+            0.32f, 1.02f, 0f, 1.0f,
+        )
+        val n = q.size / 4
+        for (i in 0 until n) {
+            val cy = q[i * 4 + 1]; val py = q[i * 4 + 3]
+            headQ[i * 4] = q[i * 4] * hw * (if (cy > 0.5f) chin else 1f)
+            headQ[i * 4 + 1] = cy * hh
+            headQ[i * 4 + 2] = q[i * 4 + 2] * hw * (if (py > 0.5f) chin else 1f)
+            headQ[i * 4 + 3] = py * hh
+        }
+        out.moveTo(0f, -hh)
+        for (i in 0 until n) out.quadTo(headQ[i * 4], headQ[i * 4 + 1], headQ[i * 4 + 2], headQ[i * 4 + 3])
+        // the left half: the same quads mirrored and walked backwards
+        for (i in n - 1 downTo 0) {
+            val px = if (i == 0) 0f else -headQ[(i - 1) * 4 + 2]
+            val py = if (i == 0) -hh else headQ[(i - 1) * 4 + 3]
+            out.quadTo(-headQ[i * 4], headQ[i * 4 + 1], px, py)
+        }
+        out.close()
+    }
+
+    private fun headShape(b: Breed, out: Path) {
+        val w = hw; val hgt = hh
+        val chin = when {
+            b.kind == Kind.CAT && b.ears == Ears.BIG && b.fur == Fur.POINTS -> 0.75f  // wedge
+            b.flat > 0.5f -> 1.08f
+            else -> 1f
+        }
+        out.moveTo(0f, -hgt)
+        out.cubicTo(w * 0.56f, -hgt, w * 0.92f, -hgt * 0.78f, w * 0.98f, -hgt * 0.16f)
+        out.cubicTo(w * 1.03f, hgt * 0.28f, w * 0.86f * chin, hgt * 0.72f, w * 0.52f * chin, hgt * 0.9f)
+        out.cubicTo(w * 0.28f * chin, hgt * 1.0f, -w * 0.28f * chin, hgt * 1.0f, -w * 0.52f * chin, hgt * 0.9f)
+        out.cubicTo(-w * 0.86f * chin, hgt * 0.72f, -w * 1.03f, hgt * 0.28f, -w * 0.98f, -hgt * 0.16f)
+        out.cubicTo(-w * 0.92f, -hgt * 0.78f, -w * 0.56f, -hgt, 0f, -hgt)
+        out.close()
+    }
+
+    private fun head(b: Breed, pose: Pose, mo: Motion, time: Float, cx: Float, cy: Float, rot: Float, scale: Float = 1f) {
+        hScale = b.head * scale
+        hw = 0.245f * (0.92f + 0.16f * b.chonk) * (if (b.flat > 0.5f) 1.04f else 1f)
+        hh = 0.19f * (if (b.flat > 0.5f) 1.06f else 1f)
+        hx = cx; hy = cy
+        hRot = rot + pose.lookX * 3f
+        val amp = coatAmp(b)
+
+        // ears behind the head (ear tips flick and droop)
+        val droop = if (hanging) max(pose.earDroop, 0.62f) else pose.earDroop
+        val flickL = if (mo.flickL > 0f) sin(mo.flickL / 0.32f * PI.toFloat()) else 0f
+        val flickR = if (mo.flickR > 0f) sin(mo.flickR / 0.32f * PI.toFloat()) else 0f
+        val wig = pose.earWiggle * 8f
+        val sizeK = b.earSize
+        if (b.ears != Ears.FOLD) {
+            for (side in intArrayOf(-1, 1)) {
+                val s = side.toFloat()
+                val flick = if (side == -1) flickL else flickR
+                val (eb, eh) = when (b.ears) {
+                    Ears.BIG -> 0.1f to 0.19f
+                    Ears.SMALL -> 0.072f to 0.1f
+                    Ears.TUFT -> 0.088f to 0.16f
+                    else -> 0.086f to 0.145f
+                }
+                val ebs = eb * sizeK; val ehs = eh * sizeK
+                val ear = path()
+                ear.moveTo(-ebs, 0.02f)
+                ear.cubicTo(-ebs * 0.9f, -ehs * 0.42f, -ebs * 0.4f, -ehs * 0.95f, -ebs * 0.04f, -ehs)
+                ear.cubicTo(ebs * 0.3f, -ehs * 0.98f, ebs * 0.86f, -ehs * 0.5f, ebs, 0.02f)
+                ear.close()
+                val rot0 = s * (20f + droop * 55f + flick * 22f + wig * s)
+                val ex = s * hw * 0.58f; val ey = -hh * 0.7f
+                val e2 = path()
+                mx.reset()
+                mx.postRotate(rot0)
+                mx.postTranslate(ex, ey)
+                mx.postScale(hScale, hScale)
+                mx.postRotate(hRot)
+                mx.postTranslate(hx, hy)
+                ear.transform(mx, e2)
+                val earCol = earColor(b)
+                add(e2, earCol, T_EAR)
+                // inner ear
+                val inner = path()
+                inner.moveTo(-ebs * 0.6f, 0.0f)
+                inner.cubicTo(-ebs * 0.52f, -ehs * 0.38f, -ebs * 0.25f, -ehs * 0.8f, -ebs * 0.02f, -ehs * 0.84f)
+                inner.cubicTo(ebs * 0.2f, -ehs * 0.82f, ebs * 0.5f, -ehs * 0.42f, ebs * 0.6f, 0.0f)
+                inner.close()
+                val i2 = path()
+                inner.transform(mx, i2)
+                add(i2, b.innerEar, T_INNER, ink = false, grain = false)
+                if (b.ears == Ears.TUFT) {
+                    // lynx tips
+                    val tuft = path()
+                    tuft.moveTo(-ebs * 0.12f, -ehs * 0.92f)
+                    tuft.quadTo(-ebs * 0.05f, -ehs * 1.25f, ebs * 0.1f, -ehs * 1.42f)
+                    tuft.quadTo(ebs * 0.04f, -ehs * 1.2f, ebs * 0.14f, -ehs * 0.92f)
+                    tuft.close()
+                    val t2 = path(); tuft.transform(mx, t2)
+                    add(t2, earCol, T_EAR, ink = false)
+                }
+            }
+        }
+
+        // the head itself
+        val hp = path()
+        headOutline(b, hp)
+        val all = coatAll(b)
+        // long coats get a little more fluff all round; the cheek ruff is already in the outline
+        val fh = if (b.coat == Coat.LONG || b.coat == Coat.FLUFFY) furry(hp, amp * 0.6f, 0.02f, b.seed * 31 + 5, Mask { x, y, _, _ ->
+            when {
+                y > -hh * 0.1f && y < hh * 0.9f && abs(x) > hw * 0.8f -> 0f
+                y >= hh * 0.8f -> 0.8f
+                else -> all * 0.5f
+            }
+        }, sweep = 0.7f, lock = furLock(b)) else hp
+        val head = path()
+        mx.reset()
+        mx.postScale(hScale, hScale)
+        mx.postRotate(hRot)
+        mx.postTranslate(hx, hy)
+        fh.transform(mx, head)
+        headPath = head
+        add(head, headColor(b), T_HEAD)
+
+        if (b.ears == Ears.FOLD) {
+            for (side in intArrayOf(-1, 1)) {
+                val s = side.toFloat()
+                val cap = path()
+                val ebs = 0.075f * sizeK
+                cap.moveTo(-ebs, 0.01f)
+                cap.cubicTo(-ebs * 0.8f, -0.07f, ebs * 0.8f, -0.08f, ebs, 0.0f)
+                cap.cubicTo(ebs * 0.4f, 0.035f, -ebs * 0.4f, 0.035f, -ebs, 0.01f)
+                cap.close()
+                val c2 = path()
+                mx.reset()
+                mx.postRotate(s * (14f + droop * 30f))
+                mx.postTranslate(s * hw * 0.5f, -hh * 0.84f)
+                mx.postScale(hScale, hScale)
+                mx.postRotate(hRot)
+                mx.postTranslate(hx, hy)
+                cap.transform(mx, c2)
+                add(c2, earColor(b), T_EAR)
+            }
+        }
+    }
+
+    private fun headColor(b: Breed) = b.base
+    private fun earColor(b: Breed) = when (b.fur) {
+        Fur.POINTS, Fur.MITTED, Fur.BICOLOR -> b.dark
+        Fur.TUXEDO -> b.base
+        Fur.CALICO -> b.dark
+        else -> b.base
+    }
+
+    // ------------------------------------------------------------------ decoration (markings + face)
+    private fun decorate(c: Canvas, p: Piece, b: Breed, look: Look, pose: Pose, mo: Motion, time: Float, posture: Int) {
+        when (p.tag) {
+            T_BODY -> bodyMarks(c, p.path!!, b, posture)
+            T_HEAD -> {
+                c.save()
+                c.translate(hx, hy); c.rotate(hRot); c.scale(hScale, hScale)
+                headMarks(c, b)
+                face(c, b, pose, mo, time)
+                c.restore()
+            }
+            T_TAIL -> tailMarks(c, p.path!!, b)
+            T_BIB -> if (unitPx > 60f) bibStrokes(c, b)
+            T_LEG -> legMarks(c, p.path!!, b)
+            T_LEG + 20, T_LEG + 21 -> { legMarks(c, p.path!!, b); legLines(c, b, p.tag - T_LEG - 20) }
+            in (T_FOOT + 10)..(T_FOOT + 13) -> {
+                val i = p.tag - T_FOOT - 10
+                if (i < 2 && pawUp[i]) beans(c, pawX[i], pawY[i], b)
+                else toes(c, pawX[i], pawY[i], b, i)
+            }
+        }
+    }
+
+    private fun softFur(c: Canvas, col: Int, alpha: Float, xs: FloatArray) {
+        // xs = [x0,y0,x1,y1, ...] short strokes
+        line.color = Colors.alpha(col, alpha)
+        line.strokeWidth = 0.012f
+        var i = 0
+        while (i + 3 < xs.size) { c.drawLine(xs[i], xs[i + 1], xs[i + 2], xs[i + 3], line); i += 4 }
+    }
+
+    private fun bodyMarks(c: Canvas, body: Path, b: Breed, posture: Int) {
+        c.save()
+        c.clipPath(body)
+        val w = haunchW
+        when (b.fur) {
+            Fur.TABBY -> {
+                fill.color = Colors.alpha(b.dark, 0.85f)
+                if (posture == WALK) {
+                    for (k in 0..4) {
+                        val x = -w * 0.7f + k * w * 0.33f
+                        stripe(c, x, torsoTop - 0.02f, x - 0.03f, torsoTop + 0.13f, 0.05f)
+                    }
+                } else {
+                    // curved stripes on the haunches and flanks
+                    for (s in intArrayOf(-1, 1)) {
+                        for (k in 0..2) {
+                            val y = -0.12f - k * 0.075f
+                            stripe(c, s * w * 1.05f, y, s * w * 0.55f, y + 0.035f, 0.042f - k * 0.006f)
+                        }
+                        stripe(c, s * 0.19f, torsoTop + 0.08f, s * 0.11f, torsoTop + 0.1f, 0.035f)
+                    }
+                }
+            }
+            Fur.CALICO, Fur.TORTIE -> {
+                val sd = b.seed
+                patch(c, -w * 0.55f, -0.15f, 0.2f, 0.15f, b.third, sd)
+                patch(c, w * 0.6f, -0.28f, 0.16f, 0.13f, b.dark, sd + 3)
+                patch(c, w * 0.2f, -0.05f, 0.1f, 0.07f, b.third, sd + 5)
+                if (posture == WALK) patch(c, 0f, torsoTop + 0.02f, 0.2f, 0.09f, b.dark, sd + 9)
+            }
+            Fur.SPOTS -> {
+                for (k in 0 until 12) {
+                    val x = (h(b.seed, k) - 0.5f) * w * 2f
+                    val y = -0.04f - h(b.seed + 1, k) * (abs(torsoTop) - 0.05f)
+                    rosette(c, x, y, 0.028f + 0.012f * h(b.seed + 2, k), b)
+                }
+            }
+            Fur.POINTS, Fur.MITTED -> {
+                // the body is a touch darker along the back
+                fill.color = Colors.alpha(b.dark, 0.18f)
+                c.drawPath(oval(0f, torsoTop + 0.05f, w * 0.9f, 0.12f), fill)
+            }
+            else -> {}
+        }
+        if (posture == WALK) {
+            val bc = bibColor(b)
+            if (bc != 0) { fill.color = bc; c.drawPath(oval(haunchW * 0.4f, chestY + 0.1f, 0.17f, 0.055f), fill) }
+        }
+        // haunch crease: shows the thigh under the fur (front sit only)
+        if (posture == SIT) {
+            line.color = Colors.alpha(edge(b.base), 0.3f)
+            line.strokeWidth = 0.011f
+            for (s in intArrayOf(-1, 1)) {
+                val pth = path()
+                pth.moveTo(s * w * 0.5f, -0.035f)
+                pth.quadTo(s * w * 0.4f, -0.16f, s * w * 0.66f, -0.22f)
+                c.drawPath(pth, line)
+            }
+        }
+        c.restore()
+    }
+
+    /** The chest: white, cream, a lighter ruff, or just the coat (to hide where coloured legs join). */
+    private fun bibColor(b: Breed): Int = when (b.fur) {
+        Fur.TUXEDO, Fur.CALICO, Fur.MITTED, Fur.BICOLOR, Fur.URAJIRO, Fur.HUSKY, Fur.TRICOLOR, Fur.BLAZE, Fur.TABBY, Fur.SPOTS -> b.light
+        else -> when {
+            b.coat == Coat.LONG || b.coat == Coat.FLUFFY -> Colors.mix(b.base, 0xFFFFFFFF.toInt(), 0.22f)
+            legCol(b) != b.base -> b.base
+            else -> 0
+        }
+    }
+
+    /** The chest ruff, laid over the tops of the front legs so they grow out of the fur. */
+    private fun addBib(b: Breed, posture: Int) {
+        val col = bibColor(b)
+        if (col == 0) return
+        val ry = when (posture) { LOAF -> 0.11f; SIT -> 0.165f; else -> 0.19f }
+        val rx = 0.122f * (0.9f + 0.2f * b.chonk)
+        val bp = path()
+        // a shield: round at the top, a soft point of fur at the bottom
+        val top = chestY - ry * 0.9f; val bot = chestY + ry
+        bp.moveTo(0f, top)
+        bp.cubicTo(rx * 0.9f, top, rx * 1.1f, chestY - ry * 0.2f, rx * 0.8f, chestY + ry * 0.45f)
+        bp.cubicTo(rx * 0.55f, bot - ry * 0.15f, rx * 0.2f, bot, 0f, bot)
+        bp.cubicTo(-rx * 0.2f, bot, -rx * 0.55f, bot - ry * 0.15f, -rx * 0.8f, chestY + ry * 0.45f)
+        bp.cubicTo(-rx * 1.1f, chestY - ry * 0.2f, -rx * 0.9f, top, 0f, top)
+        bp.close()
+        val fl = 0.016f + coatAmp(b) * 0.7f
+        val fbp = furry(bp, fl, 0.02f, b.seed * 5 + 9, Mask { _, y, _, _ -> if (y < chestY - ry * 0.3f) 0f else 1f }, sweep = 1.1f)
+        add(fbp, col, T_BIB, ink = false)
+    }
+
+    private fun bibStrokes(c: Canvas, b: Breed) {
+        val col = bibColor(b)
+        line.color = Colors.alpha(Colors.darken(col, 0.3f), 0.3f)
+        line.strokeWidth = 0.008f
+        for (k in 0..2) {
+            val x = (k - 1) * 0.04f
+            val y0 = chestY + 0.01f + (k % 2) * 0.03f
+            c.drawLine(x, y0, x + 0.003f, y0 + 0.03f, line)
+        }
+    }
+
+    private fun stripe(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, w: Float) {
+        val p = path()
+        val dx = x1 - x0; val dy = y1 - y0
+        val l = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-4f)
+        val nx = -dy / l; val ny = dx / l
+        p.moveTo(x0 + nx * w / 2f, y0 + ny * w / 2f)
+        p.quadTo((x0 + x1) / 2f + nx * w * 0.2f, (y0 + y1) / 2f + ny * w * 0.2f, x1, y1)
+        p.quadTo((x0 + x1) / 2f - nx * w * 0.2f, (y0 + y1) / 2f - ny * w * 0.2f, x0 - nx * w / 2f, y0 - ny * w / 2f)
+        p.close()
+        c.drawPath(p, fill)
+    }
+
+    private fun patch(c: Canvas, x: Float, y: Float, rx: Float, ry: Float, col: Int, seed: Int) {
+        val p = path()
+        val n = 7
+        for (i in 0..n) {
+            val a = i * 2f * PI.toFloat() / n
+            val r = 0.75f + 0.45f * h(seed, i % n)
+            val px = x + cos(a) * rx * r; val py = y + sin(a) * ry * r
+            if (i == 0) p.moveTo(px, py) else {
+                val am = (i - 0.5f) * 2f * PI.toFloat() / n
+                val rm = 0.8f + 0.5f * h(seed + 11, i % n)
+                p.quadTo(x + cos(am) * rx * rm * 1.05f, y + sin(am) * ry * rm * 1.05f, px, py)
+            }
+        }
+        p.close()
+        fill.color = col
+        c.drawPath(furry(p, 0.01f, 0.02f, seed * 3, sweep = 0.3f), fill)
+    }
+
+    private fun rosette(c: Canvas, x: Float, y: Float, r: Float, b: Breed) {
+        fill.color = b.dark
+        c.drawPath(oval(x, y, r * 1.15f, r), fill)
+        fill.color = b.third
+        c.drawPath(oval(x + r * 0.1f, y + r * 0.05f, r * 0.62f, r * 0.55f), fill)
+    }
+
+    private var tailN = 0
+    private var tailW = 0.07f
+
+    private fun tailMarks(c: Canvas, tail: Path, b: Breed) {
+        val ringed = b.fur == Fur.TABBY || b.tail == Tail.RINGED
+        val tipped = b.fur == Fur.TUXEDO || b.fur == Fur.BICOLOR
+        if ((!ringed && !tipped) || tailN < 3) return
+        c.save(); c.clipPath(tail)
+        if (ringed) {
+            fill.color = if (b.kind == Kind.RED_PANDA) b.light else Colors.alpha(b.dark, 0.9f)
+            // rings across the tail, closer together towards the tip, the tip itself dark
+            var t = 0.28f
+            while (t < 0.98f) {
+                val f = t * (tailN - 1); val i = f.toInt().coerceAtMost(tailN - 2); val u = f - i
+                val x = tailX[i] + (tailX[i + 1] - tailX[i]) * u; val y = tailY[i] + (tailY[i + 1] - tailY[i]) * u
+                var dx = tailX[i + 1] - tailX[i]; var dy = tailY[i + 1] - tailY[i]
+                val l = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-4f); dx /= l; dy /= l
+                val half = tailW * 0.9f
+                stripe(c, x - dy * half - dx * 0.008f, y + dx * half - dy * 0.008f, x + dy * half + dx * 0.008f, y - dx * half + dy * 0.008f, 0.028f)
+                t += 0.19f
+            }
+        }
+        // a dipped tip
+        val i = tailN - 1
+        fill.color = if (tipped) b.light else if (ringed) Colors.alpha(b.dark, 0.9f) else 0
+        if (fill.color != 0) c.drawPath(oval(tailX[i], tailY[i], tailW * 0.9f, tailW * 0.9f), fill)
+        c.restore()
+    }
+
+    /** Tabby legs get two soft bars across. */
+    private fun legMarks(c: Canvas, leg: Path, b: Breed) {
+        if (b.fur != Fur.TABBY) return
+        c.save(); c.clipPath(leg)
+        val bounds = rect
+        leg.computeBounds(bounds, true)
+        fill.color = Colors.alpha(b.dark, 0.75f)
+        val x0 = bounds.left - 0.02f; val x1 = bounds.right + 0.02f
+        val h0 = bounds.height()
+        for (k in 1..2) {
+            val y = bounds.top + h0 * (0.18f + 0.22f * k)
+            stripe(c, x0, y, x1, y + 0.012f, 0.028f)
+        }
+        c.restore()
+    }
+
+    /** A front leg resting under the chest: a line down its inner side and the lower outer side. */
+    private fun legLines(c: Canvas, b: Breed, i: Int) {
+        val s = if (i == 0) -1f else 1f
+        val x0 = legTop[i]; val y0 = legTopY[i]; val x1 = pawX[i]; val y1 = pawY[i]
+        val hw2 = 0.048f
+        line.color = Colors.alpha(edge(legCol(b)), 0.8f)
+        line.strokeWidth = max(ow * 0.85f, 0.012f)
+        val inner = path()
+        val ys = y0 + 0.11f
+        inner.moveTo(x0 - s * hw2 + (x1 - x0) * 0.35f, ys)
+        inner.quadTo(x1 - s * hw2 * 0.9f, (ys + y1) / 2f, x1 - s * hw2 * 0.85f, y1 - 0.025f)
+        c.drawPath(inner, line)
+        val outer = path()
+        val yo = y1 - 0.15f
+        outer.moveTo(x1 + s * hw2 * 1.02f, yo)
+        outer.quadTo(x1 + s * hw2 * 1.05f, (yo + y1) / 2f, x1 + s * hw2 * 0.95f, y1 - 0.025f)
+        c.drawPath(outer, line)
+    }
+
+    /** Toe lines on a paw resting on the ground. */
+    private fun toes(c: Canvas, x: Float, y: Float, b: Breed, i: Int) {
+        line.color = Colors.alpha(edge(pawCol(b, i < 2)), 0.55f)
+        line.strokeWidth = 0.01f
+        c.drawLine(x - 0.016f, y + 0.008f, x - 0.016f, y + 0.03f, line)
+        c.drawLine(x + 0.016f, y + 0.008f, x + 0.016f, y + 0.03f, line)
+    }
+
+    /** A raised paw shows its toe beans. */
+    private fun beans(c: Canvas, x: Float, y: Float, b: Breed) {
+        val bean = if (Colors.luminance(pawCol(b, true)) < 0.25f) 0xFF5A4650.toInt() else 0xFFF49AA8.toInt()
+        fill.color = bean
+        c.drawPath(oval(x, y + 0.012f, 0.024f, 0.019f), fill)
+        for (k in -1..1) c.drawPath(oval(x + k * 0.022f, y - 0.022f - (if (k == 0) 0.006f else 0f), 0.011f, 0.012f), fill)
+    }
+
+    // ------------------------------------------------------------------ head markings
+    private fun headMarks(c: Canvas, b: Breed) {
+        val hp = headLocal
+        hp.reset(); headShape(b, hp)
+        c.save(); c.clipPath(hp)
+        val w = hw; val hgt = hh
+        when (b.fur) {
+            Fur.TABBY -> {
+                fill.color = Colors.alpha(b.dark, 0.9f)
+                // the forehead "M"
+                stripe(c, -0.05f, -hgt * 1.02f, -0.04f, -hgt * 0.42f, 0.026f)
+                stripe(c, 0f, -hgt * 1.02f, 0f, -hgt * 0.5f, 0.03f)
+                stripe(c, 0.05f, -hgt * 1.02f, 0.04f, -hgt * 0.42f, 0.026f)
+                // cheek stripes from the outer eye corners
+                for (s in intArrayOf(-1, 1)) {
+                    stripe(c, s * w * 0.62f, 0.0f, s * w * 1.05f, -0.02f, 0.022f)
+                    stripe(c, s * w * 0.7f, 0.05f, s * w * 1.05f, 0.06f, 0.018f)
+                }
+            }
+            Fur.TUXEDO -> {
+                // white muzzle and chin, a soft inverted V
+                fill.color = b.light
+                val p = path()
+                p.moveTo(0f, -0.01f)
+                p.cubicTo(-0.05f, 0.02f, -0.13f, 0.08f, -0.15f, hgt * 1.1f)
+                p.lineTo(0.15f, hgt * 1.1f)
+                p.cubicTo(0.13f, 0.08f, 0.05f, 0.02f, 0f, -0.01f)
+                p.close()
+                c.drawPath(furry(p, 0.008f, 0.02f, b.seed + 21), fill)
+            }
+            Fur.CALICO -> {
+                patch(c, -w * 0.6f, -hgt * 0.65f, 0.13f, 0.1f, b.third, b.seed + 31)
+                patch(c, w * 0.62f, -hgt * 0.7f, 0.11f, 0.09f, b.dark, b.seed + 37)
+            }
+            Fur.POINTS, Fur.MITTED -> {
+                // the mask: darkest on the nose, spreading out round the eyes like a soft heart
+                val mitted = b.fur == Fur.MITTED
+                val col = if (mitted) Colors.mix(b.base, b.dark, 0.5f) else Colors.mix(b.base, b.dark, 0.75f)
+                fill.color = col
+                val mp = path()
+                mp.moveTo(0f, -hgt * 0.38f)
+                mp.cubicTo(w * 0.28f, -hgt * 0.42f, w * 0.62f, -hgt * 0.2f, w * 0.6f, hgt * 0.22f)
+                mp.cubicTo(w * 0.58f, hgt * 0.62f, w * 0.3f, hgt * 0.86f, 0f, hgt * 0.88f)
+                mp.cubicTo(-w * 0.3f, hgt * 0.86f, -w * 0.58f, hgt * 0.62f, -w * 0.6f, hgt * 0.22f)
+                mp.cubicTo(-w * 0.62f, -hgt * 0.2f, -w * 0.28f, -hgt * 0.42f, 0f, -hgt * 0.38f)
+                mp.close()
+                c.drawPath(furry(mp, 0.012f, 0.02f, b.seed + 41, sweep = 0.2f), fill)
+                fill.color = Colors.mix(col, b.dark, 0.5f)
+                c.drawPath(oval(0f, hgt * 0.42f, w * 0.26f, hgt * 0.3f), fill)
+                if (mitted) {
+                    // the ragdoll's white blaze down the nose to the chin
+                    fill.color = b.light
+                    val p = path()
+                    p.moveTo(0f, -hgt * 0.1f)
+                    p.cubicTo(-0.02f, 0.02f, -0.06f, hgt * 0.5f, -0.085f, hgt * 1.05f)
+                    p.lineTo(0.085f, hgt * 1.05f)
+                    p.cubicTo(0.06f, hgt * 0.5f, 0.02f, 0.02f, 0f, -hgt * 0.1f)
+                    p.close()
+                    c.drawPath(p, fill)
+                }
+            }
+            Fur.SPOTS -> {
+                for (k in 0 until 6) {
+                    val x = (h(b.seed + 50, k) - 0.5f) * w * 1.6f
+                    val y = -hgt * 0.9f + h(b.seed + 51, k) * hgt * 0.5f
+                    fill.color = b.dark
+                    c.drawPath(oval(x, y, 0.016f, 0.013f), fill)
+                }
+            }
+            else -> {}
+        }
+        if (b.wrinkles) {
+            line.color = Colors.alpha(edge(b.base), 0.35f)
+            line.strokeWidth = 0.01f
+            for (k in 0..2) {
+                val y = -hgt * 0.75f + k * 0.03f
+                val p = path(); p.moveTo(-0.07f + k * 0.01f, y); p.quadTo(0f, y - 0.018f, 0.07f - k * 0.01f, y)
+                c.drawPath(p, line)
+            }
+        }
+        // a few soft fur strokes at the cheeks (hand-drawn feel)
+        if (b.coat != Coat.BALD && unitPx > 60f) {
+            line.color = Colors.alpha(edge(b.base), 0.22f)
+            line.strokeWidth = 0.008f
+            for (s in intArrayOf(-1, 1)) {
+                c.drawLine(s * w * 0.86f, hgt * 0.2f, s * w * 0.95f, hgt * 0.32f, line)
+                c.drawLine(s * w * 0.8f, hgt * 0.38f, s * w * 0.86f, hgt * 0.5f, line)
+            }
+        }
+        c.restore()
+    }
+
+    private val headLocal = Path()
+
+    // ------------------------------------------------------------------ face
+    private fun face(c: Canvas, b: Breed, pose: Pose, mo: Motion, time: Float) {
+        val fx = (pose.lookX * 0.024f).coerceIn(-0.03f, 0.03f)
+        val fy = (pose.lookY * 0.012f).coerceIn(-0.016f, 0.016f)
+        val flat = b.flat
+        val ex = (0.1f + 0.02f * flat) * (hw / 0.245f)
+        val ey = 0.008f + fy
+        val er = 0.054f * b.eyeSize * (1f + 0.08f * flat)
+        val ink = 0xFF221C26.toInt()
+
+        // muzzle pads + chin
+        val my = 0.085f + fy - flat * 0.012f
+        val muzzleCol = when (b.fur) {
+            Fur.TUXEDO, Fur.CALICO, Fur.MITTED, Fur.URAJIRO, Fur.HUSKY, Fur.BLAZE -> b.light
+            Fur.POINTS -> Colors.mix(b.dark, 0xFFFFFFFF.toInt(), 0.1f)
+            else -> Colors.mix(b.base, 0xFFFFFFFF.toInt(), if (Colors.luminance(b.base) < 0.3f) 0.08f else 0.28f)
+        }
+        fill.color = muzzleCol
+        for (s in intArrayOf(-1, 1)) c.drawPath(oval(fx + s * 0.03f, my + 0.022f, 0.036f, 0.027f), fill)
+
+        // cheeks
+        val blush = pose.blush.coerceIn(0f, 1f)
+        if (blush > 0.05f && Colors.luminance(b.base) > 0.2f) {
+            fill.color = Colors.alpha(0xFFFF8E9E.toInt(), 0.32f * blush)
+            for (s in intArrayOf(-1, 1)) c.drawPath(oval(fx + s * (ex + 0.05f), ey + 0.06f, 0.04f, 0.02f), fill)
+        }
+
+        // eyes
+        val lid = max(pose.blink, if (mo.slow > 0f && pose.eyes == Eyes.OPEN) sin(mo.slow / 1.6f * PI.toFloat()) * 0.62f else 0f)
+        for (s in intArrayOf(-1, 1)) eye(c, b, pose, fx + s * ex, ey, er, s.toFloat(), lid, ink, time)
+
+        // nose
+        val ny = my - 0.012f
+        fill.color = b.nose
+        val np = path()
+        val nw = 0.026f * (1f + 0.2f * flat)
+        np.moveTo(fx - nw, ny - 0.012f)
+        np.quadTo(fx, ny - 0.02f, fx + nw, ny - 0.012f)
+        np.quadTo(fx + nw * 0.9f, ny + 0.002f, fx, ny + 0.014f)
+        np.quadTo(fx - nw * 0.9f, ny + 0.002f, fx - nw, ny - 0.012f)
+        np.close()
+        c.drawPath(np, fill)
+        fill.color = Colors.alpha(0xFFFFFFFF.toInt(), 0.5f)
+        c.drawPath(oval(fx - nw * 0.35f, ny - 0.01f, nw * 0.3f, 0.004f), fill)
+
+        // mouth
+        line.color = Colors.alpha(ink, 0.85f)
+        line.strokeWidth = 0.011f
+        val mtop = ny + 0.014f
+        when (pose.mouth) {
+            Mouth.OPEN, Mouth.BIG, Mouth.YAWN, Mouth.NOM -> {
+                val big = when (pose.mouth) { Mouth.YAWN -> 1.6f; Mouth.BIG -> 1.25f; Mouth.NOM -> 0.8f + 0.3f * abs(sin(time * 12f)); else -> 1f }
+                val mp = path()
+                mp.moveTo(fx - 0.03f * big, mtop + 0.012f)
+                mp.quadTo(fx, mtop + 0.005f, fx + 0.03f * big, mtop + 0.012f)
+                mp.quadTo(fx + 0.024f * big, mtop + 0.05f * big, fx, mtop + 0.056f * big)
+                mp.quadTo(fx - 0.024f * big, mtop + 0.05f * big, fx - 0.03f * big, mtop + 0.012f)
+                mp.close()
+                fill.color = 0xFF7A3443.toInt()
+                c.drawPath(mp, fill)
+                fill.color = 0xFFF38C9C.toInt()
+                c.drawPath(oval(fx, mtop + 0.042f * big, 0.018f * big, 0.012f * big), fill)
+                c.drawLine(fx, mtop - 0.004f, fx, mtop + 0.008f, line)
+            }
+            Mouth.TONGUE -> {
+                wmouth(c, fx, mtop)
+                fill.color = 0xFFF38C9C.toInt()
+                c.drawPath(oval(fx + 0.006f, mtop + 0.03f, 0.013f, 0.016f), fill)
+            }
+            Mouth.FROWN -> {
+                c.drawLine(fx, mtop - 0.004f, fx, mtop + 0.01f, line)
+                val p = path(); p.moveTo(fx - 0.026f, mtop + 0.026f); p.quadTo(fx, mtop + 0.008f, fx + 0.026f, mtop + 0.026f)
+                c.drawPath(p, line)
+            }
+            Mouth.FLAT, Mouth.WAVY -> {
+                c.drawLine(fx, mtop - 0.004f, fx, mtop + 0.01f, line)
+                c.drawLine(fx - 0.022f, mtop + 0.016f, fx + 0.022f, mtop + 0.016f, line)
+            }
+            Mouth.NONE -> {}
+            else -> wmouth(c, fx, mtop)
+        }
+
+        // whiskers: two a side, they twitch now and then
+        if (b.kind == Kind.CAT || b.kind == Kind.OTTER || b.kind == Kind.HAMSTER || b.kind == Kind.BUNNY) {
+            val tw = if (mo.whisker > 0f) sin(mo.whisker / 0.25f * PI.toFloat() * 2f) * 0.008f else 0f
+            val dark = Colors.luminance(b.base) < 0.3f
+            line.color = if (dark) 0xB3EDE7F0.toInt() else Colors.alpha(ink, 0.38f)
+            line.strokeWidth = 0.006f
+            for (s in intArrayOf(-1, 1)) {
+                for (k in 0..1) {
+                    val y0 = my + 0.014f + k * 0.016f
+                    val p = path()
+                    p.moveTo(fx + s * 0.07f, y0)
+                    p.quadTo(fx + s * 0.15f, y0 - 0.008f + tw, fx + s * 0.22f, y0 - 0.012f + k * 0.022f + tw)
+                    c.drawPath(p, line)
+                }
+            }
+        }
+    }
+
+    private fun wmouth(c: Canvas, fx: Float, mtop: Float) {
+        c.drawLine(fx, mtop - 0.004f, fx, mtop + 0.008f, line)
+        val p = path()
+        p.moveTo(fx - 0.032f, mtop + 0.004f)
+        p.quadTo(fx - 0.016f, mtop + 0.024f, fx, mtop + 0.008f)
+        p.quadTo(fx + 0.016f, mtop + 0.024f, fx + 0.032f, mtop + 0.004f)
+        c.drawPath(p, line)
+    }
+
+    private fun eye(c: Canvas, b: Breed, pose: Pose, x: Float, y: Float, r: Float, s: Float, lid: Float, ink: Int, time: Float) {
+        line.color = ink
+        when (pose.eyes) {
+            Eyes.CLOSED -> {
+                line.strokeWidth = 0.013f
+                val p = path(); p.moveTo(x - r * 0.95f, y - r * 0.05f); p.quadTo(x, y + r * 0.6f, x + r * 0.95f, y - r * 0.05f)
+                c.drawPath(p, line); return
+            }
+            Eyes.HAPPY -> {
+                line.strokeWidth = 0.014f
+                val p = path(); p.moveTo(x - r * 0.9f, y + r * 0.25f); p.quadTo(x, y - r * 0.75f, x + r * 0.9f, y + r * 0.25f)
+                c.drawPath(p, line); return
+            }
+            Eyes.X -> {
+                line.strokeWidth = 0.013f
+                c.drawLine(x - r * 0.6f, y - r * 0.6f, x + r * 0.6f, y + r * 0.6f, line)
+                c.drawLine(x - r * 0.6f, y + r * 0.6f, x + r * 0.6f, y - r * 0.6f, line); return
+            }
+            Eyes.DIZZY -> {
+                line.strokeWidth = 0.01f
+                val p = path()
+                var a = time * 8f * s
+                var rr = 0.004f
+                p.moveTo(x, y)
+                for (k in 0..18) { a += 0.6f; rr += r * 0.05f; p.lineTo(x + cos(a) * rr, y + sin(a) * rr) }
+                c.drawPath(p, line); return
+            }
+            Eyes.WINK -> if (s > 0f) {
+                line.strokeWidth = 0.014f
+                val p = path(); p.moveTo(x - r * 0.9f, y + r * 0.25f); p.quadTo(x, y - r * 0.75f, x + r * 0.9f, y + r * 0.25f)
+                c.drawPath(p, line); return
+            }
+            else -> {}
+        }
+        val wide = pose.eyes == Eyes.WIDE || pose.eyes == Eyes.SPARKLE || pose.eyes == Eyes.HEART || pose.eyes == Eyes.STAR
+        val rx = r * (if (wide) 1.08f else 1f)
+        val ry = r * (if (wide) 1.08f else 0.96f)
+        var cover = lid
+        if (pose.eyes == Eyes.TIRED) cover = max(cover, 0.45f)
+        if (pose.eyes == Eyes.SAD) cover = max(cover, 0.18f)
+        if (cover > 0.92f) {
+            line.strokeWidth = 0.012f
+            val p = path(); p.moveTo(x - rx, y + ry * 0.2f); p.quadTo(x, y + ry * 0.55f, x + rx, y + ry * 0.2f)
+            c.drawPath(p, line); return
+        }
+        c.save()
+        val top = y - ry + cover * 2f * ry
+        c.clipRect(x - rx * 1.5f, top, x + rx * 1.5f, y + ry * 1.5f)
+        c.rotate(-s * 7f, x, y)
+        // eye white rim (just a sliver) and iris
+        val eyeP = oval(x, y, rx, ry)
+        fill.color = Colors.mix(b.iris, 0xFFFFFFFF.toInt(), 0.15f)
+        c.drawPath(eyeP, fill)
+        fill.color = Colors.darken(b.iris, 0.22f)
+        c.drawPath(oval(x, y + ry * 0.12f, rx * 0.86f, ry * 0.8f), fill)
+        fill.color = b.iris
+        c.drawPath(oval(x, y + ry * 0.18f, rx * 0.72f, ry * 0.62f), fill)
+        // pupil: big and round reads as happy/cute; a slit for grumpy; hearts and stars for joy
+        val px = x + (pose.lookX * 0.012f).coerceIn(-0.012f, 0.012f)
+        val py = y + (pose.lookY * 0.008f).coerceIn(-0.008f, 0.008f)
+        fill.color = 0xFF17131B.toInt()
+        when (pose.eyes) {
+            Eyes.HEART -> {
+                fill.color = 0xFFE8435F.toInt()
+                val hp = path()
+                val k = rx * 0.62f
+                hp.moveTo(px, py + k * 0.8f)
+                hp.cubicTo(px - k * 1.3f, py - k * 0.1f, px - k * 0.6f, py - k * 1.1f, px, py - k * 0.35f)
+                hp.cubicTo(px + k * 0.6f, py - k * 1.1f, px + k * 1.3f, py - k * 0.1f, px, py + k * 0.8f)
+                hp.close(); c.drawPath(hp, fill)
+            }
+            Eyes.ANGRY -> c.drawPath(oval(px, py, rx * 0.2f, ry * 0.78f), fill)
+            Eyes.DOT -> c.drawPath(oval(px, py, rx * 0.3f, ry * 0.32f), fill)
+            else -> {
+                val big = if (wide) 0.72f else 0.6f
+                c.drawPath(oval(px, py, rx * big * 0.86f, ry * big * 1.05f), fill)
+            }
+        }
+        // shine
+        fill.color = 0xFFFFFFFF.toInt()
+        c.drawPath(oval(x - rx * 0.32f, y - ry * 0.34f, rx * 0.27f, ry * 0.27f), fill)
+        fill.color = 0xDDFFFFFF.toInt()
+        c.drawPath(oval(x + rx * 0.34f, y + ry * 0.36f, rx * 0.12f, ry * 0.12f), fill)
+        if (pose.eyes == Eyes.SPARKLE || pose.eyes == Eyes.STAR) c.drawPath(oval(x + rx * 0.1f, y - ry * 0.5f, rx * 0.1f, ry * 0.1f), fill)
+        c.restore()
+        // the lid: a soft dark rim hugging the top of the eye (a straight lid when half closed)
+        line.color = ink
+        line.strokeWidth = 0.012f
+        if (cover > 0.04f) {
+            c.drawLine(x - rx * 0.98f, top, x + rx * 0.98f, top, line)
+        } else {
+            rect.set(x - rx * 1.01f, y - ry * 1.01f, x + rx * 1.01f, y + ry * 1.01f)
+            c.save(); c.rotate(-s * 7f, x, y)
+            c.drawArc(rect, 192f, 156f, false, line)
+            c.restore()
+        }
+        if (pose.eyes == Eyes.SAD) {
+            line.strokeWidth = 0.01f
+            c.drawLine(x - s * rx * 0.9f, y - ry * 1.35f, x + s * rx * 0.6f, y - ry * 1.55f, line)
+        }
+        if (pose.eyes == Eyes.ANGRY) {
+            line.strokeWidth = 0.012f
+            c.drawLine(x - s * rx, y - ry * 1.5f, x + s * rx * 0.8f, y - ry * 1.05f, line)
+        }
+    }
+}

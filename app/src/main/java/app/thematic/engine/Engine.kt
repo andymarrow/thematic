@@ -1667,9 +1667,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun feed(p: Pet) {
         val foods = listOf(Prop.FISH, Prop.COOKIE, Prop.ONIGIRI, Prop.STRAWBERRY, Prop.CARROT, Prop.ICECREAM)
         val food = when (p.look.species) {
-            Species.CAT -> Prop.FISH
-            Species.BUNNY -> Prop.CARROT
-            Species.BEAR -> Prop.COOKIE
+            Species.CAT, Species.BUNNY, Species.BEAR, Species.DOG, Species.OTTER, Species.HAMSTER,
+            Species.CAPYBARA, Species.RED_PANDA -> app.thematic.core.Care.favourite(p.look.species)
             else -> foods.random()
         }
         fx.spawn(FxKind.FOOD, p.headX() + (Random.nextFloat() - 0.5f) * 40f * dp, max(0f, p.headY() - 220f * dp), p.size * 0.4f) {

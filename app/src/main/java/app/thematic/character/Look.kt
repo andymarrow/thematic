@@ -9,6 +9,8 @@ enum class Species(val label: String) {
     PERSON("Tiny human"), CAR("Car"), HOUSE("House"), CUP("Cup"),
     // v0.5: a snap-together toy: one glossy cube for head and body, noodle legs
     BLOCK("Block toy"),
+    // v0.7: real animals, drawn by AnimalRenderer from a Breed (cats use CAT, bunnies BUNNY)
+    DOG("Dog"), CAPYBARA("Capybara"), RED_PANDA("Red panda"), HAMSTER("Hamster"), OTTER("Otter"),
 }
 
 /** Hair for the little people: a cap over the top of the head, sometimes with more behind. */
@@ -102,6 +104,8 @@ data class Look(
     val hair: Hair = Hair.NONE,
     val hairColor: Int = 0xFF5B3A29.toInt(),
     val wear: List<Worn> = emptyList(),
+    /** A real animal (cat, dog, capybara...) instead of a round chibi body. */
+    val breed: Breed? = null,
 ) {
     fun wears(w: Wear) = wear.any { it.wear == w }
     fun worn(w: Wear) = wear.firstOrNull { it.wear == w }

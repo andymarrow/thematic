@@ -28,6 +28,8 @@ class CharacterRenderer {
 
     // Chibi proportions: roughly as tall as wide (never a wide loaf), big low-set eyes,
     // the widest point low on the body so they sit heavy and cute.
+    private val animal = AnimalRenderer()
+
     private fun geo(s: Species) = when (s) {
         Species.CAT -> Geo(0.90f, 0.84f, 0.64f, 0.86f, 0.44f, 0.54f, 0.175f, 1.06f)
         Species.BUNNY -> Geo(0.80f, 0.88f, 0.58f, 0.84f, 0.44f, 0.56f, 0.155f, 1.06f)
@@ -50,6 +52,11 @@ class CharacterRenderer {
         Species.CUP -> Geo(0.8f, 0.94f, 0.6f, 0.9f, 0.4f, 0.53f, 0.14f, 1.0f)
         // a toy block: the cube is head and body, raised on short noodle legs
         Species.BLOCK -> Geo(0.86f, 0.96f, 0.6f, 0.9f, 0.4f, 0.43f, 0.17f, 1.02f)
+        // real animals: only the overall size matters here (AnimalRenderer draws them)
+        Species.DOG, Species.OTTER -> Geo(0.8f, 0.86f, 0.6f, 0.86f, 0.44f, 0.54f, 0.17f, 1.04f)
+        Species.CAPYBARA -> Geo(0.86f, 0.8f, 0.6f, 0.86f, 0.44f, 0.54f, 0.17f, 1.04f)
+        Species.RED_PANDA -> Geo(0.8f, 0.86f, 0.6f, 0.86f, 0.44f, 0.54f, 0.17f, 1.04f)
+        Species.HAMSTER -> Geo(0.76f, 0.74f, 0.6f, 0.86f, 0.44f, 0.54f, 0.17f, 1.04f)
     }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -113,10 +120,10 @@ class CharacterRenderer {
      * Hanging: the grip sits this far above the feet. Both paws hold the same bar a little above the
      * head, arms stretched long like a chibi doing a dead hang (body pear-shaped underneath).
      */
-    fun hangLength(look: Look): Float = geo(look.species).h + 0.2f
+    fun hangLength(look: Look): Float = if (look.breed != null) 1.06f else geo(look.species).h + 0.2f
 
     /** Where the shoulders are (units above the feet), for reach checks. */
-    fun shoulderHeight(look: Look): Float = geo(look.species).h * 0.36f
+    fun shoulderHeight(look: Look): Float = if (look.breed != null) 0.33f else geo(look.species).h * 0.36f
 
     /**
      * Screen point -> the body's own unit coordinates (the exact inverse of the draw transform), so the
@@ -174,6 +181,7 @@ class CharacterRenderer {
     private fun drawVector(
         c: Canvas, look: Look, pose: Pose, x: Float, y: Float, size: Float, time: Float, pixel: Boolean,
     ) {
+        look.breed?.let { animal.draw(c, look, it, pose, x, y, size, time, pixel); return }
         poolIdx = 0; pieceIdx = 0
         back.clear(); front.clear()
         val aa = !pixel
