@@ -61,21 +61,21 @@ class SoakTest {
     }
 
     /** Engines that are on screen right now advance with the clock; one stepped twice a frame races ahead. */
-    private fun checkEngines(where: String, before: Map<Engine, Pair<Long, Float>>, simSpan: Float) {
+    private fun checkEngines(where: String, before: Map<Engine, Pair<Long, Double>>, simSpan: Float) {
         val now = synchronized(Engine.alive) { Engine.alive.keys.toList() }
         for (e in now) {
             val (s0, t0) = before[e] ?: continue
             val steps = e.steps - s0
             val frames = simSpan * 60f
             if (steps > 0) {
-                say("  $where engine ${e.pets.joinToString { it.id.substringAfter('.') }}: ${steps} steps in ${frames.toInt()} frames, time +${"%.1f".format(e.time - t0)}s")
+                say("  $where engine ${e.pets.joinToString { it.id.substringAfter('.') }}: ${steps} steps in ${frames.toInt()} frames, time +${"%.1f".format(e.clock - t0)}s")
                 assertTrue("$where: an engine stepped ${steps} times in ${frames.toInt()} frames (racing)", steps <= frames * 1.1f + 2)
-                assertTrue("$where: an engine fell behind the clock (slow motion): +${e.time - t0}s in ${simSpan}s", e.time - t0 >= simSpan * 0.8f)
+                assertTrue("$where: an engine fell behind the clock (slow motion): +${e.clock - t0}s in ${simSpan}s", e.clock - t0 >= simSpan * 0.8f)
             }
         }
     }
 
-    private fun snapshot() = synchronized(Engine.alive) { Engine.alive.keys.associateWith { it.steps to it.time } }
+    private fun snapshot() = synchronized(Engine.alive) { Engine.alive.keys.associateWith { it.steps to it.clock } }
 
     private fun stay(where: String, seconds: Int) {
         val blocks = seconds / 30

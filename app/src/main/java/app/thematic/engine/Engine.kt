@@ -59,8 +59,17 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Care hook: things that happened out on the phone ("eat", "pat", "tumble", "shake", "delivery", "charge"). */
     var onCare: ((Pet, String) -> Unit)? = null
-    var time = 0f
+    /**
+     * Seconds this engine has been running, kept as a Double: the overlay can run for days, and a Float
+     * clock that big can't count a 1/60 s frame any more (animations race at double speed, then freeze).
+     */
+    var clock = 0.0
         private set
+    /** The animation clock: the same seconds, wrapped every hour so a Float always keeps them precise. */
+    val time: Float get() = (clock % ANIM_WRAP).toFloat()
+
+    /** Tests: pretend the engine has already been running this long. */
+    fun fastForward(seconds: Double) { clock += seconds }
     /** How many times [step] ran (diagnostics: an engine stepped twice a frame races). */
     var steps = 0L
         private set
@@ -82,7 +91,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private var lastPlan = -1
     private var sinceAnyTouch = 0f
     private var morningGreeted = -1
-    private var lastDrop = 0f
+    private var lastDrop = 0.0
 
     /** Preview mode: everyone sits on these spots instead of the real phone layout. */
     var pins: List<Pair<Float, Float>>? = null
@@ -456,12 +465,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun stepOnce(dt: Float) {
-        time += dt
+        clock += dt
         if (dressSeen != dressVersion) redress()
         fx.scale = ((if (pins != null) pinSize else sitSize()) / (42f * dp)).coerceIn(0.55f, 1.6f)
         sinceAnyTouch += dt
         stepTilt(dt)
-        if (lastPlan != world.version || (time * 2f).toInt() != ((time - dt) * 2f).toInt()) {
+        if (lastPlan != world.version || (clock * 2.0).toLong() != ((clock - dt) * 2.0).toLong()) {
             planAll(); lastPlan = world.version
         }
         for (p in pets) stepPet(p, dt)
@@ -916,6 +925,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
         p.x += sign(dx) * min(abs(dx), p.walkSpeed * dt)
         p.walkPhase += dt * p.walkSpeed / (p.size * 0.12f)
+        if (p.walkPhase > WALK_WRAP) p.walkPhase -= WALK_WRAP
         val ty = if (p.travel) p.walkY else p.homeY
         p.y += (ty - p.y) * min(1f, dt * 10f)
     }
@@ -966,11 +976,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         q.kick(0.5f)
     }
 
-    private var lastNotice = -10f
+    private var lastNotice = -10.0
 
     /** Dropped right next to someone: they notice, the dropped one answers, and sometimes it turns into something. */
     private fun landedNear(p: Pet) {
-        if (pins != null || time - lastNotice < 1.2f) return
+        if (pins != null || clock - lastNotice < 1.2) return
         var q: Pet? = null; var best = Float.MAX_VALUE
         for (o in pets) {
             if (o === p || o.mode != Mode.PERCH || o.travel || o.vis < 1f || o.meet != null || o.stance == Perch.HANG) continue
@@ -978,7 +988,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (abs(o.y - p.y) < 30f * dp && dx < max((halfW(p) + halfW(o)) * 2.2f, 70f * dp) && dx < best) { best = dx; q = o }
         }
         q ?: return
-        lastNotice = time
+        lastNotice = clock
         notice(q, p, strong = true)
         val tie = tieOf(p.id, q.id)
         p.facing = if (q.x >= p.x) 1f else -1f
@@ -1192,6 +1202,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.swingV += (-26f * sin(p.swing - lean) - 3f * p.swingV) * dt
         p.swing += p.swingV * dt
         p.walkPhase += dt * 7f
+        if (p.walkPhase > WALK_WRAP) p.walkPhase -= WALK_WRAP
         val stride = 0.5f * p.size
         if (!reaching) {
             val back = if ((p.pawL.x - p.pawR.x) * dir < 0f) p.pawL else p.pawR
@@ -1453,12 +1464,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private var tapCount = 0
-    private var lastTap = 0f
+    private var lastTap = 0.0
 
     fun tap(p: Pet) {
         touched(p)
-        if (time - lastTap < 1.2f) tapCount++ else tapCount = 1
-        lastTap = time
+        if (clock - lastTap < 1.2) tapCount++ else tapCount = 1
+        lastTap = clock
         p.kick(3.5f)
         if (p.hunger < 45f) { feed(p); return }
         if (p.act == Act.SLEEP) {
@@ -1675,7 +1686,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** The meet-up happening right now (one at a time keeps it readable, and cheap). */
     var meet: Meet? = null
         private set
-    private var nextMeetAt = 30f
+    private var nextMeetAt = 30.0
     private val togetherPaint = TogetherPainter()
     /** How close two friends are (0..100). The app reads this from the care store. */
     var bondOf: (String, String) -> Int = { a, b ->
@@ -1696,7 +1707,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Free roam: now and then a friend comes over to play. */
     private fun maybeMeet(p: Pet): Boolean {
-        if (meet != null || time < nextMeetAt || !roamAllowed(p) || !canMeet(p)) return false
+        if (meet != null || clock < nextMeetAt || !roamAllowed(p) || !canMeet(p)) return false
         if (world.keyboardTop != null || tiltHeld) return false
         var best: Pet? = null; var bestScore = -1f
         for (q in pets) {
@@ -1766,8 +1777,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (story != null) {
             onTogether?.invoke(m.a, m.b, m.kind, story, m.good)
             val chatty = listOf(m.a, m.b).count { it.member.personality == Personality.PLAYFUL || it.member.personality == Personality.ENERGETIC }
-            nextMeetAt = time + (70f + Random.nextFloat() * 70f) * (1f - 0.2f * chatty) * (if (config.atHome == AtHome.FREE) 1f else 1.5f)
-        } else nextMeetAt = time + 20f
+            nextMeetAt = clock + (70f + Random.nextFloat() * 70f) * (1f - 0.2f * chatty) * (if (config.atHome == AtHome.FREE) 1f else 1.5f)
+        } else nextMeetAt = clock + 20.0
     }
 
     private fun stepMeet(dt: Float) {
@@ -2189,8 +2200,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 r < 0.27f -> { p.pawR.reach(p.pawR.x, p.pawR.y) }   // shift the grip, like real hands do
                 r < 0.38f && allowed(Act.WAVE) -> p.setAct(Act.WAVE, 2f)
                 r < 0.46f && allowed(Act.YAWN) -> p.setAct(Act.YAWN, 1.6f)
-                r < 0.52f && (pers == Personality.PLAYFUL || pers == Personality.ENERGETIC) && time - lastDrop > 150f && pins == null -> {
-                    lastDrop = time
+                r < 0.52f && (pers == Personality.PLAYFUL || pers == Personality.ENERGETIC) && clock - lastDrop > 150.0 && pins == null -> {
+                    lastDrop = clock
                     // let go for fun, bounce down, then make the way back up
                     p.setAct(Act.SURPRISED, 0.6f)
                     fall(p, (Random.nextFloat() - 0.5f) * 200f * dp, -60f * dp)
@@ -2823,7 +2834,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** The clock and the effects for puppets: the town's engine has no squad of its own. */
     fun stepPuppets(dt: Float) {
-        time += dt
+        clock += dt
         fx.step(dt) { }
     }
 
@@ -3000,6 +3011,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private val bubble = Bubble()
 
     companion object {
+        /** The animation clock wraps every hour: one invisible hiccup an hour instead of days of drift. */
+        const val ANIM_WRAP = 3600.0
+        /** Walk cycles are sines of whole multiples of the phase, so 64 full turns wrap seamlessly. */
+        val WALK_WRAP = (2.0 * PI * 64.0).toFloat()
+
         /** What a character looks like today: the app puts the wardrobe in here (outfits, seasons). */
         @Volatile var dress: (Member) -> app.thematic.character.Look = { it.look }
         /** Bumped when outfits change, so every engine (previews and the overlay) redresses its pets. */

@@ -40,6 +40,9 @@ class ThematicAccessibilityService : AccessibilityService() {
         KeepOn.applyRecents(this)
         // the accessibility host wins over the fallback overlay service
         stopService(Intent(this, OverlayService::class.java))
+        // connected again without being torn down first: never run two stages (two loops, doubled characters)
+        stage?.stop(); stage = null
+        main.removeCallbacksAndMessages(null)
         val s = Stage(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, this)
         stage = s
         scanner = AnchorScanner(s.apps)
