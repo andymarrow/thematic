@@ -58,7 +58,12 @@ class OneMinuteFilm {
 
         val start = Engine::class.java.getDeclaredMethod("startMeet", Pet::class.java, Pet::class.java, Together::class.java, Boolean::class.javaPrimitiveType)
         start.isAccessible = true
-        val plan = listOf(Triple(Together.FOOTBALL, "Rex", "Lily"), Triple(Together.DANCE, "Bamboo", "Peachy"), Triple(Together.HUG, "Momo", "Lily"))
+        val plan = listOf(Triple(Together.FOOTBALL, "Rex", "Lily"), Triple(Together.DANCE, "Bamboo", "Peachy"))
+        // the editor's cut: each scene plays its best bit, then wraps up with its own happy ending
+        val wrap = Engine::class.java.getDeclaredMethod("after", Meet::class.java, Float::class.javaPrimitiveType, String::class.java)
+        wrap.isAccessible = true
+        var activeSince = -1f
+        var firstGoal = -1f
         var next = 0
         var nextAt = 1.0f
         var lastMeet: Meet? = null
@@ -71,7 +76,7 @@ class OneMinuteFilm {
         val bmp = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val wide = Cam(540f, 1200f, 0.72f)
-        val cam = Cam(540f, 1150f, 0.70f)
+        val cam = Cam(540f, 420f, 1.45f)
         var speed = 1f
         var t = 0f
         var f = 0
@@ -86,29 +91,33 @@ class OneMinuteFilm {
                 else nextAt = t + 0.2f
             }
             if (mt != null) {
-                if (mt !== lastMeet) { lastMeet = mt; lastPhase = -1; kicks = 0; goals = 0 }
-                if (mt.phase != lastPhase) { cues.append("phase %.2f %s %d\n".format(t, mt.kind, mt.phase)); lastPhase = mt.phase }
+                if (mt !== lastMeet) { lastMeet = mt; lastPhase = -1; kicks = 0; goals = 0; activeSince = -1f; firstGoal = -1f }
+                if (mt.phase != lastPhase) { cues.append("phase %.2f %s %d\n".format(t, mt.kind, mt.phase)); lastPhase = mt.phase; if (mt.phase == 1) activeSince = t }
+                if (mt.phase == 1 && activeSince >= 0) {
+                    val cut = when (mt.kind) { Together.FOOTBALL -> firstGoal >= 0 && t > firstGoal + 0.5f || t > activeSince + 7f; else -> t > activeSince + 4.2f }
+                    if (cut) { wrap.invoke(e, mt, 2.2f, "played together"); cues.append("wrap %.2f\n".format(t)) }
+                }
                 if (mt.kicks != kicks) { cues.append("kick %.2f %.0f\n".format(t, mt.bx)); kicks = mt.kicks }
-                if (mt.scoreA + mt.scoreB != goals) { cues.append("goal %.2f\n".format(t)); goals = mt.scoreA + mt.scoreB }
+                if (mt.scoreA + mt.scoreB != goals) { cues.append("goal %.2f\n".format(t)); goals = mt.scoreA + mt.scoreB; if (firstGoal < 0) firstGoal = t }
             }
-            if (finaleAt < 0 && next >= plan.size && mt == null && t >= nextAt) {
+            if (finaleAt < 0 && next >= plan.size && e.meet == null && lastMeet == null && t >= nextAt) {
                 finaleAt = t + 0.3f
             }
             if (finaleAt > 0 && t >= finaleAt && !cues.contains("hi ")) {
                 e.onEvent(PhoneEvent.Unlocked); cues.append("hi %.2f\n".format(t))
             }
-            if (finaleAt > 0 && t > finaleAt + 4.5f) break
+            if (finaleAt > 0 && t > finaleAt + 5.0f) break
 
             // ---------------------------------------------------------------- camera
             val target = when {
-                t < 1.0f -> Cam(540f, 1200f, 0.72f + 0.04f * t)
-                mt != null && mt.phase >= 1 -> Cam(mt.cx, floor - 230f, if (mt.kind == Together.FOOTBALL) 1.55f else 2.1f)
+                t < 1.0f -> Cam(540f, 420f, 1.45f + 0.08f * t)
+                mt != null && mt.phase >= 1 -> { val z = if (mt.kind == Together.FOOTBALL) 1.85f else 2.5f; Cam(mt.cx, floor - 290f / z, z) }
                 mt != null -> {
                     val xs = listOf(mt.a.x, mt.b.x, mt.cx); val ys = listOf(mt.a.y, mt.b.y, floor)
                     val bw = xs.max() - xs.min() + 500f; val bh = ys.max() - ys.min() + 700f
                     Cam((xs.max() + xs.min()) / 2, (ys.max() + ys.min()) / 2, min(1.4f, max(0.72f, min(1080f / bw, 1500f / bh))))
                 }
-                finaleAt > 0 && t >= finaleAt - 0.3f -> Cam(540f, 1450f, 0.86f)
+                finaleAt > 0 && t >= finaleAt - 0.3f -> Cam(540f, 1380f, 0.92f)
                 else -> wide
             }
             val k = 1f - exp(-(1f / fps) * 2.6f)
