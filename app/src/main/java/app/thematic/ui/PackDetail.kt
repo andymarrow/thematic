@@ -3,9 +3,6 @@ package app.thematic.ui
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -61,12 +58,10 @@ import app.thematic.system.ThematicAccessibilityService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
+fun PackDetail(packId: String) {
     val pack = Packs.byId(packId) ?: Packs.all.first()
     val nav = LocalNav.current
-    val shared = LocalShared.current
     val ctx = LocalContext.current
     val settings by Store.settings.collectAsState()
     val wearing = settings.packId == pack.id && settings.squad.isNotEmpty()
@@ -83,10 +78,7 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 130.dp)) {
             item {
                 Box(Modifier.fillMaxWidth()) {
-                    var header = Modifier.fillMaxWidth().height(330.dp)
-                    if (shared != null) with(shared) {
-                        header = header.sharedBounds(rememberSharedContentState("pack-${pack.id}"), scope, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds)
-                    }
+                    val header = Modifier.fillMaxWidth().height(330.dp)
                     val mat = materialOf(Themes.current)
                     val density = LocalDensity.current.density
                     val pattern = remember(Themes.current, pack.id) { boxColors(mat, Color(pack.color), density, pack.isNew).pattern }
@@ -129,7 +121,7 @@ fun PackDetail(packId: String, scope: AnimatedVisibilityScope) {
                 Column(Modifier.fillMaxWidth().offset(y = (-70).dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     PhonePreview(rig)
                     SpacerH(14.dp)
-                    Text("Try it! Tap, double-tap, drag & fling them.\nTilt or shake your real phone too.", style = Type.small, color = Ink.soft, textAlign = TextAlign.Center)
+                    Text("Try it! Tap, double-tap, or hold & fling them.\nTilt or shake your real phone too.", style = Type.small, color = Ink.soft, textAlign = TextAlign.Center)
                 }
             }
             item {

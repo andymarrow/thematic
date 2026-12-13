@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,7 @@ import androidx.core.content.res.ResourcesCompat
 import app.thematic.R
 import app.thematic.engine.Engine
 import kotlin.math.hypot
+import kotlinx.coroutines.flow.collectLatest
 
 /** Press-to-squish: everything tappable in the app feels like a soft toy. */
 fun Modifier.squishy(enabled: Boolean = true, onClick: () -> Unit): Modifier = this.then(
@@ -77,11 +79,21 @@ fun Modifier.squishy(enabled: Boolean = true, onClick: () -> Unit): Modifier = t
 private fun Modifier.composedSquishy(enabled: Boolean, onClick: () -> Unit): Modifier =
     composed {
         val src = remember { MutableInteractionSource() }
-        val pressed by src.collectIsPressedAsState()
-        val s by animateFloatAsState(if (pressed) 0.93f else 1f, spring(dampingRatio = 0.42f, stiffness = 520f), label = "squish")
+        val squish = remember { Animatable(1f) }
+        LaunchedEffect(src) {
+            src.interactions.collectLatest { i ->
+                when (i) {
+                    is PressInteraction.Press -> squish.animateTo(0.93f, spring(dampingRatio = 1f, stiffness = 900f))
+                    // let go on it: springs back with a little bounce
+                    is PressInteraction.Release -> squish.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 520f))
+                    // the finger went on to scroll the page: straight back, no wobble while the page moves
+                    is PressInteraction.Cancel -> squish.animateTo(1f, spring(dampingRatio = 1f, stiffness = 1400f))
+                }
+            }
+        }
         val haptic = LocalHapticFeedback.current
         this
-            .graphicsLayer { scaleX = s; scaleY = s }
+            .graphicsLayer { scaleX = squish.value; scaleY = squish.value }
             .clickable(interactionSource = src, indication = null, enabled = enabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
@@ -270,31 +282,47 @@ fun EngineView(
             val down = awaitFirstDown(requireUnconsumed = false)
             val pet = engine.petAt(down.position.x, down.position.y) ?: return@awaitEachGesture
             down.consume()
-            val vt = VelocityTracker()
-            vt.addPosition(down.uptimeMillis, down.position)
-            var dragging = false
             val start = down.position
-            while (true) {
-                val ev = awaitPointerEvent()
-                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                vt.addPosition(ch.uptimeMillis, ch.position)
-                if (!ch.pressed) break
-                val d = hypot(ch.position.x - start.x, ch.position.y - start.y)
-                if (!dragging && d > viewConfiguration.touchSlop) {
-                    dragging = true
-                    engine.pickUp(pet, ch.position.x, ch.position.y)
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            // What the finger does first decides. Lifts: a poke. Moves: that's scrolling the page,
+            // so the character is left alone. Stays put for a moment: the character is picked up.
+            // (Previews sit inside scrolling pages; grabbing on touch made them impossible to scroll.)
+            val first = withTimeoutOrNull(HOLD_TO_PICK_MS) {
+                while (true) {
+                    val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull SCROLLED
+                    if (!ch.pressed) return@withTimeoutOrNull LIFTED
+                    if (ch.isConsumed || hypot(ch.position.x - start.x, ch.position.y - start.y) > viewConfiguration.touchSlop) return@withTimeoutOrNull SCROLLED
                 }
-                if (dragging) engine.dragTo(pet, ch.position.x, ch.position.y)
-                ch.consume()
-            }
-            if (dragging) {
-                val v = vt.calculateVelocity()
-                engine.release(pet, v.x, v.y)
-            } else {
-                val now = System.currentTimeMillis()
-                if (now - lastTap < 320) { engine.doubleTap(pet); lastTap = 0L } else { engine.tap(pet); lastTap = now }
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                @Suppress("UNREACHABLE_CODE") SCROLLED
+            } ?: HELD
+            when (first) {
+                SCROLLED -> return@awaitEachGesture
+                LIFTED -> {
+                    val now = System.currentTimeMillis()
+                    if (now - lastTap < 320) { engine.doubleTap(pet); lastTap = 0L } else { engine.tap(pet); lastTap = now }
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                else -> {
+                    engine.pickUp(pet, start.x, start.y)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val vt = VelocityTracker()
+                    vt.addPosition(down.uptimeMillis, start)
+                    var let = false
+                    try {
+                        while (true) {
+                            val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            vt.addPosition(ch.uptimeMillis, ch.position)
+                            if (!ch.pressed) break
+                            engine.dragTo(pet, ch.position.x, ch.position.y)
+                            ch.consume() // held: the page stays put while you carry them
+                        }
+                        val v = vt.calculateVelocity()
+                        engine.release(pet, v.x, v.y)
+                        let = true
+                    } finally {
+                        // the touch was taken away (a call, the screen going off): never leave them hanging in the air
+                        if (!let) engine.release(pet, 0f, 0f)
+                    }
+                }
             }
         }
     }
@@ -306,6 +334,11 @@ fun EngineView(
         foreground()
     }
 }
+
+private const val HOLD_TO_PICK_MS = 250L
+private const val SCROLLED = 0
+private const val LIFTED = 1
+private const val HELD = 2
 
 /** A plain on/off switch, drawn: says "this got switched off" without any mascot. */
 @Composable

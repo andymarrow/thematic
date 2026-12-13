@@ -89,13 +89,14 @@ class PreviewDropTest {
             e.pickUp(p, p.x, p.y)
             repeat(10) { k -> e.dragTo(p, 540f, 300f + k * 10f); e.step(1f / 60f) }
             e.release(p, 0f, 0f)
-            // dropped onto a friend they may stop for a chat first; then they must still get home
-            var wait = 0f
-            while (e.meet != null && wait < 90f) { run(e, 1f); wait += 1f }
-            run(e, 20f)
-            assertTrue("squad phone ${p.member.name}: never came home (${p.mode}, ${hypot(p.x - p.homeX, p.y - p.homeY).toInt()}px away, travel=${p.travel}, balloon=${p.balloon})",
-                hypot(p.x - p.homeX, p.y - p.homeY) < 6f * mock.world.dp && p.balloon < 0.05f)
-            assertTrue("squad phone ${p.member.name}: came back at ${(p.size / size * 100).toInt()}% size", abs(p.size - p.homeSize) < p.homeSize * 0.08f)
+            // dropped onto a friend they may stop for a chat, or wander over to visit one, first (and
+            // once home they may set off again later): within two minutes they must get home
+            var t = 0f
+            fun home() = hypot(p.x - p.homeX, p.y - p.homeY) < 6f * mock.world.dp && p.balloon < 0.05f
+            fun settled() = abs(p.size - p.homeSize) < p.homeSize * 0.08f
+            while (t < 120f && !(home() && settled())) { run(e, 0.5f); t += 0.5f }
+            assertTrue("squad phone ${p.member.name}: never came home (${p.mode}, ${hypot(p.x - p.homeX, p.y - p.homeY).toInt()}px away, travel=${p.travel}, balloon=${p.balloon})", home())
+            assertTrue("squad phone ${p.member.name}: came back at ${(p.size / size * 100).toInt()}% size", settled())
         }
     }
 }

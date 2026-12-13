@@ -1,8 +1,6 @@
 package app.thematic.ui
 
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -98,7 +96,7 @@ fun Engine.pinRow(w: Int, h: Int, density: Float, sizeDp: Float, baseline: Float
 }
 
 @Composable
-fun Gallery(scope: AnimatedVisibilityScope) {
+fun Gallery() {
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     val settings by Store.settings.collectAsState()
     val featured = featuredPacks(Themes.current)
@@ -107,6 +105,10 @@ fun Gallery(scope: AnimatedVisibilityScope) {
     val grid = rememberLazyStaggeredGridState()
     // a dozen little scenes at once: hold them still while the list moves, so scrolling stays smooth
     val scrolling = grid.isScrollInProgress
+    // the first screenful of cards rises in once; after that (scrolling, coming back to this tab)
+    // cards are simply there, so nothing ever bounces about under your thumb
+    var introDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(1200); introDone = true }
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(2),
         state = grid,
@@ -137,7 +139,7 @@ fun Gallery(scope: AnimatedVisibilityScope) {
             }
         }
         itemsIndexed(packs, key = { _, p -> p.id }) { i, pack ->
-            PackCard(pack, i, scope, running = !scrolling)
+            PackCard(pack, i, running = !scrolling, animateIn = !introDone && !scrolling)
         }
         item(span = StaggeredGridItemSpan.FullLine) {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -177,11 +179,9 @@ private fun LiveCard(packId: String) {
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope, running: Boolean = true) {
+private fun PackCard(pack: Pack, index: Int, running: Boolean = true, animateIn: Boolean = false) {
     val nav = LocalNav.current
-    val shared = LocalShared.current
     val density = LocalDensity.current.density
     val theme = Themes.current
     val mat = materialOf(theme)
@@ -196,11 +196,12 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope, run
     val colors = remember(theme, pack.id) { boxColors(mat, Color(pack.color), density, pack.isNew) }
     val stepped = mat == Material.CARTRIDGE || pack.style == ArtStyle.PIXEL
     val wearing = Store.settings.value.packId == pack.id
-    // entrance: cards bounce up one after another
-    val enter = remember { Animatable(0f) }
+    // entrance: the first cards rise in one after another (and settle without a wobble)
+    val enter = remember { Animatable(if (animateIn) 0f else 1f) }
     LaunchedEffect(Unit) {
-        delay(60L * index.coerceAtMost(5)) // only the first screenful takes turns; cards scrolled into view come straight up
-        enter.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
+        if (enter.value >= 1f) return@LaunchedEffect
+        delay(60L * index.coerceAtMost(5))
+        enter.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 320f))
     }
     Box(
         Modifier
@@ -212,9 +213,6 @@ private fun PackCard(pack: Pack, index: Int, scope: AnimatedVisibilityScope, run
             .squishy { nav.navigate("pack/${pack.id}") },
     ) {
         var box = Modifier.fillMaxWidth()
-        if (shared != null) with(shared) {
-            box = box.sharedBounds(rememberSharedContentState("pack-${pack.id}"), scope, resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.RemeasureToBounds)
-        }
         box = box.drawWithCache {
             val px = density
             val geo = buildBox(

@@ -86,11 +86,14 @@ class PreviewLongRunTest {
         for (pack in listOf("blocks", "hoops")) {
             val e = card(pack)
             repeat(30 * 20) { e.step(1f / 30f) }
-            val start = churn(e, bmp, "$pack start", "preview-$pack-start")
+            // the middle of five looks, ten seconds apart: one lively moment (a jump, a dance) isn't "busier after hours"
+            fun typical(label: String, save: String?): Float =
+                (0 until 5).map { k -> churn(e, bmp, "$label #$k", if (k == 0) save else null).also { repeat(30 * 10) { e.step(1f / 30f) } } }.sorted()[2]
+            val start = typical("$pack start", "preview-$pack-start")
             var worst = 0f
             for (hour in 1..4) {
-                repeat(30 * 3600 - 90) { e.step(1f / 30f) }
-                val c = churn(e, bmp, "$pack after ${hour}h", if (hour == 4) "preview-$pack-4h" else null)
+                repeat(30 * 3600 - 90 * 5 - 300 * 5) { e.step(1f / 30f) }
+                val c = typical("$pack after ${hour}h", if (hour == 4) "preview-$pack-4h" else null)
                 worst = maxOf(worst, c)
             }
             assertTrue("$pack: as calm after hours as at the start (start $start, worst $worst px/frame)", worst < start * 2.5f + 400f)

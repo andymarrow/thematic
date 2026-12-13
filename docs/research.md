@@ -320,6 +320,26 @@ What testers said: the vibe names ran over the little previews, a lot of the app
 
 Also: in the Paper look, a card's hard shadow was drawn under the whole card, so see-through card colours turned dark; the shadow is now drawn only where it sticks out. Pack cards scrolled into view no longer wait their turn to appear.
 
+## 14. Nothing glitchy: solid screens and scrolling that always works (v0.6.3)
+
+What testers said: sometimes a page wouldn't scroll and things jumped quickly up and down, and once the whole app turned into a faint, shifted copy of the Care page that stayed that way.
+
+What was going on:
+- **The faint screen.** Pressing back, or the widget opening a page, while another page was still sliding in could leave the slide stuck at its first frame: the page sat nearly see-through and shifted to one side. A stress test reproduces it ("back 2 frames into opening a page"). The tab switch also used a fade-and-slide of the whole screen, which can be caught the same way.
+- **Can't scroll / things flying up and down.** The little characters in the previews grabbed the finger the moment it landed on them, so a swipe that started on a character picked it up and flung it around instead of scrolling the page. Pack cards also bounced back in every time they scrolled into view.
+
+| Reference | Principle | Where it shows up |
+| --- | --- | --- |
+| [Kotlin Slack: back pressed during a screen transition](https://slack-chats.kotlinlang.org/t/22936242/i-am-facing-a-bug-where-if-i-press-the-back-button-when-i-m-), [system back while transitioning](https://slack-chats.kotlinlang.org/t/23109219/is-it-possible-that-using-the-system-back-while-transitionin) | Navigating again while a page transition is running can leave a screen half-way; don't start a new move until the current one has finished | One move at a time: anything asked for mid-slide (back, a tap, the widget) waits and happens the moment the slide ends; only the latest request waits |
+| [Material Design: The motion system](https://material.io/design/motion/the-motion-system.html) | Bottom-bar destinations aren't related in space, so switching between them shouldn't slide as if they were | Tabs switch straight away, nothing half see-through; only the bar's highlight moves. Each tab also remembers how far down you were |
+| [Android: Manage touch events in a ViewGroup](https://developer.android.com/training/gestures/viewgroup) | A finger that moves past the touch slop is a scroll and belongs to the scrolling container, not to whatever is under it | A swipe that starts on a character scrolls the page |
+| [Compose: Understand gestures](https://developer.android.com/develop/ui/compose/touch-input/pointer-input/understand-gestures) | A child sees touches first and can consume them; consume only what you really handle | Characters are picked up only after the finger stays still on them for a quarter of a second (the same hold-to-move as app icons on a home screen); taps still poke them straight away |
+| [Material Design: Navigation transitions](https://material.io/design/navigation/navigation-transitions.html) | Forward and back moves are spatial: the new page comes in from the side, back reverses it | Pages slide in solid from the right and slide back out; nothing fades, so a page caught mid-move can only be a little to one side, never a ghost |
+
+Also: the "card grows into the page" effect was removed (a known source of stuck overlays when interrupted); pack cards rise in once, for the first screenful only, and settle without a wobble; a pressed card that turns into a scroll springs straight back instead of bouncing while the page moves.
+
+Testing: a stress test taps tabs faster than they can animate, opens and closes pages at every frame of a transition, starts back swipes and lets go, sends the app away mid-animation, opens pages from the widget while away, changes the look mid-animation, and then does all of it at random; after each burst exactly one screen must be showing, in place, with its words fully drawn. A scroll test drags every page from fifteen points (on cards, buttons and characters), flicks it up and down and checks it never reverses or wobbles, then leaves it alone and checks nothing moves.
+
 ## Sources
 
 - Pixel Pals: [TechCrunch](https://techcrunch.com/2023/09/22/pixepixel-pals-delivers-a-cute-and-clever-update-that-takes-advantage-of-new-ios-features), [Digital Trends](https://digitaltrends.com/mobile/pixel-pals-app-iphone-14-pro-dynamic-island-pet-cute)

@@ -164,7 +164,8 @@ class TogetherTest {
         s.onTogether = { _, _, _, _, _ -> n++ }
         t = 0f
         while (t < 300f) { s.step(1f / 30f); t += 1f / 30f }
-        assertTrue("on their spots they only pop down now and then ($n in 5 min)", n in 1..2)
+        // visits are spaced 96 to 240 s apart for two playful ones (Engine: nextMeetAt), so 1 to 3 in 5 minutes
+        assertTrue("on their spots they only pop down now and then ($n in 5 min)", n in 1..3)
         while (t < 360f && (s.meet != null || s.pets.any { it.mode != Mode.PERCH || it.travel })) { s.step(1f / 30f); t += 1f / 30f }
         for (p in s.pets) assertTrue("${p.member.name} is back on its spot", hypot(p.x - p.homeX, p.y - p.homeY) < 30f * 2.75f)
     }
