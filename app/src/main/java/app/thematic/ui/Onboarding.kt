@@ -156,7 +156,7 @@ private fun Welcome(next: () -> Unit) {
                     drawRoundRect(if (Ink.hard) Ink.ink else Ink.line, androidx.compose.ui.geometry.Offset(0f, size.height - 6f * density), Size(size.width, 6f * density), CornerRadius(3f * density))
                 },
             )
-            Text("psst… hold one, then fling it", style = Type.small, color = Ink.soft, modifier = Modifier.align(Alignment.TopEnd).padding(end = 24.dp))
+            Text("psst… grab one and fling it", style = Type.small, color = Ink.soft, modifier = Modifier.align(Alignment.TopEnd).padding(end = 24.dp))
         }
         ToyButton("Let's set it up", Modifier.fillMaxWidth().padding(18.dp), leading = "🐾", onClick = next)
     }

@@ -244,7 +244,7 @@ private fun PackCard(pack: Pack, index: Int, running: Boolean = true, animateIn:
             EngineView(
                 engine,
                 Modifier.offset(y = -head).fillMaxWidth().height(head + pad + winH + lip).graphicsLayer(),
-                running = running, maxFps = 24, idleFps = 12,
+                holdToPick = true, running = running, maxFps = 24, idleFps = 12,
                 onSize = { sz ->
                     val spread = (sz.width - 2 * inset.value * density) / sz.width * 0.94f
                     engine.pinRow(sz.width, sz.height, density, 34f, sz.height - lip.value * density + 1f * density, spread)

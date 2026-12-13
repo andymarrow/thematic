@@ -234,6 +234,7 @@ fun EngineView(
     engine: Engine,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
+    holdToPick: Boolean = false,
     running: Boolean = true,
     maxFps: Int = 30,
     idleFps: Int = 15,
@@ -283,16 +284,24 @@ fun EngineView(
             val pet = engine.petAt(down.position.x, down.position.y) ?: return@awaitEachGesture
             down.consume()
             val start = down.position
-            // What the finger does first decides. Lifts: a poke. Moves: that's scrolling the page,
-            // so the character is left alone. Stays put for a moment: the character is picked up.
-            // (Previews sit inside scrolling pages; grabbing on touch made them impossible to scroll.)
-            val first = withTimeoutOrNull(HOLD_TO_PICK_MS) {
+            var pickAt = start
+            // What the finger does first decides. Lifts: a poke. Moves: the character is carried
+            // along, straight away. Where the scenes are little cards in a long list (holdToPick),
+            // a move is the list scrolling instead, and a character is picked up by staying put on
+            // it for a moment (like moving an app icon on a home screen).
+            val first = withTimeoutOrNull(if (holdToPick) HOLD_TO_PICK_MS else Long.MAX_VALUE) {
+                var r = SCROLLED
                 while (true) {
-                    val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull SCROLLED
-                    if (!ch.pressed) return@withTimeoutOrNull LIFTED
-                    if (ch.isConsumed || hypot(ch.position.x - start.x, ch.position.y - start.y) > viewConfiguration.touchSlop) return@withTimeoutOrNull SCROLLED
+                    val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) { r = LIFTED; break }
+                    if (ch.isConsumed) break
+                    if (hypot(ch.position.x - start.x, ch.position.y - start.y) > viewConfiguration.touchSlop) {
+                        if (holdToPick) break
+                        ch.consume(); pickAt = ch.position; r = MOVED; break
+                    }
+                    if (!holdToPick) ch.consume()
                 }
-                @Suppress("UNREACHABLE_CODE") SCROLLED
+                r
             } ?: HELD
             when (first) {
                 SCROLLED -> return@awaitEachGesture
@@ -302,7 +311,7 @@ fun EngineView(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
                 else -> {
-                    engine.pickUp(pet, start.x, start.y)
+                    engine.pickUp(pet, pickAt.x, pickAt.y)
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     val vt = VelocityTracker()
                     vt.addPosition(down.uptimeMillis, start)
@@ -339,6 +348,7 @@ private const val HOLD_TO_PICK_MS = 250L
 private const val SCROLLED = 0
 private const val LIFTED = 1
 private const val HELD = 2
+private const val MOVED = 3
 
 /** A plain on/off switch, drawn: says "this got switched off" without any mascot. */
 @Composable

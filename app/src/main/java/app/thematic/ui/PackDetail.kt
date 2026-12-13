@@ -121,7 +121,7 @@ fun PackDetail(packId: String) {
                 Column(Modifier.fillMaxWidth().offset(y = (-70).dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     PhonePreview(rig)
                     SpacerH(14.dp)
-                    Text("Try it! Tap, double-tap, or hold & fling them.\nTilt or shake your real phone too.", style = Type.small, color = Ink.soft, textAlign = TextAlign.Center)
+                    Text("Try it! Tap, double-tap, drag & fling them.\nTilt or shake your real phone too.", style = Type.small, color = Ink.soft, textAlign = TextAlign.Center)
                 }
             }
             item {
