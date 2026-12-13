@@ -207,7 +207,7 @@ private fun SwapRow(t: Account.Trade, busy: Boolean, act: (suspend () -> Unit) -
 @Composable
 private fun SwapSide(c: Account.Owned?, label: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(110.dp)) {
-        Box(Modifier.size(84.dp).clip(Shapes.r(18)).background(Ink.cream), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(84.dp).clip(Shapes.r(18)).background(Ink.card).border(1.5.dp, Ink.line, Shapes.r(18)), contentAlignment = Alignment.Center) {
             if (c != null) WildFace(c.kind, c.form, c.gold, 76)
         }
         SpacerH(4.dp)
