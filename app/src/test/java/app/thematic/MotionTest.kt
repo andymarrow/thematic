@@ -304,4 +304,61 @@ class MotionTest {
         save("motion-5c-climb", sheet, 1f)
         assertTrue("climbed", n == 4)
     }
+    /**
+     * Real animals: carried (front paws hang loose), thrown (legs out, feet under them, no spinning),
+     * and the way home walking straight up the screen's edge with the face upright. Film strips of each.
+     */
+    @Test
+    fun animalMoves() {
+        for (id in listOf("chillclub.ember", "catcafe.biscuit")) {
+            val w = world()
+            val e = engine(w, id to Spot.SIGNAL)
+            val p = e.pets[0]
+            val cols = 10
+            val film = Bitmap.createBitmap(cols * 240, 3 * 300, Bitmap.Config.ARGB_8888)
+            val fc = Canvas(film)
+            fc.drawColor(0xFF15181C.toInt())
+            fun shot(row: Int, col: Int, label: String) {
+                val f = frame(e)
+                val cx = p.x.toInt(); val cy = (p.y - 50f).toInt()
+                fc.drawBitmap(crop(f, Rect(cx - 120, cy - 140, cx + 120, cy + 140), 1f), col * 240f, row * 300f, null)
+                ink.color = 0xFFFFFFFF.toInt(); ink.textSize = 20f
+                fc.drawText(label, col * 240f + 8f, row * 300f + 292f, ink)
+            }
+            // carried across the screen
+            e.pickUp(p, p.x, p.y - 30f)
+            var col = 0
+            for (i in 0 until 50) {
+                e.dragTo(p, 900f - i * 10f, 300f + i * 22f); e.step(dt)
+                if (i % 5 == 4 && col < cols) shot(0, col++, "carried")
+            }
+            // thrown: it should land on its feet
+            e.release(p, -500f, -300f)
+            col = 0
+            var maxTilt = 0f
+            for (i in 0 until 240) {
+                e.step(dt)
+                if (p.mode == Mode.FALL) maxTilt = maxOf(maxTilt, abs(p.pose.tilt))
+                if (i % 5 == 0 && col < cols && p.mode == Mode.FALL) shot(1, col++, "falling")
+            }
+            // home again: walk, then straight up the edge
+            col = 0
+            var climbed = 0
+            var hung = 0
+            var lastShot = -100
+            for (i in 0 until 60 * 25) {
+                e.step(dt)
+                if (p.mode == Mode.CLIMB) {
+                    climbed++
+                    if (p.pose.gripL || p.pose.gripR || p.pose.walkAmt <= 0.5f) hung++
+                    if (i - lastShot > 8 && col < cols) { lastShot = i; shot(2, col++, "climb") }
+                }
+                if (!p.travel && p.mode == Mode.PERCH && abs(p.x - p.homeX) < 4f && abs(p.y - p.homeY) < 4f && i > 60) break
+            }
+            save("motion-8-${id.substringAfter('.')}", film, 1f)
+            assertTrue("$id never spins upside down in the air ($maxTilt)", maxTilt <= 30f)
+            assertTrue("$id climbed", climbed > 0)
+            assertTrue("$id walks up the wall, not hanging off it ($hung of $climbed)", hung == 0)
+        }
+    }
 }

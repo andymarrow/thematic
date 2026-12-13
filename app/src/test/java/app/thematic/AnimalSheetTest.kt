@@ -41,7 +41,9 @@ class AnimalSheetTest {
         "loaf" to { p -> p.legsHidden = true; p.eyes = Eyes.CLOSED; p.earDroop = 0.2f },
         "walk" to { p -> p.walk = 1.2f; p.walkAmt = 1f; p.lookX = 1f },
         "hang" to { p -> p.gripL = true; p.gLX = -0.2f; p.gLY = -1.05f; p.gripR = true; p.gRX = 0.2f; p.gRY = -1.05f; p.dangle = 1f; p.eyes = Eyes.WIDE; p.mouth = Mouth.OPEN; p.earDroop = 0.2f },
-        "fall" to { p -> p.dangle = 0.6f; p.armL = 150f; p.armR = 130f; p.eyes = Eyes.X; p.mouth = Mouth.OPEN },
+        "fall" to { p -> p.dangle = 0.6f; p.splay = 1f; p.armL = 150f; p.armR = 110f; p.eyes = Eyes.WIDE; p.mouth = Mouth.OPEN },
+        "carried" to { p -> p.dangle = 0.7f; p.armL = 20f; p.armR = 10f; p.eyes = Eyes.HAPPY; p.mouth = Mouth.BIG },
+        "wall" to { p -> p.walk = 2f; p.walkAmt = 1f; p.headLevel = 1f; p.tilt = -90f; p.pivotY = 0.3f; p.lookY = -0.5f },
         "love" to { p -> p.eyes = Eyes.HEART; p.mouth = Mouth.TONGUE; p.blush = 1f },
     )
 
@@ -175,6 +177,27 @@ class AnimalSheetTest {
             c.drawText(b.name, 6f, 30f + row * cell + 20f, label)
         }
         FileOutputStream(File(dir, "animals-idle.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Every animal member dressed the way the app dresses them for each season, at card and phone size. */
+    @Test
+    fun renderDressed() {
+        val r = CharacterRenderer()
+        val members = Packs.all.flatMap { it.members }.filter { it.look.breed != null }
+        val seasons = listOf(app.thematic.character.Season.CHRISTMAS, app.thematic.character.Season.HALLOWEEN, app.thematic.character.Season.VALENTINE)
+        val cell = 150
+        val cols = 8
+        val rows = (members.size + cols - 1) / cols
+        for (season in seasons) {
+            val bmp = Bitmap.createBitmap(cell * cols, cell * rows, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.drawColor(0xFFDCE8D2.toInt())
+            members.forEachIndexed { i, m ->
+                val look = app.thematic.character.Outfits.dress(m.look, app.thematic.character.Outfits.pick(m, emptyMap(), season))
+                r.draw(c, look, Pose().apply { blush = 0.6f }, (i % cols) * cell + cell / 2f, (i / cols) * cell + cell * 0.92f, cell * 0.6f, 1.3f)
+            }
+            FileOutputStream(File(dir, "animals-dressed-${season.name.lowercase()}.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     /** One big cat, to judge fur, face and texture up close. */

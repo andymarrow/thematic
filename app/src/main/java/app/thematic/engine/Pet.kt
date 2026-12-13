@@ -144,6 +144,7 @@ class Pet(var member: Member, val index: Int) {
     var climbFrom = 0f     // where the whole climb started
     var climbRest = 0f     // catching a breath halfway up a long climb
     var climbRested = false
+    var wallLean = 0f      // animals: how far they've reared up onto the wall (degrees, eases to 90)
     var mantleDir = 1                // 1 pull up into the status bar, -1 lower down to hang
     var mantleX = 0f; var mantleY0 = 0f; var mantleY1 = 0f
     var gripX = 0f; var gripY = 0f   // the hold we hang from (px)

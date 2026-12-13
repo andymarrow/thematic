@@ -418,7 +418,7 @@ class AnimalRenderer {
     /** Height of the sitting body to the top of the head (not the ears). */
     fun bodyHeight(b: Breed): Float = when (b.kind) {
         Kind.HAMSTER -> 0.7f
-        Kind.CAPYBARA -> 0.78f
+        Kind.CAPYBARA -> 0.82f
         else -> 0.84f
     }
 
@@ -612,7 +612,8 @@ class AnimalRenderer {
         wag = if (b.kind == Kind.DOG) (if (happy) sin(time * 15f) else sin(time * 2.2f) * 0.12f) else 0f
         val blob = b.kind == Kind.CAPYBARA || b.kind == Kind.HAMSTER || b.kind == Kind.BUNNY
         when (posture) {
-            SIT, LOAF -> if (blob) buildBlob(b, pose, mo, time, ch, breath, amp, posture)
+            SIT, LOAF -> if (b.kind == Kind.CAPYBARA) { if (posture == SIT) buildCapy(b, pose, mo, time, breath, amp) else buildLoaf(b, pose, mo, time, 0.86f + 0.3f * 0.55f, breath, amp) }
+                else if (blob) buildBlob(b, pose, mo, time, ch, breath, amp, posture)
                 else if (posture == SIT) buildSit(b, pose, mo, time, ch, breath, amp, if (b.kind == Kind.CAT) tailUp else 0f)
                 else buildLoaf(b, pose, mo, time, ch, breath, amp)
             HANG, DANGLE -> buildHang(b, pose, mo, time, ch, breath, amp, posture)
@@ -722,18 +723,39 @@ class AnimalRenderer {
                 // otters sit up with their little hands together at the chest
                 px = s * 0.035f; py = shoulderY + 0.07f
                 raised = true
-            } else if (posture == DANGLE && ang > 140f) {
+            } else if (posture == DANGLE && ang > 140f && pose.splay < 0.01f) {
                 // floating on a string, reaching for something: one paw stays up, out beside the head
-                px = s * 0.3f * ch; py = -1.0f
+                px = s * 0.28f * ch; py = -0.98f
                 raised = true
-            } else if (ang > 40f || ang < -20f || pose.holding || posture == DANGLE) {
-                // falling: paws flung out to the sides, never up behind the head
-                val aa = if (posture == DANGLE) ang.coerceIn(70f, 118f) else ang
-                val a = Math.toRadians(aa.toDouble()).toFloat()
+            } else if ((pose.holding && ang <= 40f) || ang < -20f) {
+                // paws come together in front of the chest round whatever they hold
+                val a = Math.toRadians(ang.coerceIn(-90f, 40f).toDouble()).toFloat()
                 val l = len * 0.92f + (if (side == -1) pose.armLenL else pose.armLenR) * 0.6f
                 px = sx0 + s * sin(a) * l
                 py = shoulderY + cos(a) * l
-                raised = py < shoulderY + len * 0.7f
+                raised = true
+            } else if (posture == DANGLE) {
+                if (pose.splay > 0.01f) {
+                    // falling: legs spread out and down like a little parachute, paws fluttering a touch
+                    val f = pose.splay.coerceIn(0f, 1f)
+                    val flutter = ((ang - 120f) / 40f).coerceIn(-1f, 1f) * 0.02f
+                    px = sx0 + s * (0.04f + 0.16f * f) * ch
+                    py = shoulderY + len * (0.9f - 0.34f * f) + flutter
+                } else {
+                    // picked up or carried: the front legs just hang, a little apart, and sway with the body
+                    val sway = ((ang - 15f) / 30f).coerceIn(-1f, 1f) * 0.012f + pose.legSwing * 0.25f
+                    px = sx0 + s * 0.012f + sway
+                    py = shoulderY + len * 0.94f
+                }
+                raised = true
+            } else if (ang > 40f) {
+                // a paw raised the way cats really do it: up in front, toward you, then beside the cheek,
+                // with the toe beans showing. Never a stiff leg swung out to the side.
+                val r = ((ang - 40f) / 125f).coerceIn(0f, 1f)
+                val e = r * r * (3f - 2f * r)
+                px = s * (0.1f + 0.165f * e) * ch
+                py = -0.08f - 0.52f * e
+                raised = true
             } else {
                 px = s * 0.086f * ch; py = -0.032f
                 raised = false
@@ -742,7 +764,8 @@ class AnimalRenderer {
             val lp = leg(sx0, shoulderY, px, py, w, w * 0.86f)
             // a resting front leg grows out of the chest: no hard outline, just the contour lines
             add(lp, legCol(b), if (raised) T_LEG else T_LEG + 20 + i, ink = raised)
-            val paw = if (raised) oval(px, py, 0.056f, 0.052f) else oval(px, py, 0.062f, 0.038f)
+            val near = if (raised && posture == SIT && !grip && ang > 40f) 1f + 0.22f * sin(((ang - 40f) / 125f).coerceIn(0f, 1f) * PI.toFloat()) else 1f
+            val paw = if (raised) oval(px, py, 0.056f * near, 0.052f * near) else oval(px, py, 0.062f, 0.038f)
             add(paw, pawCol(b, true), T_FOOT + 10 + i)
         }
     }
@@ -769,7 +792,7 @@ class AnimalRenderer {
         tail(b, pose, mo, time, ch, 0f, posture)?.let { add(it, tailColor(b), T_TAIL) }
         add(fb, bodyCol(b), T_BODY)
         // a pale tummy
-        if (!capy) {
+        if (!capy && look?.wears(Wear.SWEATER) != true) {
             val bel = path()
             rect.set(-w * 0.5f, top * 0.6f, w * 0.5f, -0.012f)
             bel.addOval(rect, Path.Direction.CW)
@@ -796,10 +819,18 @@ class AnimalRenderer {
                 add(leg(x0, top * 0.45f, x0, -0.03f, 0.1f, 0.09f), legCol(b), T_LEG + 20 + i, ink = false)
                 add(oval(x0, -0.03f, 0.058f, 0.032f), pawCol(b, true), T_FOOT + 10 + i)
             } else {
-                val a = Math.toRadians((if (up) ang else 20f).toDouble()).toFloat()
                 val sx0 = s * w * 0.42f; val sy0 = top * 0.62f
-                val px = if (up) sx0 + s * sin(a) * 0.16f else s * 0.075f
-                val py = if (up) sy0 + cos(a) * 0.16f else top * 0.74f
+                val px: Float; val py: Float
+                if (up && (ang < -20f || (pose.holding && ang <= 40f))) {
+                    // little hands together round what they hold
+                    val a = Math.toRadians(ang.coerceIn(-90f, 40f).toDouble()).toFloat()
+                    px = sx0 + s * sin(a) * 0.16f; py = sy0 + cos(a) * 0.16f
+                } else if (up) {
+                    // a little hand comes up beside the cheek
+                    val r = ((ang - 40f) / 125f).coerceIn(0f, 1f)
+                    val e = r * r * (3f - 2f * r)
+                    px = s * (0.075f + 0.225f * e); py = top * (0.74f + 0.28f * e)
+                } else { px = s * 0.075f; py = top * 0.74f }
                 legTop[i] = sx0; legTopY[i] = sy0; pawX[i] = px; pawY[i] = py; pawUp[i] = true
                 if (up) add(leg(sx0, sy0, px, py, 0.075f, 0.065f), legCol(b), T_LEG)
                 add(oval(px, py, 0.034f, 0.028f), if (ham) 0xFFF3B3B8.toInt() else pawCol(b, true), T_FOOT)
@@ -807,6 +838,43 @@ class AnimalRenderer {
         }
         val hy = if (posture == LOAF) top - 0.02f else top - (if (capy) 0.02f else 0.03f)
         head(b, pose, mo, time, mo.headX, hy + breath * 0.4f + mo.headY, tiltK * 12f)
+    }
+
+    // ---------------- capybaras: a calm pear with short sturdy legs and a big gentle head
+    private fun buildCapy(b: Breed, pose: Pose, mo: Motion, time: Float, breath: Float, amp: Float) {
+        val baby = b.head > 1.05f    // a baby: a shorter body under a bigger head
+        val k = (0.95f + 0.1f * b.chonk) * (if (baby) 0.94f else 1f)
+        val hip = 0.29f * k          // half-width at the haunches: the same family as the cats, never a box
+        val sh = 0.19f * k           // the shoulders are narrower, so the head reads as the widest thing
+        val top = if (baby) -0.44f else -0.52f
+        haunchW = hip
+        torsoTop = top
+        chestY = -0.34f
+        val body = path()
+        body.moveTo(-sh, top)
+        body.cubicTo(-sh * 1.2f, -0.4f, -hip * 0.98f, -0.3f, -hip, -0.15f)
+        body.cubicTo(-hip * 1.02f, -0.06f, -hip * 0.94f, -0.004f, -hip * 0.7f, 0f)
+        body.lineTo(hip * 0.7f, 0f)
+        body.cubicTo(hip * 0.94f, -0.004f, hip * 1.02f, -0.06f, hip, -0.15f)
+        body.cubicTo(hip * 0.98f, -0.3f, sh * 1.2f, -0.4f, sh, top)
+        body.cubicTo(sh * 0.5f, top - 0.05f, -sh * 0.5f, top - 0.05f, -sh, top)
+        body.close()
+        mx.setScale(1f + breath, 1f + breath * 0.7f, 0f, 0f)
+        body.transform(mx)
+        val fb = furry(body, amp, furStep(b), b.seed * 13 + 6, Mask { _, y, _, _ -> if (y > -0.03f) 0f else 0.55f }, lock = furLock(b))
+        bodyPath = fb
+        add(fb, bodyCol(b), T_BODY)
+        // hind feet tucked at the sides
+        for (side in intArrayOf(-1, 1)) {
+            val i = if (side == -1) 2 else 3
+            pawX[i] = side * hip * 0.72f; pawY[i] = -0.026f; pawUp[i] = false
+            add(oval(side * hip * 0.72f, -0.026f, 0.062f, 0.03f), pawCol(b, false), T_FOOT + 10 + i)
+        }
+        // short, sturdy front legs, a little apart
+        if (baby) frontLegs(b, pose, mo, 1.02f, -0.26f, 0.23f, 0.1f, SIT)
+        else frontLegs(b, pose, mo, 1.08f, -0.31f, 0.28f, 0.108f, SIT)
+        head(b, pose, mo, time, mo.headX, (if (baby) -0.53f else -0.6f) + breath * 0.35f + mo.headY, pose.lookX * 2f + tiltK * 12f)
+        if (groomK > 0.02f) groomPaw(b, time, 1.08f)
     }
 
     // ---------------- loafing / napping: legs tucked, a warm bread shape
@@ -890,7 +958,8 @@ class AnimalRenderer {
 
     // ---------------- walking, seen from the side (the head still looks at you)
     private fun buildWalk(b: Breed, pose: Pose, mo: Motion, time: Float, ch: Float, breath: Float, amp: Float) {
-        val legL = 0.24f * b.legs
+        // on a wall the legs bend and the body hugs it, the way a cat goes up a tree
+        val legL = 0.24f * b.legs * (1f - 0.3f * pose.headLevel)
         val half = 0.27f * b.long
         val th = 0.135f * (0.92f + 0.2f * b.chonk)
         val ty = -(legL + th * 0.9f)
@@ -930,7 +999,10 @@ class AnimalRenderer {
                 add(oval(fx + 0.012f, -0.022f - lift, 0.05f, 0.03f), if (far) Colors.darken(pawCol(b, !hind), 0.1f) else pawCol(b, !hind), T_FOOT + 10 + k)
             }
         }
-        head(b, pose, mo, time, half + 0.02f + mo.headX, ty - th - 0.13f - bob + mo.headY, -6f, 0.94f)
+        // on a wall the head comes forward over the shoulders and stays level, so the face looks at you upright
+        val lv = pose.headLevel
+        val level = -pose.tilt * pose.facing * lv
+        head(b, pose, mo, time, half + 0.02f + 0.07f * lv + mo.headX, ty - th - 0.13f + 0.1f * lv - bob + mo.headY, -6f * (1f - lv) + level, 0.94f)
     }
 
     // ------------------------------------------------------------------ tail
@@ -1054,13 +1126,14 @@ class AnimalRenderer {
     /** The head with its cheek ruff: three soft flicks of fur on each side below the eyes. */
     private fun headOutline(b: Breed, out: Path) {
         if (b.kind == Kind.CAPYBARA) {
-            // a gentle brick: flat on top, straight sides, a big blunt snout
+            // a soft long face: a rounded forehead, full cheeks, then a big blunt snout
             out.moveTo(0f, -hh)
-            out.cubicTo(hw * 0.7f, -hh, hw * 0.95f, -hh * 0.92f, hw * 0.97f, -hh * 0.45f)
-            out.cubicTo(hw * 1.0f, hh * 0.2f, hw * 0.98f, hh * 0.7f, hw * 0.78f, hh * 0.95f)
-            out.cubicTo(hw * 0.55f, hh * 1.14f, -hw * 0.55f, hh * 1.14f, -hw * 0.78f, hh * 0.95f)
-            out.cubicTo(-hw * 0.98f, hh * 0.7f, -hw * 1.0f, hh * 0.2f, -hw * 0.97f, -hh * 0.45f)
-            out.cubicTo(-hw * 0.95f, -hh * 0.92f, -hw * 0.7f, -hh, 0f, -hh)
+            out.cubicTo(hw * 0.62f, -hh, hw * 0.92f, -hh * 0.86f, hw * 0.97f, -hh * 0.36f)
+            out.cubicTo(hw * 1.02f, hh * 0.08f, hw * 1.0f, hh * 0.42f, hw * 0.9f, hh * 0.68f)
+            out.cubicTo(hw * 0.8f, hh * 0.98f, hw * 0.5f, hh * 1.1f, 0f, hh * 1.1f)
+            out.cubicTo(-hw * 0.5f, hh * 1.1f, -hw * 0.8f, hh * 0.98f, -hw * 0.9f, hh * 0.68f)
+            out.cubicTo(-hw * 1.0f, hh * 0.42f, -hw * 1.02f, hh * 0.08f, -hw * 0.97f, -hh * 0.36f)
+            out.cubicTo(-hw * 0.92f, -hh * 0.86f, -hw * 0.62f, -hh, 0f, -hh)
             out.close()
             return
         }
@@ -1197,7 +1270,7 @@ class AnimalRenderer {
         hScale = b.head * scale
         val flatK = if (b.flat > 0.5f) 1.05f else 1f
         when (b.kind) {
-            Kind.CAPYBARA -> { hw = 0.235f; hh = 0.2f }
+            Kind.CAPYBARA -> { hw = 0.208f; hh = 0.212f }
             Kind.OTTER -> { hw = 0.215f; hh = 0.165f }
             Kind.HAMSTER -> { hw = 0.25f; hh = 0.18f }
             Kind.DOG -> { hw = 0.235f * (0.94f + 0.12f * b.chonk) * flatK; hh = 0.19f * flatK }
@@ -1239,12 +1312,29 @@ class AnimalRenderer {
         if (fh !== hp) { val hs = path(); hp.transform(mx, hs); grew(head, hs, amp * 0.6f * 1.3f * hScale) }
         headPath = head
         add(head, headColor(b), T_HEAD)
+        if (b.yuzu) yuzu(pose)
 
         // hanging and folded ears sit in front, swinging a beat behind the head
         if (hangingEars(b)) for (side in intArrayOf(-1, 1)) {
             val flick = if (side == -1) flickL else flickR
             hangingEar(b, side, droop, flick, wig, mo, time)
         }
+    }
+
+    /** A yuzu balanced on top of the head, a leaf on top; it makes way for any hat. */
+    private fun yuzu(pose: Pose) {
+        val hat = pose.hat ?: look?.hat
+        if (hat != null && hat != Hat.NONE) return
+        headMatrix(0f, 0f, -hh * 1.0f)
+        val fruit = path(); oval(0f, -0.05f, 0.064f, 0.058f).transform(mx, fruit)
+        add(fruit, 0xFFF3A93B.toInt(), T_WEAR, grain = false)
+        val leaf = path()
+        leaf.moveTo(0f, -0.104f)
+        leaf.cubicTo(0.018f, -0.142f, 0.052f, -0.146f, 0.07f, -0.13f)
+        leaf.cubicTo(0.05f, -0.104f, 0.022f, -0.098f, 0f, -0.104f)
+        leaf.close()
+        val l2 = path(); leaf.transform(mx, l2)
+        add(l2, 0xFF6E9A4B.toInt(), T_WEAR, grain = false)
     }
 
     private fun standingEar(b: Breed, side: Int, droop: Float, flick: Float, wig: Float) {
@@ -1378,7 +1468,7 @@ class AnimalRenderer {
         // same job for far less (the tufts are a pixel or two)
         val clip = if (unitPx < 140f) p.edge ?: p.path!! else p.path!!
         when (p.tag) {
-            T_BODY -> bodyMarks(c, clip, b, posture)
+            T_BODY -> { bodyMarks(c, clip, b, posture); sweater(c, clip, posture) }
             T_HEAD -> {
                 c.save()
                 c.translate(hx, hy); c.rotate(hRot); c.scale(hScale, hScale)
@@ -1414,6 +1504,46 @@ class AnimalRenderer {
         line.strokeWidth = 0.012f
         var i = 0
         while (i + 3 < xs.size) { c.drawLine(xs[i], xs[i + 1], xs[i + 2], xs[i + 3], line); i += 4 }
+    }
+
+    /** A knitted holiday sweater: the coat's colour over the chest, a pale patterned band, a ribbed hem. */
+    private fun sweater(c: Canvas, body: Path, posture: Int) {
+        val sw = look?.worn(Wear.SWEATER) ?: return
+        c.save()
+        c.clipPath(body)
+        val rib = Colors.darken(sw.color, 0.16f)
+        val detail = unitPx > 60f
+        if (posture == WALK) {
+            // seen from the side: it covers the front of the body, the hem round the middle
+            val x0 = -haunchW * 0.12f
+            fill.color = sw.color; c.drawRect(x0, -2f, 2f, 1f, fill)
+            fill.color = rib; c.drawRect(x0, -2f, x0 + 0.04f, 1f, fill)
+            fill.color = sw.color2; c.drawRect(x0 + 0.1f, -2f, x0 + 0.16f, 1f, fill)
+            if (detail) { fill.color = sw.color; for (k in 0..6) c.drawPath(oval(x0 + 0.13f, torsoTop + k * 0.045f, 0.012f, 0.012f), fill) }
+        } else {
+            val hem = when (posture) { SIT -> -0.15f; LOAF -> -0.17f; else -> -0.3f }
+            fill.color = sw.color; c.drawRect(-2f, -2f, 2f, hem, fill)
+            fill.color = rib; c.drawRect(-2f, hem - 0.04f, 2f, hem, fill)
+            if (detail) {
+                line.color = Colors.darken(sw.color, 0.3f); line.strokeWidth = 0.008f
+                var x = -0.4f
+                while (x < 0.4f) { c.drawLine(x, hem - 0.036f, x, hem - 0.004f, line); x += 0.03f }
+            }
+            // the pale band across the chest, with little knitted diamonds
+            val by = if (posture == SIT || posture == LOAF) chestY + 0.02f else chestY + 0.04f
+            fill.color = sw.color2; c.drawRect(-2f, by - 0.035f, 2f, by + 0.035f, fill)
+            if (detail) {
+                fill.color = sw.color
+                var x = -0.36f
+                while (x < 0.4f) {
+                    val d = path()
+                    d.moveTo(x, by - 0.02f); d.lineTo(x + 0.018f, by); d.lineTo(x, by + 0.02f); d.lineTo(x - 0.018f, by); d.close()
+                    c.drawPath(d, fill)
+                    x += 0.06f
+                }
+            }
+        }
+        c.restore()
     }
 
     private fun bodyMarks(c: Canvas, body: Path, b: Breed, posture: Int) {
@@ -1494,7 +1624,7 @@ class AnimalRenderer {
     /** The chest ruff, laid over the tops of the front legs so they grow out of the fur. */
     private fun addBib(b: Breed, posture: Int) {
         val col = bibColor(b)
-        if (col == 0) return
+        if (col == 0 || look?.wears(Wear.SWEATER) == true) return
         val ry = when (posture) { LOAF -> 0.11f; SIT -> 0.165f; else -> 0.19f }
         val rx = 0.122f * (0.9f + 0.2f * b.chonk)
         val bp = path()
@@ -1798,13 +1928,13 @@ class AnimalRenderer {
         val fy = (pose.lookY * 0.012f).coerceIn(-0.016f, 0.016f)
         val flat = b.flat
         val ex = when (b.kind) {
-            Kind.CAPYBARA -> 0.118f
+            Kind.CAPYBARA -> 0.104f
             Kind.OTTER -> 0.088f
             Kind.HAMSTER -> 0.098f
             else -> (0.1f + 0.02f * flat) * (hw / 0.245f)
         }
         val ey = when (b.kind) {
-            Kind.CAPYBARA -> -hh * 0.4f + fy
+            Kind.CAPYBARA -> -hh * 0.3f + fy
             Kind.DOG -> -0.012f + fy
             Kind.OTTER -> -0.01f + fy
             else -> 0.008f + fy
@@ -2028,10 +2158,10 @@ class AnimalRenderer {
     // ---------------- capybaras: the calmest face in the world
     private fun capyNoseMouth(c: Canvas, b: Breed, pose: Pose, fx: Float, fy: Float, ink: Int, time: Float) {
         val x = fx * 0.6f
-        val sy = hh * 0.62f
-        // the big blunt snout: a slightly darker patch with two nostrils
-        fill.color = Colors.mix(b.base, b.dark, 0.22f)
-        c.drawPath(oval(x, sy, hw * 0.6f, hh * 0.3f), fill)
+        val sy = hh * 0.6f
+        // the big blunt snout: a slightly darker pad with two nostrils
+        fill.color = Colors.mix(b.base, b.dark, 0.24f)
+        c.drawPath(oval(x, sy + hh * 0.06f, hw * 0.66f, hh * 0.42f), fill)
         line.color = Colors.alpha(ink, 0.8f)
         line.strokeWidth = 0.012f
         for (s in intArrayOf(-1, 1)) {

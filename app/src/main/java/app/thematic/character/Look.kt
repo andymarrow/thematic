@@ -154,6 +154,8 @@ class Pose {
     var gripFront = 0        // -1/1: that gripping arm stays in front of the body (the near arm on a climb)
     var dangle = 0f          // 0..1 legs hang loose (hanging, floating, falling)
     var legSwing = 0f        // sideways lag of dangling legs (units)
+    var splay = 0f           // 0..1 animals: legs spread out like a little parachute (falling)
+    var headLevel = 0f       // 0..1 animals: the head stays level whatever the body does (walking up a wall)
     var wind = 0f            // capes & scarves trail this way (local x, -1..1)
     var windUp = 0f          // 0..1 capes lift (flying, falling)
 
@@ -166,6 +168,7 @@ class Pose {
         prop = Prop.NONE; propIcon = null; propText = null; propTint = 0
         hat = null; alpha = 1f; holding = false; shiver = 0f; sweat = 0f; dirt = 0f; chub = 0f
         gripL = false; gripR = false; gripFront = 0; dangle = 0f; legSwing = 0f; wind = 0f; windUp = 0f
+        splay = 0f; headLevel = 0f
     }
 
     fun copyFrom(o: Pose) {
@@ -178,6 +181,7 @@ class Pose {
         dirt = o.dirt; chub = o.chub
         gripL = o.gripL; gLX = o.gLX; gLY = o.gLY; gripR = o.gripR; gRX = o.gRX; gRY = o.gRY
         gripFront = o.gripFront; dangle = o.dangle; legSwing = o.legSwing; wind = o.wind; windUp = o.windUp
+        splay = o.splay; headLevel = o.headLevel
     }
 }
 

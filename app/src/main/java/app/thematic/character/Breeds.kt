@@ -85,6 +85,8 @@ data class Breed(
     val eyeSize: Float = 1f,
     /** a small seed so two cats of the same breed get different patches */
     val seed: Int = 1,
+    /** a little yuzu balanced on the head, the way capybaras wear them in the hot springs */
+    val yuzu: Boolean = false,
 )
 
 /** The breed book: every real animal the packs are made from. */
@@ -226,11 +228,11 @@ object BreedBook {
     val capybara = Breed(
         Kind.CAPYBARA, "Capybara", Coat.SHORT, Ears.ROUND, Tail.TINY, Fur.SOLID,
         base = c(0xFFA9754C), light = c(0xFFC79A72), dark = c(0xFF6E4A30), iris = c(0xFF2B2024), nose = c(0xFF3A2A26),
-        innerEar = c(0xFF7E563A), chonk = 0.9f, legs = 0.45f, long = 1.15f, fluff = 0.2f, eyeSize = 0.74f, seed = 101,
+        innerEar = c(0xFF7E563A), chonk = 0.9f, legs = 0.45f, long = 1.15f, fluff = 0.2f, eyeSize = 0.8f, seed = 101, yuzu = true,
     )
     val redPanda = Breed(
         Kind.RED_PANDA, "Red panda", Coat.FLUFFY, Ears.PANDA, Tail.RINGED, Fur.PANDA_FACE,
-        base = c(0xFFC8572C), light = c(0xFFFBF4EA), dark = c(0xFF3A2624), third = c(0xFFE9A86E), iris = c(0xFF2B2024),
+        base = c(0xFFC8572C), light = c(0xFFFBF4EA), dark = c(0xFF7A3524), third = c(0xFFE9A86E), iris = c(0xFF2B2024),
         nose = c(0xFF2A2226), innerEar = c(0xFF6E2E1C), chonk = 0.6f, fluff = 0.55f, seed = 103,
     )
     val hamster = Breed(
@@ -259,7 +261,7 @@ object BreedBook {
         name = "Sea otter", base = c(0xFF6B4A38), light = c(0xFFF1E6D6), dark = c(0xFF46302A), chonk = 0.75f, seed = 137,
     )
     val babyCapybara = capybara.copy(
-        name = "Capybara", base = c(0xFFB98A5E), dark = c(0xFF7A5436), head = 1.08f, chonk = 0.8f, eyeSize = 0.85f, seed = 139,
+        name = "Capybara", base = c(0xFFB98A5E), dark = c(0xFF7A5436), head = 1.1f, chonk = 0.75f, eyeSize = 0.92f, seed = 139, yuzu = false,
     )
 
     val critters = listOf(capybara, redPanda, hamster, otter, lopBunny)

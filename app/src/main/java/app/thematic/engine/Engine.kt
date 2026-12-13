@@ -594,6 +594,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             else -> {}
         }
         stepPaws(p, dt)
+        // animals rear up onto the wall in a quick, smooth turn instead of snapping round
+        if (p.mode == Mode.CLIMB && p.look.breed != null) p.wallLean += (-90f * p.climbSide - p.wallLean) * min(1f, dt * 12f)
+        else p.wallLean = 0f
 
         // act expiry & thinking
         if (p.actDur > 0f && p.actT >= p.actDur) { p.setAct(moodAct(p), 0f) }
@@ -1181,7 +1184,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun stepClimb(p: Pet, dt: Float) {
         val side = p.climbSide
         val hw = halfW(p)
-        val gap = hw + 0.14f * p.size
+        val gap = if (p.look.breed != null) WALL_PIVOT * p.size + 1f * dp else hw + 0.14f * p.size
         val bodyX = if (side < 0) gap else world.width - gap
         p.x += (bodyX - p.x) * min(1f, dt * 8f)
         p.facing = side.toFloat()
@@ -2658,15 +2661,22 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             }
             Mode.FALL -> {
                 // tumbling: arms and legs flailing, spinning with the roll
-                po.armL = 120f + sin(t * 18f) * 40f; po.armR = 120f + cos(t * 18f) * 40f
-                po.walk = t * 16f; po.walkAmt = 0.8f; po.dangle = 0.5f
+                po.armL = 125f + sin(t * 10f) * 25f; po.armR = 125f + cos(t * 10f) * 25f
+                po.walk = t * 12f; po.walkAmt = 0.8f; po.dangle = 0.5f
                 po.eyes = if (p.bounces > 2) Eyes.DIZZY else Eyes.WIDE; po.mouth = Mouth.OPEN
                 po.tilt = Math.toDegrees(p.ang.toDouble()).toFloat()
+                if (p.look.breed != null) {
+                    // an animal in the air spreads its legs and keeps its feet under it; it only rocks
+                    po.splay = 1f
+                    po.tilt = sin(p.ang) * 24f
+                    po.armL = 120f + sin(t * 7f) * 30f; po.armR = 120f + cos(t * 7f) * 30f
+                }
                 po.pivotY = center
                 holdable = false
             }
             Mode.DRAG -> {
                 po.armL = 15f + sin(t * 9f) * 15f; po.armR = 15f + cos(t * 9f) * 15f
+                if (p.look.breed != null) { po.armL = 15f + sin(t * 2.4f) * 12f; po.armR = 15f + cos(t * 2.4f) * 12f }
                 po.walk = t * 14f; po.walkAmt = 0.9f; po.dangle = 0.7f
                 po.legSwing = (-p.swingV * 0.03f).coerceIn(-0.1f, 0.1f)
                 po.tilt = -Math.toDegrees(p.swing.toDouble()).toFloat()
@@ -2676,7 +2686,20 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 if (p.pull) { po.squash = p.squash - 0.12f; po.eyes = Eyes.WIDE; po.mouth = Mouth.WAVY }
                 holdable = false
             }
-            Mode.CLIMB -> {
+            Mode.CLIMB -> if (p.look.breed != null) {
+                // a real animal walks straight up the edge: feet on the wall, head up, face turned to you.
+                // The legs step in time with each surge, the way a cat goes up a tree.
+                po.facing = p.climbSide.toFloat()
+                po.tilt = p.wallLean
+                po.pivotY = WALL_PIVOT
+                po.walkAmt = 1f
+                po.walk = p.walkPhase * 5.8f
+                po.headLevel = 1f
+                po.lookY = -0.5f; po.lookX = 0.3f
+                po.eyes = Eyes.OPEN; po.mouth = Mouth.CAT
+                po.squash = p.squash * 0.5f + (if (p.climbU > 0.4f) 0.05f * sin((p.climbU - 0.4f) / 0.6f * PI.toFloat()) else 0f)
+                holdable = false
+            } else {
                 // upright against the edge, leaning in, looking up; feet scrabble for grip
                 // lean into the edge; stretch long on the reach, bunch up at the top of each pull
                 val u = p.climbU
@@ -2902,6 +2925,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             po.lift += p.meetLift
         }
 
+        if (p.mode == Mode.CLIMB && p.look.breed != null) {
+            po.walkAmt = 1f; po.dangle = 0f; po.legsHidden = false; po.tilt = p.wallLean
+            po.armL = 18f; po.armR = 18f; po.lift = 0f
+        }
         // hold props when we can, otherwise they show in a bubble (see draw)
         if (p.actProp != Prop.NONE && holdable && p.act != Act.IDLE) {
             po.prop = p.actProp; po.propIcon = p.actIcon; po.propText = p.actText; po.propTint = p.actTint
@@ -2926,7 +2953,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             }
             if (p.mode == Mode.FLOAT && p.flyCape) { po.windUp = max(po.windUp, 0.85f); if (abs(po.wind) < 0.3f) po.wind = -0.6f }
         }
-        pinPaws(p, po, freeR)
+        if (!(p.mode == Mode.CLIMB && p.look.breed != null)) pinPaws(p, po, freeR)
         po.alpha = 1f
     }
 
@@ -3152,6 +3179,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     companion object {
         /** The animation clock wraps every hour: one invisible hiccup an hour instead of days of drift. */
         const val ANIM_WRAP = 3600.0
+        /** An animal walking up the screen's edge turns about its middle, this high above its feet (units). */
+        const val WALL_PIVOT = 0.3f
         /** Walk cycles are sines of whole multiples of the phase, so 64 full turns wrap seamlessly. */
         val WALK_WRAP = (2.0 * PI * 64.0).toFloat()
 
