@@ -124,7 +124,7 @@ fun PersonalityAndFriends(member: Member, tint: Color) {
         Text("Lately", style = Type.h3, color = Ink.ink)
         if (lines.isEmpty()) {
             Text(
-                if (s.atHome != AtHome.FREE) "Drop them next to a friend on your home screen (or next to someone they can't stand) and see what happens. It all shows up here."
+                if (s.atHome != AtHome.FREE) "Drag one onto a friend on your home screen (or onto someone they can't stand) and see what happens. It all shows up here."
                 else "Nothing yet. Leave them roaming on your home screen and check back.",
                 style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 4.dp),
             )

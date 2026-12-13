@@ -13,6 +13,7 @@ import app.thematic.engine.Anchor
 import app.thematic.engine.AnchorKind
 import app.thematic.engine.AtHome
 import app.thematic.engine.Engine
+import app.thematic.engine.Mode
 import app.thematic.engine.Social
 import app.thematic.engine.Together
 import app.thematic.engine.World
@@ -27,6 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.hypot
 import kotlin.random.Random
 
 /**
@@ -154,13 +156,16 @@ class TogetherTest {
         var t = 0f
         while (t < 600f) { e.step(1f / 30f); t += 1f / 30f }
         assertTrue("two playful cats found something to do in 10 minutes ($stories)", stories >= 2)
-        // and spots mode keeps them put
+        // on their spots they mostly stay put: a visit now and then, then straight back up
         val s = Engine(world(), noIcons)
+        s.config = Engine.Config(atHome = AtHome.SPOTS)
         s.setSquad(listOf(Packs.member("midnight.ginger")!! to Spot.BATTERY, Packs.member("midnight.mochi")!! to Spot.CLOCK))
         var n = 0
         s.onTogether = { _, _, _, _, _ -> n++ }
         t = 0f
         while (t < 300f) { s.step(1f / 30f); t += 1f / 30f }
-        assertEquals("no meet-ups on their spots", 0, n)
+        assertTrue("on their spots they only pop down now and then ($n in 5 min)", n in 1..2)
+        while (t < 360f && (s.meet != null || s.pets.any { it.mode != Mode.PERCH || it.travel })) { s.step(1f / 30f); t += 1f / 30f }
+        for (p in s.pets) assertTrue("${p.member.name} is back on its spot", hypot(p.x - p.homeX, p.y - p.homeY) < 30f * 2.75f)
     }
 }

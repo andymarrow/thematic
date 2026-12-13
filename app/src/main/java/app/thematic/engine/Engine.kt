@@ -1588,6 +1588,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             p.setAct(Act.GIGGLE, 0.9f)
             return
         }
+        // dropped right onto someone: the two of them get together (whatever their spots)
+        if (l < 1600f * dp) someoneUnder(p)?.let { q -> if (pairUp(p, q, vx * k, vy * k)) return }
         // dropped gently onto an app: icon sitters move in there, roamers visit for a while
         if (l < 900f * dp && world.onHomeScreen && (p.spot == Spot.APPS || p.spot == Spot.ROAM || config.atHome == AtHome.FREE)) {
             val ic = world.appIcons.firstOrNull { ic ->
@@ -1725,19 +1727,86 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun canMeet(p: Pet) = p.mode == Mode.PERCH && !p.travel && p.vis >= 1f && p.recover <= 0f && !p.snapBack &&
         p.meet == null && !p.stranded && p !== keyboardPet && p.getUp <= 0f && p.balloon <= 0f
 
-    /** Free roam: now and then a friend comes over to play. */
+    /**
+     * Now and then a friend comes over to play. In free roam that's often; on their spots it's every few
+     * minutes: they pop down from the battery or the clock, see someone (usually someone they have a
+     * story with, good or bad), and go back up.
+     */
     private fun maybeMeet(p: Pet): Boolean {
-        if (meet != null || clock < nextMeetAt || !roamAllowed(p) || !canMeet(p)) return false
+        if (meet != null || clock < nextMeetAt || !meetAllowed(p) || !canMeet(p) || !spontaneousMeets) return false
         if (world.keyboardTop != null || tiltHeld) return false
         var best: Pet? = null; var bestScore = -1f
         for (q in pets) {
-            if (q === p || !roamAllowed(q) || !canMeet(q)) continue
+            if (q === p || !meetAllowed(q) || !canMeet(q)) continue
             // people with a story together (good or bad) find each other more often than strangers do
             val s = bondOf(p.id, q.id) + Random.nextFloat() * 60f + (if (tieOf(p.id, q.id) != null) 35f else 0f)
             if (s > bestScore) { bestScore = s; best = q }
         }
         val q = best ?: return false
         return startMeet(p, q, null, forced = false)
+    }
+
+    /** Tests that check where everyone sits can switch the spontaneous visits off. */
+    var spontaneousMeets = true
+
+    /**
+     * "Get together" from the app: the two with the strongest story (best friends, or beef) who are out
+     * on the home screen meet right now. False if nobody's free (or there's only one of them).
+     */
+    fun getTogether(): Boolean {
+        if (pins != null || world.keyboardTop != null || tiltHeld) return false
+        meet?.let { endMeet(it, null) }
+        val ready = pets.filter { meetAllowed(it) && it.mode != Mode.HIDDEN && it.mode != Mode.DRAG && it.vis >= 0.9f && it.homeValid }
+        if (ready.size < 2) return false
+        var best: Pair<Pet, Pet>? = null; var bestScore = -1f
+        for (i in ready.indices) for (j in i + 1 until ready.size) {
+            val a = ready[i]; val b = ready[j]
+            val sc = when (tieOf(a.id, b.id)) {
+                Tie.BEST_FRIENDS, Tie.BEEF -> 100f; Tie.FAMILY, Tie.RIVALS -> 80f; Tie.FRIENDS, Tie.MENTOR -> 60f; null -> 20f
+            } + Random.nextFloat() * 50f
+            if (sc > bestScore) { bestScore = sc; best = a to b }
+        }
+        val (a, b) = best ?: return false
+        for (p in listOf(a, b)) { p.stranded = false; p.recover = 0f; p.getUp = 0f; p.balloon = 0f; p.snapBack = false }
+        return startMeet(a, b, kindFor(a, b), forced = true)
+    }
+
+    /** What two people do when you put them together: their story decides (beef never hugs). */
+    private fun kindFor(a: Pet, b: Pet): Together? = when (tieOf(a.id, b.id)) {
+        Tie.BEEF -> if (Random.nextFloat() < 0.75f) Together.SCUFFLE else Together.CHAT
+        Tie.RIVALS -> listOf(Together.FOOTBALL, Together.DANCE, Together.SCUFFLE).random()
+        Tie.BEST_FRIENDS, Tie.FAMILY -> listOf(Together.HUG, Together.HUG, Together.COOK, Together.COFFEE).random()
+        Tie.FRIENDS -> listOf(Together.HIGHFIVE, Together.CHAT, Together.FOOTBALL, Together.TAG).random()
+        Tie.MENTOR -> Together.CHAT
+        null -> null
+    }
+
+    /** Whoever the dropped one was let go on top of (any stance: hanging, sitting, walking). */
+    private fun someoneUnder(p: Pet): Pet? {
+        val pcy = p.y - bodyH(p) * 0.5f
+        var best: Pet? = null; var bd = Float.MAX_VALUE
+        for (q in pets) {
+            if (q === p || q.mode == Mode.HIDDEN || q.mode == Mode.DRAG || q.vis < 0.5f || q.meetHidden) continue
+            val d = hypot(q.x - p.x, q.y - bodyH(q) * 0.5f - pcy)
+            if (d < (halfW(p) + halfW(q)) * 1.25f + 14f * dp && d < bd) { bd = d; best = q }
+        }
+        return best
+    }
+
+    /** Dropped right onto someone: they notice at once, and on the home screen the two get together. */
+    private fun pairUp(p: Pet, q: Pet, vx: Float, vy: Float): Boolean {
+        touched(q)
+        lastNotice = clock
+        notice(q, p, strong = true)
+        fx.burst(FxKind.SPARK, (p.x + q.x) / 2f, min(p.y - bodyH(p), q.y - bodyH(q)), fx.d(10f * dp), 5, 160f * dp)
+        if (pins != null || !meetAllowed(p) || !meetAllowed(q) || world.keyboardTop != null || tiltHeld) return false
+        meet?.let { endMeet(it, null) }
+        q.stranded = false; q.recover = 0f; q.getUp = 0f; q.balloon = 0f; q.snapBack = false
+        p.stranded = false
+        if (!startMeet(p, q, kindFor(p, q), forced = true)) return false
+        fall(p, vx * 0.2f, min(vy, 0f) * 0.2f)
+        note?.invoke("paired ${p.member.name}+${q.member.name}")
+        return true
     }
 
     /** Previews and tests: two friends on screen do something together right now. */
@@ -1797,7 +1866,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (story != null) {
             onTogether?.invoke(m.a, m.b, m.kind, story, m.good)
             val chatty = listOf(m.a, m.b).count { it.member.personality == Personality.PLAYFUL || it.member.personality == Personality.ENERGETIC }
-            nextMeetAt = clock + (70f + Random.nextFloat() * 70f) * (1f - 0.2f * chatty) * (if (config.atHome == AtHome.FREE) 1f else 1.5f)
+            // free roam: a minute or two; on their spots they mostly stay put, so a visit every few minutes
+            nextMeetAt = clock + if (config.atHome == AtHome.FREE) (70f + Random.nextFloat() * 70f) * (1f - 0.2f * chatty)
+                else (120f + Random.nextFloat() * 120f) * (1f - 0.1f * chatty)
         } else nextMeetAt = clock + 20.0
     }
 

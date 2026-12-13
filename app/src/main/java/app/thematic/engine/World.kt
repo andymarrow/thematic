@@ -26,7 +26,7 @@ enum class InApps(val title: String, val blurb: String) {
 
 /** What the squad does on the home screen. */
 enum class AtHome(val title: String, val blurb: String) {
-    SPOTS("Stay on their spots", "Battery, clock and app-icon buddies stay put and play where they are"),
+    SPOTS("Stay on their spots", "Battery, clock and app-icon buddies stay put, and pop down now and then to see a friend"),
     FREE("Free roam", "They wander your home screen, hop across your apps and meet up to play football, cook, hug and more"),
 }
 

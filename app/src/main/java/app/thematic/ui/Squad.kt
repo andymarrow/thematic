@@ -512,6 +512,15 @@ internal fun ToggleRow(emoji: String, label: String, on: Boolean, onChange: (Boo
     }
 }
 
+/**
+ * "Get together" on the real phone: the two with the best story meet. If they're still popping out
+ * when it plays (nobody free yet), it waits its turn again, a few times.
+ */
+internal fun togetherPoke(tries: Int = 4): (app.thematic.system.Stage) -> Unit = { st ->
+    if (!st.engine.getTogether() && tries > 0) Bridge.poke(togetherPoke(tries - 1))
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun TestCard(running: Boolean) {
     val ctx = LocalContext.current
@@ -536,16 +545,26 @@ private fun TestCard(running: Boolean) {
             style = Type.small, color = if (nudge) Ink.accent else Ink.soft,
         )
         SpacerH(10.dp)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val tests = listOf<Pair<String, (app.thematic.system.Stage) -> Unit>>(
-                "💌 Message" to { it.event(PhoneEvent.Notification("com.whatsapp", "WhatsApp", AppCategory.MESSAGING)) },
-                "🔌 Charge" to { it.event(PhoneEvent.PowerConnected) },
-                "📳 Shake" to { it.event(PhoneEvent.Shake) },
-                "🍪 Snack" to { Bridge.feedAll() },
-                "⏰ Chime" to { it.event(PhoneEvent.Hour(12)) },
-                "👋 Hi" to { it.event(PhoneEvent.Unlocked) },
+        // every poke in sight (no sideways scrolling to find the rest)
+        val tests = listOf<Pair<String, (app.thematic.system.Stage) -> Unit>>(
+            "🤝 Get together" to togetherPoke(),
+            "💌 Message" to { it.event(PhoneEvent.Notification("com.whatsapp", "WhatsApp", AppCategory.MESSAGING)) },
+            "🔌 Charge" to { it.event(PhoneEvent.PowerConnected) },
+            "📳 Shake" to { it.event(PhoneEvent.Shake) },
+            "🍪 Snack" to { Bridge.feedAll() },
+            "⏰ Chime" to { it.event(PhoneEvent.Hour(12)) },
+            "👋 Hi" to { it.event(PhoneEvent.Unlocked) },
+        )
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, f) in tests) Chip(label, false) { poke(f) }
+        }
+        SpacerH(12.dp)
+        Row(Modifier.fillMaxWidth().clip(Shapes.r(16)).background(Ink.card.copy(alpha = 0.7f)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("👆", style = Type.h3); SpacerW(10.dp)
+            Text(
+                "Or do it yourself: on your home screen, drag one character and drop it onto another. Friends hug or play, rivals compete, and the ones with beef... you'll see.",
+                style = Type.small, color = Ink.ink,
             )
-            items(tests) { (label, f) -> Chip(label, false) { poke(f) } }
         }
     }
 }

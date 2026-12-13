@@ -19,6 +19,7 @@ import app.thematic.system.Bridge
 import app.thematic.system.Stage
 import org.junit.Assert.assertEquals
 import org.junit.After
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -270,6 +271,18 @@ class StageSmokeTest {
         run(4000)
         assertEquals("both pokes played", 0, Bridge.pendingPokes())
         assertTrue("the message was delivered", Store.stats.value.notifications > before)
+        // "Get together": back in the app, tap it, go home, and two of them meet up
+        Store.appInFront.value = true
+        stage.onForeground(ctx.packageName)
+        run(1500)
+        Bridge.poke(app.thematic.ui.togetherPoke())
+        Store.appInFront.value = false
+        stage.onForeground("launcher")
+        stage.onScan(AnchorScanner.Result(status, true, sb.toInt(), icons, null, true, "launcher"))
+        var met: app.thematic.engine.Meet? = null
+        for (i in 0 until 400) { run(16); if (stage.engine.meet != null) { met = stage.engine.meet; break } }
+        println("SMOKE get together -> ${met?.a?.member?.name}+${met?.b?.member?.name} ${met?.kind} pending=${Bridge.pendingPokes()}")
+        assertNotNull("tapping Get together brings two of them together on the home screen", met)
         stage.stop()
     }
 
