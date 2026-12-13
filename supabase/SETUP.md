@@ -17,6 +17,7 @@ It takes about 20 minutes. Nothing here costs money on the free plan.
 3. Do the same with [`battle.sql`](battle.sql) (it needs `collect.sql` first).
 
 You can run both files again whenever they change in an update. They never delete anything.
+Always run them in that order: `collect.sql` first, then `battle.sql`.
 
 To check it worked: **Table Editor**, pick the `private` schema in the schema menu, and you'll see
 `profiles`, `creatures`, `species`, `friends`, `trades` and the rest.
@@ -102,3 +103,7 @@ export const SUPABASE_KEY = 'sb_publishable_xxxxxxxxxxxxxxxx'
   Google Play also asks for a web page where people can ask for deletion; the website has one at `delete.html`.
 - **Odds** live in `collect.sql` (`open_box`). If you change them, change the numbers the app shows too
   (`app/src/main/java/app/thematic/character/Wilds.kt`, `Odds`).
+- **Creatures and powers** are made in the app (`Wilds.kt`, `battle/Battle.kt`). The lists in `collect.sql` and
+  `battle.sql` are copies; the app's tests say when they're out of step and write the new lines for you.
+- **Battles** are played by the server from its own dice; the phone only shows them. A player can battle 40 times
+  a day, and the first win after 20 hours gives a free box. Friendly battles between friends give nothing.

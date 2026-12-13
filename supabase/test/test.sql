@@ -126,7 +126,8 @@ select t.ok((select bool_and(found = (select count(*) from private.creatures c w
 select t.ok((select count(distinct serial) = count(*) from private.creatures where kind = 'wild.toffee'),
             'serials are unique');
 select t.ok((select count(distinct c.kind) from private.creatures c join private.species s using (kind)
-             join private.profiles p on p.id = c.owner where p.handle = 'bob' and s.tier >= 1) = 14,
+             join private.profiles p on p.id = c.owner where p.handle = 'bob' and s.tier >= 1)
+             = (select count(*) from private.species where tier >= 1),
             'every rare, epic and secret found');
 reset role;
 update private.profiles set boxes = 0 where handle = 'bob';

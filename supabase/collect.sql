@@ -21,8 +21,20 @@ create table if not exists private.species (
   kind    text primary key,
   tier    smallint not null check (tier between 0 and 3),
   enabled boolean not null default true,
-  found   integer not null default 0          -- how many have ever been found (serial numbers)
+  found   integer not null default 0,         -- how many have ever been found (serial numbers)
+  -- what it brings to a battle (battle.sql)
+  element text not null default 'star',
+  pep     smallint not null default 100,
+  pow10   smallint not null default 250,
+  pace    smallint not null default 50,
+  move    text not null default 'pounce'
 );
+-- for a database made before battles
+alter table private.species add column if not exists element text not null default 'star';
+alter table private.species add column if not exists pep smallint not null default 100;
+alter table private.species add column if not exists pow10 smallint not null default 250;
+alter table private.species add column if not exists pace smallint not null default 50;
+alter table private.species add column if not exists move text not null default 'pounce';
 
 create table if not exists private.profiles (
   id           uuid primary key references auth.users (id) on delete cascade,
@@ -107,16 +119,61 @@ revoke all on all tables in schema private from public, anon, authenticated;
 revoke all on all sequences in schema private from public, anon, authenticated;
 
 -- ───────────────────────────── creatures ─────────────────────────────
--- Keep in step with Wilds.kt (a test in the app checks this list).
+-- Made from Wilds.kt and Battle.kt: WildsSqlTest in the app checks it and writes the new list when it changes.
 
-insert into private.species (kind, tier) values
-  ('wild.toffee', 0), ('wild.smudge', 0), ('wild.pretzel', 0), ('wild.inky', 0), ('wild.hazel', 0),
-  ('wild.domino', 0), ('wild.button', 0), ('wild.otis', 0), ('wild.acorn', 0), ('wild.clem', 0),
-  ('wild.glimmer', 1), ('wild.wisp', 1), ('wild.splash', 1), ('wild.posy', 1),
-  ('wild.icicle', 1), ('wild.cinder', 1), ('wild.gale', 1), ('wild.drizzle', 1),
-  ('wild.skye', 2), ('wild.halo', 2), ('wild.nyx', 2), ('wild.squall', 2),
-  ('wild.nimbus', 3), ('wild.marigold', 3)
-on conflict (kind) do update set tier = excluded.tier;
+-- creatures:begin
+insert into private.species (kind, tier, element, pep, pow10, pace, move) values
+  ('wild.toffee', 0, 'ember', 96, 258, 52, 'pounce'),
+  ('wild.smudge', 0, 'breeze', 96, 258, 53, 'pounce'),
+  ('wild.pretzel', 0, 'zap', 104, 252, 52, 'romp'),
+  ('wild.inky', 0, 'star', 104, 252, 53, 'romp'),
+  ('wild.hazel', 0, 'bloom', 95, 252, 53, 'thump'),
+  ('wild.domino', 0, 'zap', 95, 252, 54, 'thump'),
+  ('wild.button', 0, 'frost', 92, 250, 56, 'puff'),
+  ('wild.otis', 0, 'splash', 100, 252, 54, 'splash'),
+  ('wild.acorn', 0, 'splash', 112, 236, 48, 'chill'),
+  ('wild.clem', 0, 'breeze', 104, 252, 49, 'romp'),
+  ('wild.kip', 0, 'ember', 104, 252, 49, 'romp'),
+  ('wild.maple', 0, 'bloom', 98, 255, 51, 'stand'),
+  ('wild.flurry', 0, 'frost', 95, 252, 55, 'thump'),
+  ('wild.pebble', 0, 'star', 96, 258, 54, 'pounce'),
+  ('wild.glimmer', 1, 'star', 92, 250, 55, 'glow'),
+  ('wild.wisp', 1, 'star', 104, 252, 51, 'glow'),
+  ('wild.splash', 1, 'splash', 100, 252, 54, 'bubbles'),
+  ('wild.posy', 1, 'bloom', 95, 252, 57, 'bloom'),
+  ('wild.icicle', 1, 'frost', 96, 258, 51, 'frost'),
+  ('wild.cinder', 1, 'ember', 98, 255, 51, 'sparks'),
+  ('wild.gale', 1, 'breeze', 104, 252, 51, 'breeze'),
+  ('wild.drizzle', 1, 'splash', 112, 236, 47, 'rain'),
+  ('wild.mochi', 1, 'ember', 112, 236, 48, 'heal'),
+  ('wild.nutmeg', 1, 'breeze', 104, 252, 49, 'echo'),
+  ('wild.waffle', 1, 'zap', 104, 252, 50, 'lift'),
+  ('wild.clover', 1, 'bloom', 104, 252, 51, 'clover'),
+  ('wild.flicker', 1, 'ember', 96, 258, 54, 'fireflies'),
+  ('wild.moss', 1, 'bloom', 95, 252, 57, 'quake'),
+  ('wild.parsnip', 1, 'frost', 96, 258, 51, 'charm'),
+  ('wild.dumpling', 1, 'zap', 104, 252, 50, 'shield'),
+  ('wild.skye', 2, 'breeze', 96, 258, 55, 'fly'),
+  ('wild.halo', 2, 'ember', 104, 252, 49, 'fly'),
+  ('wild.nyx', 2, 'star', 96, 258, 52, 'blink'),
+  ('wild.squall', 2, 'zap', 104, 252, 51, 'thunder'),
+  ('wild.velvet', 2, 'star', 96, 258, 53, 'vanish'),
+  ('wild.wren', 2, 'bloom', 95, 252, 56, 'teleport'),
+  ('wild.truffle', 2, 'ember', 104, 252, 53, 'giant'),
+  ('wild.tumble', 2, 'bloom', 92, 250, 54, 'tiny'),
+  ('wild.biscuit', 2, 'breeze', 104, 252, 50, 'zoom'),
+  ('wild.marble', 2, 'splash', 96, 258, 53, 'copies'),
+  ('wild.noodle', 2, 'zap', 104, 252, 52, 'stretch'),
+  ('wild.hopscotch', 2, 'frost', 104, 252, 53, 'float'),
+  ('wild.cobble', 2, 'bloom', 96, 258, 51, 'stone'),
+  ('wild.nimbus', 3, 'zap', 104, 252, 52, 'thunder'),
+  ('wild.marigold', 3, 'bloom', 96, 258, 55, 'fly'),
+  ('wild.comet', 3, 'star', 104, 252, 50, 'starfall'),
+  ('wild.whimsy', 3, 'star', 96, 258, 53, 'shapeshift'),
+  ('wild.sorrel', 3, 'frost', 98, 255, 53, 'still')
+on conflict (kind) do update set tier = excluded.tier, element = excluded.element, pep = excluded.pep,
+  pow10 = excluded.pow10, pace = excluded.pace, move = excluded.move;
+-- creatures:end
 
 -- ───────────────────────────── helpers ─────────────────────────────
 
