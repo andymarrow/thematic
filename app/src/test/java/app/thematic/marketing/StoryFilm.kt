@@ -66,6 +66,7 @@ class StoryFilm {
         fun pet(e: Engine, n: String): Pet = e.pets.first { it.member.name == n }
         val rex = pet(a, "Rex"); val lily = pet(a, "Lily")
         val start = Engine::class.java.getDeclaredMethod("startMeet", Pet::class.java, Pet::class.java, Together::class.java, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        val goHome = Engine::class.java.getDeclaredMethod("goHome", Pet::class.java).apply { isAccessible = true }
         val wrap = Engine::class.java.getDeclaredMethod("after", Meet::class.java, Float::class.javaPrimitiveType, String::class.java).apply { isAccessible = true }
 
         val cues = StringBuilder()
@@ -112,7 +113,12 @@ class StoryFilm {
                 a.meet?.let { wrap.invoke(a, it, 0.1f, "played") }
             }
             val all = a.pets + b.pets
-            if (back >= 0 && home < 0 && t > back + 0.6f && a.meet == null && b.meet == null &&
+            // the scramble: once the get-togethers have wrapped up, everyone heads straight home
+            if (back >= 0 && home < 0 && t > back + 0.25f && t < back + 0.4f) {
+                for ((e, p) in a.pets.map { a to it } + b.pets.map { b to it })
+                    if (hypot(p.x - p.homeX, p.y - p.homeY) > 14f * w.dp && !p.travel) goHome.invoke(e, p)
+            }
+            if (back >= 0 && home < 0 && t > back + 1.5f && a.meet == null && b.meet == null &&
                 all.all { it.mode == Mode.PERCH && !it.travel && hypot(it.x - it.homeX, it.y - it.homeY) < 14f * w.dp }) { home = t; cue("home", t) }
             if (back >= 0 && home < 0 && t > back + 9f) { home = t; cue("home", t) }   // never wait forever
             if (home >= 0 && hi < 0 && t > home + 0.3f) { hi = t; cue("hi", t); a.onEvent(PhoneEvent.Unlocked); b.onEvent(PhoneEvent.Unlocked) }
@@ -122,7 +128,7 @@ class StoryFilm {
             val fm = football
             val target = when {
                 hi >= 0 || (back >= 0 && t > back + 0.4f) -> Cam(540f, 1150f, 0.70f)
-                party >= 0 -> Cam(540f, floor - 380f, 1.0f)
+                party >= 0 -> Cam(540f, floor - 300f / 1.15f, 1.15f)
                 kickAt >= 0 && t < kickAt + 1.1f && fm != null -> Cam(fm.bx, floor - 200f, 1.5f)
                 kickAt >= 0 && dance != null -> Cam(dance.cx, floor - 240f / 1.9f, 1.9f)
                 fm != null -> Cam(fm.cx, floor - 200f, 1.6f)
