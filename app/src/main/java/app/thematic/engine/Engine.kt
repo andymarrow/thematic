@@ -101,6 +101,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** Preview mode: loop one move forever (the "Moves" gallery). */
     var demo: Demo? = null
 
+    /** On a stage (a battle): nobody does anything of their own accord, only what they're told. */
+    var staged = false
+    /** Wear the wardrobe and the season's outfits (off on a stage, where each shows its own look). */
+    var dressUp = true
+
     class Demo(val act: Act, val prop: Prop = Prop.NONE, val text: String? = null, val tint: Int = 0)
 
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22000000 }
@@ -119,7 +124,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         pets.clear()
         members.forEachIndexed { i, (m, spot) ->
             val p = old[m.id] ?: Pet(m, i).also { it.mode = Mode.HIDDEN; it.vis = 0f; it.appearDelay = i * 0.09f }
-            p.member = m; p.look = dress(m); p.spot = spot
+            p.member = m; p.look = if (dressUp) dress(m) else m.look; p.spot = spot
             pets.add(p)
         }
         lastPlan = -1
@@ -130,7 +135,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Put everyone's current outfit on (the wardrobe or the season changed). */
     fun redress() {
-        for (p in pets) p.look = dress(p.member)
+        for (p in pets) p.look = if (dressUp) dress(p.member) else p.member.look
         dressSeen = dressVersion
     }
 
@@ -194,6 +199,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     private fun halfW(p: Pet, size: Float = p.size) = renderer.bodyWidth(p.look.species) * size * 0.5f
     private fun bodyH(p: Pet, size: Float = p.size) = renderer.bodyHeight(p.look.species) * size
+    /** How tall a creature's body is drawn right now, gifts included (for things placed around it). */
+    fun heightOf(p: Pet) = bodyH(p) * p.giftScale
+    fun widthOf(p: Pet) = halfW(p) * 2f * p.giftScale
 
     // ------------------------------------------------------------------
     // Planning: where does each character live right now?
@@ -617,7 +625,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         demo?.let { d -> if (p.act != d.act && p.mode == Mode.PERCH && p.recover <= 0f) p.setAct(d.act, 5f, d.prop, null, d.text, d.tint) }
         if (p.recover > 0f) p.recover -= dt
         p.think -= dt
-        if (demo == null && p.meet == null && p.think <= 0f && p.mode == Mode.PERCH && p.recover <= 0f && !p.travel && !p.snapBack) {
+        if (!staged && demo == null && p.meet == null && p.think <= 0f && p.mode == Mode.PERCH && p.recover <= 0f && !p.travel && !p.snapBack) {
             if (p.actDur <= 0f || p.act == Act.IDLE) think(p)
             p.think = thinkDelay(p)
         }
