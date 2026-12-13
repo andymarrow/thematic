@@ -73,6 +73,7 @@ private fun caption(card: ShareCard): String = when (card) {
         Win.LEVEL -> "${card.member.name} reached level ${card.value} #floofs"
         Win.BEST_FRIENDS -> "${card.member.name} & ${card.other?.name} are best friends #floofs"
     }
+    is ShareCard.Collection -> "${card.found} of ${card.total} found. I'm @${card.handle} in Floofs #floofs"
 }
 
 /**

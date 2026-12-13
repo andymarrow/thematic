@@ -354,7 +354,7 @@ private fun AccountCard() {
                 ToyButton("Sign out", Modifier.weight(1f), height = 46.dp, color = Ink.cream, textColor = Ink.ink) {
                     scope.launch { runCatching { app.thematic.net.Account.signOut() } }
                 }
-                ToyButton("Delete", Modifier.weight(1f), height = 46.dp, color = Ink.cream, textColor = Ink.accentText) { leaving = true }
+                ToyButton("Delete account", Modifier.weight(1f), height = 46.dp, color = Ink.cream, textColor = Ink.accentText) { leaving = true }
             }
             if (leaving) {
                 SpacerH(14.dp)

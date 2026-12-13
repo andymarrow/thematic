@@ -67,6 +67,12 @@ sealed class ShareCard {
         override val file get() = "floofs-${win.name.lowercase()}-$value"
     }
 
+    /** Someone's collection: their name, how many they've found, and their six best. [best] pairs each
+     *  creature with its tier's colour; [tiers] counts what they have of each tier, commonest first. */
+    data class Collection(val handle: String, val best: List<Pair<Member, Int>>, val found: Int, val total: Int, val tiers: List<Pair<String, Int>>, val colors: List<Int>) : ShareCard() {
+        override val file get() = "floofs-$handle"
+    }
+
     /** One of a floof's memories, as a polaroid. */
     data class Keepsake(val member: Member, val memory: Memory, val time: Long) : ShareCard() {
         override val file get() = "floofs-${member.name}-${memory.id}"
@@ -112,6 +118,7 @@ class CardPainter(private val fonts: CardFonts = CardFonts.fallback) {
                 c.drawBitmap(img, cr.left, cr.top + cr.height() * 0.02f, null)
             }
             is ShareCard.Achievement -> achievement(c, card, size)
+            is ShareCard.Collection -> collection(c, card, size)
         }
         grain(c, size)
         return bmp
@@ -199,6 +206,64 @@ class CardPainter(private val fonts: CardFonts = CardFonts.fallback) {
         text(c, together, pr.right - 40f, fy, fonts.bold, 26f, alpha(INK, 0.5f), align = Paint.Align.RIGHT)
         c.restore()
         if (story) text(c, "1 of $total to collect in Floofs", size.w / 2f, top + ch + 132f, fonts.bold, 30f, alpha(INK, 0.5f), spacing = 0.04f)
+    }
+
+    // ------------------------------------------------------------------ a collection
+
+    private fun collection(c: Canvas, card: ShareCard.Collection, size: CardSize) {
+        val accent = card.best.firstOrNull()?.second ?: 0xFF9C8F82.toInt()
+        c.drawColor(Colors.mix(accent, PAPER, 0.86f))
+        val story = size == CardSize.STORY
+        val cw = 900f; val ch = 1340f
+        val scale = if (story) 1f else 1220f / ch
+        val left = (size.w - cw * scale) / 2f
+        val top = if (story) 330f else (size.h - ch * scale) / 2f
+        if (story) {
+            text(c, "MY COLLECTION", size.w / 2f, 200f, fonts.bold, 30f, alpha(INK, 0.55f), spacing = 0.22f)
+            text(c, "${card.found} of ${card.total} found", size.w / 2f, 282f, fonts.display, 68f, INK)
+        }
+        c.save()
+        c.translate(left, top)
+        c.scale(scale, scale)
+        fill.color = accent
+        r.set(0f, 0f, cw, ch); c.drawRoundRect(r, 56f, 56f, fill)
+        val pr = RectF(26f, 26f, cw - 26f, ch - 26f)
+        fill.color = CREAM; c.drawRoundRect(pr, 34f, 34f, fill)
+        // who, and how far along
+        text(c, "@${card.handle}", pr.left + 40f, pr.top + 104f, fonts.display, fit("@${card.handle}", fonts.display, 76f, pr.width() - 300f), INK, align = Paint.Align.LEFT)
+        text(c, "${card.found}/${card.total}", pr.right - 40f, pr.top + 100f, fonts.display, 56f, alpha(INK, 0.5f), align = Paint.Align.RIGHT)
+        // the six best, two rows of three
+        val gx = pr.left + 34f; val gy = pr.top + 150f
+        val gap = 18f
+        val tw = (pr.width() - 68f - gap * 2) / 3f; val th = 404f
+        for (i in 0 until 6) {
+            val col = i % 3; val row = i / 3
+            val box = RectF(gx + col * (tw + gap), gy + row * (th + gap), gx + col * (tw + gap) + tw, gy + row * (th + gap) + th)
+            val got = card.best.getOrNull(i)
+            fill.color = if (got != null) Colors.mix(got.second, CREAM, 0.84f) else alpha(INK, 0.04f)
+            c.drawRoundRect(box, 26f, 26f, fill)
+            if (got == null) continue
+            val (m, tc) = got
+            drawMember(c, m, Pose().apply { blush = 0.8f; eyes = Eyes.HAPPY; mouth = Mouth.SMILE }, box.centerX(), box.bottom - 74f, 250f, tw - 36f, dressed = false)
+            text(c, m.name, box.centerX(), box.bottom - 24f, fonts.bold, fit(m.name, fonts.bold, 32f, tw - 30f), INK)
+            fill.color = tc; c.drawCircle(box.left + 26f, box.top + 26f, 9f, fill)
+        }
+        // how many of each
+        var y = gy + th * 2 + gap + 96f
+        line.color = alpha(INK, 0.12f); line.strokeWidth = 3f
+        c.drawLine(pr.left + 40f, y - 66f, pr.right - 40f, y - 66f, line)
+        val cols = card.tiers.size.coerceAtLeast(1)
+        val colW = (pr.width() - 80f) / cols
+        card.tiers.forEachIndexed { i, (label, n) ->
+            val cx = pr.left + 40f + colW * (i + 0.5f)
+            text(c, "$n", cx, y, fonts.display, 64f, card.colors.getOrElse(i) { INK })
+            text(c, label.uppercase(), cx, y + 44f, fonts.bold, 24f, alpha(INK, 0.55f), spacing = 0.12f)
+        }
+        y += 44f
+        val fy = pr.bottom - 38f
+        mark(c, pr.left + 40f, fy, 38f, Colors.mix(accent, INK, 0.3f), Paint.Align.LEFT)
+        text(c, "${card.total} to find", pr.right - 40f, fy, fonts.bold, 26f, alpha(INK, 0.5f), align = Paint.Align.RIGHT)
+        c.restore()
     }
 
     private fun number(m: Member): Pair<Int, Int> {
@@ -545,8 +610,8 @@ class CardPainter(private val fonts: CardFonts = CardFonts.fallback) {
      * [m] drawn as big as fits in [maxW]×[maxH], centred on [x], standing on [feetY]: every kind of
      * floof comes out the same size on a card, whatever its hat or tail.
      */
-    private fun drawMember(c: Canvas, m: Member, pose: Pose, x: Float, feetY: Float, maxH: Float, maxW: Float = maxH, shadowCol: Int = alpha(INK, 0.1f)) {
-        val look = Engine.dress(m)
+    private fun drawMember(c: Canvas, m: Member, pose: Pose, x: Float, feetY: Float, maxH: Float, maxW: Float = maxH, shadowCol: Int = alpha(INK, 0.1f), dressed: Boolean = true) {
+        val look = if (dressed) Engine.dress(m) else m.look
         val b = bounds(look, pose)
         val s = min(maxH / b.height(), maxW / b.width())
         val px = x - b.centerX() * s

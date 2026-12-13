@@ -222,12 +222,13 @@ private fun CollectHome(me: Account.Me) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(span = { GridItemSpan(3) }) {
-            Column(Modifier.statusBarsPadding().padding(top = 18.dp, start = 6.dp, end = 6.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(hd("Collect"), style = Type.hero, color = Ink.ink, modifier = Modifier.weight(1f))
-                    Text("${owned.size} of ${Wilds.all.size}", style = Type.h3, color = Ink.soft)
+            val share = LocalShare.current
+            Row(Modifier.statusBarsPadding().padding(top = 18.dp, start = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(hd("Collect"), style = Type.hero, color = Ink.ink)
+                    Text("@${me.handle} · ${owned.size} of ${Wilds.all.size}", style = Type.body, color = Ink.soft)
                 }
-                Text("@${me.handle}", style = Type.small, color = Ink.soft)
+                if (owned.isNotEmpty()) ShareButton { share(collectionCard(me.handle ?: "", mine)) }
             }
         }
         item(span = { GridItemSpan(3) }) { BoxCard(me) }
@@ -250,6 +251,15 @@ private fun CollectHome(me: Account.Me) {
             }
         }
     }
+}
+
+/** Your collection as a picture to post: your name, how many, and your six best. */
+fun collectionCard(handle: String, mine: List<Account.Owned>): app.thematic.share.ShareCard.Collection {
+    val best = mine.groupBy { it.kind }.values.map { copies -> copies.maxWith(compareBy({ it.form }, { it.gold })) }
+        .sortedWith(compareByDescending<Account.Owned> { it.tier }.thenByDescending { it.gold }.thenByDescending { it.form })
+        .take(6).mapNotNull { c -> Wilds.preview(c.kind, c.form, c.gold)?.let { m -> m to (c.wild?.tier?.color ?: Tier.COMMON.color) } }
+    val tiers = Tier.entries.map { t -> t.label to mine.filter { it.tier == t.ordinal }.distinctBy { it.kind }.size }
+    return app.thematic.share.ShareCard.Collection(handle, best, mine.distinctBy { it.kind }.size, Wilds.all.size, tiers, Tier.entries.map { it.color })
 }
 
 @Composable
@@ -351,9 +361,9 @@ private fun WildTile(w: Wild, best: Account.Owned?, copies: Int, onClick: () -> 
             WildFace(w.id, best?.form ?: 1, best?.gold ?: false, 84, hidden = !have)
             if (!have) Text("?", style = Type.h2, color = Ink.soft, modifier = Modifier.align(Alignment.Center))
             if (copies > 1) Tag("×$copies", Ink.strong, Ink.onStrong, Modifier.align(Alignment.TopEnd))
-            if (best?.gold == true) Box(Modifier.align(Alignment.TopStart).padding(4.dp).size(10.dp).clip(CircleShape).background(Color(0xFFE7B84C)))
+            if (best?.gold == true) Text("★", style = Type.body, color = Color(0xFFD9A21E), modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp))
         }
-        Text(if (have) w.name else "?", style = Type.small, color = if (have) Ink.ink else Ink.soft, maxLines = 1)
+        Text(if (have) w.name else " ", style = Type.small, color = Ink.ink, maxLines = 1)
     }
 }
 
@@ -366,15 +376,16 @@ fun GiftBox(modifier: Modifier, ribbon: Color, lid: Float = 0f) {
         drawRoundRect(edge, Offset(w * 0.14f, h * 0.42f), Size(w * 0.72f, h * 0.5f), CornerRadius(w * 0.06f))
         drawRoundRect(body, Offset(w * 0.14f, h * 0.42f), Size(w * 0.72f, h * 0.46f), CornerRadius(w * 0.06f))
         drawRect(ribbon, Offset(w * 0.44f, h * 0.42f), Size(w * 0.12f, h * 0.5f))
-        // the lid: lifts and tips when it opens
+        // the lid: lifts, tips and is gone as the box opens
         val ly = h * 0.3f - lid * h * 0.5f
-        rotate(-28f * lid, Offset(w * 0.5f, ly + h * 0.07f)) {
-            drawRoundRect(edge, Offset(w * 0.08f, ly + h * 0.02f), Size(w * 0.84f, h * 0.14f), CornerRadius(w * 0.05f))
-            drawRoundRect(body, Offset(w * 0.08f, ly), Size(w * 0.84f, h * 0.14f), CornerRadius(w * 0.05f))
-            drawRect(ribbon, Offset(w * 0.44f, ly), Size(w * 0.12f, h * 0.16f))
-            drawCircle(ribbon, w * 0.1f, Offset(w * 0.38f, ly - h * 0.04f))
-            drawCircle(ribbon, w * 0.1f, Offset(w * 0.62f, ly - h * 0.04f))
-            drawCircle(edge, w * 0.05f, Offset(w * 0.5f, ly - h * 0.01f))
+        val a = (1f - lid * 1.4f).coerceIn(0f, 1f)
+        if (a > 0f) rotate(-28f * lid, Offset(w * 0.5f, ly + h * 0.07f)) {
+            drawRoundRect(edge, Offset(w * 0.08f, ly + h * 0.02f), Size(w * 0.84f, h * 0.14f), CornerRadius(w * 0.05f), alpha = a)
+            drawRoundRect(body, Offset(w * 0.08f, ly), Size(w * 0.84f, h * 0.14f), CornerRadius(w * 0.05f), alpha = a)
+            drawRect(ribbon, Offset(w * 0.44f, ly), Size(w * 0.12f, h * 0.16f), alpha = a)
+            drawCircle(ribbon, w * 0.1f, Offset(w * 0.38f, ly - h * 0.04f), alpha = a)
+            drawCircle(ribbon, w * 0.1f, Offset(w * 0.62f, ly - h * 0.04f), alpha = a)
+            drawCircle(edge, w * 0.05f, Offset(w * 0.5f, ly - h * 0.01f), alpha = a)
         }
     }
 }
