@@ -70,7 +70,8 @@ def main():
         for text, a, b in LINES:
             k = ramp(t, a, b)
             if k > 0:
-                pill(d, text, cap, CY, k)
+                # close-ups: under the action, in the empty wallpaper; wide shots: at the top
+                pill(d, text, cap, 1300 if a < 8 else CY, k)
         k = ramp(t, 14.7, 99)
         if k > 0:
             pill(d, "Floofs", big, 300, k, fill=GOLD)

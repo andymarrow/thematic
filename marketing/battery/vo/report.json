@@ -272,32 +272,32 @@
   ]
  },
  "end": {
-  "text": "Floofs. Tiny friends that live on your phone.",
+  "text": "Flewfs. Tiny friends that live on your phone.",
   "kept": 0,
   "dur": 2.6,
   "takes": [
    {
-    "score": 11.6,
+    "score": 8.48,
     "heard": "Floofs,  tiny  friends  that  live  on  your  phone.",
-    "err": 0.0,
+    "err": 0.125,
     "rate": 3.48,
     "tail": 0.0,
     "melody": 4.0,
     "take": 0
    },
    {
-    "score": 11.6,
+    "score": 8.48,
     "heard": "Floofs,  tiny  friends  that  live  on  your  phone.",
-    "err": 0.0,
+    "err": 0.125,
     "rate": 3.48,
     "tail": 0.0,
     "melody": 4.0,
     "take": 1
    },
    {
-    "score": 11.6,
+    "score": 8.48,
     "heard": "Floofs,  tiny  friends  that  live  on  your  phone.",
-    "err": 0.0,
+    "err": 0.125,
     "rate": 3.48,
     "tail": 0.0,
     "melody": 4.0,

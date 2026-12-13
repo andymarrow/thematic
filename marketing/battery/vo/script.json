@@ -11,6 +11,6 @@
     {"id": "but", "text": "But whatever you do,", "at": 8.15, "speed": 1.05},
     {"id": "shake", "text": "don't shake your phone.", "at": 9.45, "speed": 1.0},
     {"id": "home", "text": "Now they have to walk all the way home.", "at": 11.3, "speed": 1.05},
-    {"id": "end", "text": "Floofs. Tiny friends that live on your phone.", "at": 14.4, "speed": 0.95}
+    {"id": "end", "text": "Flewfs. Tiny friends that live on your phone.", "at": 14.4, "speed": 0.95}
   ]
 }
