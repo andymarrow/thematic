@@ -10,3 +10,6 @@ captures/
 app/screenshots/
 *.apk
 marketing/out/
+marketing/**/*.wav
+marketing/**/vo/takes/
+marketing/**/vo/lines/

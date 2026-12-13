@@ -1,0 +1,308 @@
+{
+ "hook": {
+  "text": "My phone hit eight percent.",
+  "kept": 0,
+  "dur": 1.62,
+  "takes": [
+   {
+    "score": 5.83,
+    "heard": "My  phone  hit  8  percent.",
+    "err": 0.2,
+    "rate": 3.79,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 5.83,
+    "heard": "My  phone  hit  8  percent.",
+    "err": 0.2,
+    "rate": 3.79,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 5.83,
+    "heard": "My  phone  hit  8  percent.",
+    "err": 0.2,
+    "rate": 3.79,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ },
+ "hang": {
+  "text": "And Biscuit is barely hanging on.",
+  "kept": 0,
+  "dur": 1.81,
+  "takes": [
+   {
+    "score": 11.26,
+    "heard": "and  biscuit  is  barely  hanging  on.",
+    "err": 0.0,
+    "rate": 3.61,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 11.26,
+    "heard": "and  biscuit  is  barely  hanging  on.",
+    "err": 0.0,
+    "rate": 3.61,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 11.26,
+    "heard": "and  biscuit  is  barely  hanging  on.",
+    "err": 0.0,
+    "rate": 3.61,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ },
+ "plug": {
+  "text": "Plug it in.",
+  "kept": 0,
+  "dur": 0.94,
+  "takes": [
+   {
+    "score": 9.59,
+    "heard": "Plug  it  in.",
+    "err": 0.0,
+    "rate": 4.29,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 9.59,
+    "heard": "Plug  it  in.",
+    "err": 0.0,
+    "rate": 4.29,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 9.59,
+    "heard": "Plug  it  in.",
+    "err": 0.0,
+    "rate": 4.29,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ },
+ "party": {
+  "text": "Power party!",
+  "kept": 0,
+  "dur": 0.96,
+  "takes": [
+   {
+    "score": 11.8,
+    "heard": "Power  Party",
+    "err": 0.0,
+    "rate": 2.86,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 11.8,
+    "heard": "Power  Party",
+    "err": 0.0,
+    "rate": 2.86,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 11.8,
+    "heard": "Power  Party",
+    "err": 0.0,
+    "rate": 2.86,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ },
+ "msg": {
+  "text": "New message? Patches brings it over.",
+  "kept": 0,
+  "dur": 2.15,
+  "takes": [
+   {
+    "score": 11.8,
+    "heard": "New  message,  patches  brings  it  over.",
+    "err": 0.0,
+    "rate": 3.06,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 11.8,
+    "heard": "New  message,  patches  brings  it  over.",
+    "err": 0.0,
+    "rate": 3.06,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 11.8,
+    "heard": "New  message,  patches  brings  it  over.",
+    "err": 0.0,
+    "rate": 3.06,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ },
+ "but": {
+  "text": "But whatever you do,",
+  "kept": 0,
+  "dur": 1.19,
+  "takes": [
+   {
+    "score": 10.3,
+    "heard": "But  whatever  you  do.",
+    "err": 0.0,
+    "rate": 4.0,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 10.3,
+    "heard": "But  whatever  you  do.",
+    "err": 0.0,
+    "rate": 4.0,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 10.3,
+    "heard": "But  whatever  you  do.",
+    "err": 0.0,
+    "rate": 4.0,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ },
+ "shake": {
+  "text": "don't shake your phone.",
+  "kept": 0,
+  "dur": 1.19,
+  "takes": [
+   {
+    "score": 8.94,
+    "heard": "Don't  shake  your  phone.",
+    "err": 0.0,
+    "rate": 4.55,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 8.94,
+    "heard": "Don't  shake  your  phone.",
+    "err": 0.0,
+    "rate": 4.55,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 8.94,
+    "heard": "Don't  shake  your  phone.",
+    "err": 0.0,
+    "rate": 4.55,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ },
+ "home": {
+  "text": "Now they have to walk all the way home.",
+  "kept": 0,
+  "dur": 1.94,
+  "takes": [
+   {
+    "score": 7.22,
+    "heard": "Now  they  have  to  walk  all  the  way  home.",
+    "err": 0.0,
+    "rate": 5.23,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 7.22,
+    "heard": "Now  they  have  to  walk  all  the  way  home.",
+    "err": 0.0,
+    "rate": 5.23,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 7.22,
+    "heard": "Now  they  have  to  walk  all  the  way  home.",
+    "err": 0.0,
+    "rate": 5.23,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ },
+ "end": {
+  "text": "Floofs. Tiny friends that live on your phone.",
+  "kept": 0,
+  "dur": 2.6,
+  "takes": [
+   {
+    "score": 11.6,
+    "heard": "Floofs,  tiny  friends  that  live  on  your  phone.",
+    "err": 0.0,
+    "rate": 3.48,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 0
+   },
+   {
+    "score": 11.6,
+    "heard": "Floofs,  tiny  friends  that  live  on  your  phone.",
+    "err": 0.0,
+    "rate": 3.48,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 1
+   },
+   {
+    "score": 11.6,
+    "heard": "Floofs,  tiny  friends  that  live  on  your  phone.",
+    "err": 0.0,
+    "rate": 3.48,
+    "tail": 0.0,
+    "melody": 4.0,
+    "take": 2
+   }
+  ]
+ }
+}

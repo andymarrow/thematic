@@ -1,0 +1,56 @@
+[
+ {
+  "t": 0.15,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/hook.wav",
+  "id": "hook",
+  "end": 1.771
+ },
+ {
+  "t": 1.55,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/hang.wav",
+  "id": "hang",
+  "end": 3.363
+ },
+ {
+  "t": 3.05,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/plug.wav",
+  "id": "plug",
+  "end": 3.989
+ },
+ {
+  "t": 4.05,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/party.wav",
+  "id": "party",
+  "end": 5.01
+ },
+ {
+  "t": 5.75,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/msg.wav",
+  "id": "msg",
+  "end": 7.905
+ },
+ {
+  "t": 8.15,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/but.wav",
+  "id": "but",
+  "end": 9.345
+ },
+ {
+  "t": 9.45,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/shake.wav",
+  "id": "shake",
+  "end": 10.645
+ },
+ {
+  "t": 11.3,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/home.wav",
+  "id": "home",
+  "end": 13.241
+ },
+ {
+  "t": 14.4,
+  "file": "/home/user/thematic/marketing/battery/vo/lines/end.wav",
+  "id": "end",
+  "end": 17.003
+ }
+]
