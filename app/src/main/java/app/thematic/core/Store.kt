@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** One character in the user's squad and the spot it lives in. */
-data class SquadSlot(val memberId: String, val spot: Spot) {
+data class SquadSlot(val memberId: String, val spot: Spot, val app: String? = null) {
     val member: Member? get() = Packs.member(memberId)
 }
 
@@ -57,6 +57,7 @@ data class Settings(
     fun engineConfig() = Engine.Config(
         scale = scale, inApps = inApps, atHome = atHome,
         disabled = disabled, favorites = favorites,
+        homeApps = squad.mapNotNull { sl -> sl.app?.takeIf { sl.spot == Spot.APPS }?.let { sl.memberId to it } }.toMap(),
     )
 }
 
@@ -106,9 +107,10 @@ object Store {
     private fun load(): Settings = Settings(
         packId = sp.getString("pack", null),
         squad = sp.getString("squad", "")!!.split('|').mapNotNull { s ->
-            val i = s.indexOf('@'); if (i <= 0) return@mapNotNull null
-            val spot = runCatching { Spot.valueOf(s.substring(i + 1)) }.getOrNull() ?: return@mapNotNull null
-            SquadSlot(s.substring(0, i), spot).takeIf { it.member != null }
+            // "member@SPOT" or "member@SPOT@app.package"
+            val parts = s.split('@'); if (parts.size < 2 || parts[0].isEmpty()) return@mapNotNull null
+            val spot = runCatching { Spot.valueOf(parts[1]) }.getOrNull() ?: return@mapNotNull null
+            SquadSlot(parts[0], spot, parts.getOrNull(2)?.takeIf { it.isNotBlank() }).takeIf { it.member != null }
         },
         live = sp.getBoolean("live", false),
         scale = sp.getFloat("scale2", 1f),
@@ -148,7 +150,7 @@ object Store {
         if (n.outfits != was.outfits || n.seasonal != was.seasonal) Engine.dressVersion++
         sp.edit()
             .putString("pack", n.packId)
-            .putString("squad", n.squad.joinToString("|") { "${it.memberId}@${it.spot.name}" })
+            .putString("squad", n.squad.joinToString("|") { "${it.memberId}@${it.spot.name}" + (it.app?.let { a -> "@$a" } ?: "") })
             .putBoolean("live", n.live)
             .putFloat("scale2", n.scale)
             .putString("inApps", n.inApps.name)

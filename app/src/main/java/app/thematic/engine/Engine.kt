@@ -47,6 +47,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val atHome: AtHome = AtHome.SPOTS,
         val disabled: Set<Act> = emptySet(),
         val favorites: List<String> = DEFAULT_FAVORITES,
+        /** Who has their own app to sit on (member id → package), picked on the squad page. */
+        val homeApps: Map<String, String> = emptyMap(),
     )
 
     val renderer = CharacterRenderer()
@@ -394,6 +396,17 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.homeSize = size
         p.perch = Perch.SIT
         var icon = world.appIcons.firstOrNull { it.id == p.iconId }
+        // their own app is on this page: that's where they sit (whoever is borrowing it moves over)
+        val own = config.homeApps[p.id]?.let { pkg -> world.appIcons.firstOrNull { it.pkg == pkg } }
+        if (own != null && icon?.id != own.id) {
+            p.iconId?.let { used.remove(it) }
+            icon = own
+            used.remove(own.id)
+        } else if (icon != null && icon !== own && ownerOf(icon) != null) {
+            // sitting on somebody else's app: give it back
+            used.remove(icon.id)
+            icon = null
+        }
         // our icon left the screen (page swipe): stay in the same grid cell if the new page has an
         // icon there, so they ride along with the page instead of vanishing or leaping
         // (also when it lost track of the icon's id but was sitting on one: a shake, a missed read)
@@ -404,7 +417,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 ?.takeIf { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) < 40f * dp }
         }
         if (icon == null || (icon.id in used && icon.id != p.iconId)) {
-            val free = world.appIcons.filter { it.id !in used }
+            val free = world.appIcons.filter { it.id !in used && ownerOf(it) == null }
             icon = config.favorites.firstNotNullOfOrNull { f -> free.firstOrNull { it.pkg == f } }
                 ?: free.getOrNull((p.index * 3) % max(1, free.size))
         }
@@ -415,6 +428,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.homeY = icon.rect.top + 5f * dp
         p.homeSurf = Surf.ICON; p.homeId = icon.id
         p.homeValid = true
+    }
+
+    /** Whose own app this icon is (someone in the squad who lives on app icons picked it), if anyone's. */
+    private fun ownerOf(ic: Anchor): String? {
+        if (config.homeApps.isEmpty()) return null
+        for ((id, pkg) in config.homeApps) if (pkg == ic.pkg && pets.any { it.id == id && it.spot == Spot.APPS }) return id
+        return null
     }
 
     private fun planFloor(p: Pet) {

@@ -4,10 +4,13 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
@@ -117,14 +121,18 @@ fun SquadScreen(onBrowse: () -> Unit) {
                 }
             }
             SpacerH(22.dp)
-            SectionTitle("The gang", sub = "Tap a spot to move them · up to 6 friends")
+            SectionTitle("The gang", sub = "Pick where each one lives on your phone · up to 6 friends")
             SpacerH(10.dp)
+            if (settings.atHome == app.thematic.engine.AtHome.FREE) {
+                FreeRoamNote()
+                SpacerH(10.dp)
+            }
         }
         // a live phone that stays in view while you move people around
         stickyHeader(key = "strip") { SquadStrip(settings) }
         items(settings.squad, key = { it.memberId }) { slot ->
             val m = slot.member ?: return@items
-            SlotCard(m, slot)
+            SlotCard(m, slot, settings.squad)
             SpacerH(10.dp)
         }
         item {
@@ -170,7 +178,7 @@ private fun SquadStrip(settings: Settings) {
         if (Ink.dark) 0xFF141A2A.toInt() else 0xFFB8C6FF.toInt(),
     )
     rig.mock.strip = true
-    androidx.compose.runtime.SideEffect { rig.engine.config = rig.engine.config.copy(scale = settings.scale) }
+    androidx.compose.runtime.SideEffect { rig.engine.config = rig.engine.config.copy(scale = settings.scale, homeApps = settings.engineConfig().homeApps) }
     Column(Modifier.fillMaxWidth().background(Ink.cream).padding(bottom = 10.dp)) {
         Box(
             Modifier.fillMaxWidth().height(200.dp).themedEdge(Shapes.r(30), emphasis = true).clip(Shapes.r(30))
@@ -187,7 +195,7 @@ private fun SquadStrip(settings: Settings) {
                 },
             )
         }
-        Text("Live preview · tap a spot below and watch them move", style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+        Text("Live preview · change where they live below and watch them move", style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
     }
 }
 
@@ -226,13 +234,49 @@ private fun EmptySquad(onBrowse: () -> Unit) {
     }
 }
 
+/** Free roam overrides the spots: say so where people pick them, with a way back. */
 @Composable
-private fun SlotCard(m: Member, slot: SquadSlot) {
+private fun FreeRoamNote() {
+    Row(
+        Modifier.fillMaxWidth().clip(Shapes.r(20)).background(Ink.sun.copy(alpha = 0.22f)).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("🐾", style = Type.h3); SpacerW(10.dp)
+        Column(Modifier.weight(1f)) {
+            Text("Free roam is on", style = Type.h3, color = Ink.ink)
+            Text("Everyone wanders wherever they like, so the spots below are only where they start.", style = Type.small, color = Ink.soft)
+            SpacerH(8.dp)
+            Chip("Keep them in their spots", false, color = Ink.accent) {
+                Store.update { it.copy(atHome = app.thematic.engine.AtHome.SPOTS) }
+            }
+        }
+    }
+}
+
+/** What to call where someone lives: "Battery", or the app they picked ("Instagram"). */
+private fun placeName(slot: SquadSlot, label: (String) -> String?): String =
+    if (slot.spot == Spot.APPS && slot.app != null) label(slot.app) ?: slot.spot.label else slot.spot.label
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SlotCard(m: Member, slot: SquadSlot, squad: List<SquadSlot>) {
     val density = LocalDensity.current.density
+    val ctx = LocalContext.current
+    val apps = remember { app.thematic.core.InstalledApps.get(ctx) }
     val pack = Packs.all.first { p -> p.members.any { it.id == m.id } }
     val engine = rememberPinnedEngine("slot-${m.id}", listOf(m), 46f)
+    var open by remember { mutableStateOf(false) }
+    // after picking, the chooser folds away: keep this card in view instead of the list jumping on
+    val bring = remember { BringIntoViewRequester() }
+    var folded by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(folded) {
+        // the live phone sticks over the top of the list: ask for room above the card as well
+        if (folded > 0) { kotlinx.coroutines.delay(120); bring.bringIntoView(androidx.compose.ui.geometry.Rect(0f, -250f * density, 10f, 150f * density)) }
+    }
+    val tint = Color(pack.glow)
     Column(
-        Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(24)).animateContentSize(),
+        Modifier.fillMaxWidth().bringIntoViewRequester(bring)
+            .themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(24)).animateContentSize(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(92.dp).background(pack.tint().copy(alpha = if (Ink.dark) 0.18f else 0.35f))) {
@@ -249,13 +293,129 @@ private fun SlotCard(m: Member, slot: SquadSlot) {
                 contentAlignment = Alignment.Center,
             ) { Text("✕", style = Type.small, color = Ink.soft) }
         }
-        LazyRow(contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(Spot.entries) { sp ->
-                Chip("${sp.emoji} ${sp.label}", slot.spot == sp, color = Color(pack.glow)) {
-                    Store.update { s -> s.copy(squad = s.squad.map { if (it.memberId == m.id) it.copy(spot = sp) else it }) }
-                }
-            }
+        // where they live: one big, obvious button that opens every choice
+        Row(
+            Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth().clip(Shapes.r(18))
+                .background(if (open) tint.copy(alpha = 0.22f) else Ink.cream).squishy { if (open) folded++; open = !open }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Lives on", style = Type.small, color = Ink.soft)
+            SpacerW(10.dp)
+            Text("${slot.spot.emoji} ${placeName(slot) { apps.label(it) }}", style = Type.h3, color = Ink.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (open) "Done" else "Change", style = Type.small, color = Ink.accent)
         }
+        if (open) {
+            SpotChooser(m, slot, squad, tint, apps) { closeNow -> if (closeNow) { open = false; folded++ } }
+        }
+    }
+}
+
+/** Every place someone can live, as big tiles with who's there already; app icons can pick an app. */
+@Composable
+private fun SpotChooser(m: Member, slot: SquadSlot, squad: List<SquadSlot>, tint: Color, apps: app.thematic.core.InstalledApps, picked: (close: Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) {
+        Text("Where should ${m.name} live?", style = Type.h3, color = Ink.ink)
+        SpacerH(8.dp)
+        for (row in Spot.entries.chunked(2)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (sp in row) {
+                    val here = squad.filter { it.spot == sp && it.memberId != m.id }.mapNotNull { it.member?.name }
+                    SpotTile(sp, slot.spot == sp, here, tint, Modifier.weight(1f)) {
+                        Store.update { s -> s.copy(squad = s.squad.map { if (it.memberId == m.id) it.copy(spot = sp, app = if (sp == Spot.APPS) it.app else null) else it }) }
+                        picked(sp != Spot.APPS)
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+            SpacerH(8.dp)
+        }
+        if (slot.spot == Spot.APPS) AppChooser(m, slot, squad, tint, apps) { picked(true) }
+    }
+}
+
+@Composable
+private fun SpotTile(sp: Spot, selected: Boolean, here: List<String>, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(Shapes.r(16)).background(if (selected) tint.copy(alpha = 0.3f) else Ink.cream)
+            .border(if (selected) 2.dp else 0.dp, if (selected) tint else Color.Transparent, Shapes.r(16))
+            .squishy(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(sp.emoji, style = Type.h3)
+            SpacerW(6.dp)
+            Text(sp.label, style = Type.h3, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (selected) Text("✓", style = Type.h3, color = Ink.ink)
+        }
+        Text(sp.blurb, style = Type.tiny, color = Ink.soft, maxLines = 2, minLines = 2)
+        if (here.isNotEmpty()) Text("with ${here.joinToString(", ")}", style = Type.tiny, color = Ink.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Which app they sit on: any app on the page you're looking at, or one they always go to. */
+@Composable
+private fun AppChooser(m: Member, slot: SquadSlot, squad: List<SquadSlot>, tint: Color, apps: app.thematic.core.InstalledApps, done: () -> Unit) {
+    val settings by Store.settings.collectAsState()
+    val ctx = LocalContext.current
+    // reading the app list and icons can take a moment on a full phone: never on the main thread
+    val all by androidx.compose.runtime.produceState(emptyList<app.thematic.core.AppEntry>(), apps) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            apps.all().filter { it.pkg != ctx.packageName && it.pkg !in apps.homePackages }
+        }
+    }
+    val favs = settings.favorites
+    val sorted = remember(all, favs) { all.sortedWith(compareBy({ e -> favs.indexOf(e.pkg).let { if (it < 0) 999 else it } }, { it.label.lowercase() })) }
+    var everyone by remember { mutableStateOf(false) }
+    val shown = if (everyone) sorted else sorted.take(8)
+    fun choose(pkg: String?) {
+        // one app, one owner: whoever had it before goes back to any app
+        Store.update { s -> s.copy(squad = s.squad.map { sl -> when {
+            sl.memberId == m.id -> sl.copy(spot = Spot.APPS, app = pkg)
+            pkg != null && sl.app == pkg -> sl.copy(app = null)
+            else -> sl
+        } }) }
+        done()
+    }
+    SpacerH(4.dp)
+    Text("Which app?", style = Type.h3, color = Ink.ink)
+    Text("They'll sit on it whenever it's on the home screen page you're looking at.", style = Type.tiny, color = Ink.soft)
+    SpacerH(8.dp)
+    Chip("✨ Any app", slot.app == null, color = tint) { choose(null) }
+    SpacerH(8.dp)
+    for (row in shown.chunked(4)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (e in row) {
+                val owner = squad.firstOrNull { it.app == e.pkg && it.memberId != m.id }?.member?.name
+                AppTile(e, apps, slot.app == e.pkg, owner, tint, Modifier.weight(1f)) { choose(e.pkg) }
+            }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+        SpacerH(6.dp)
+    }
+    if (sorted.size > 8) {
+        Text(
+            if (everyone) "Fewer apps" else "All apps (${sorted.size})", style = Type.small, color = Ink.accent,
+            modifier = Modifier.clip(Shapes.pill).squishy { everyone = !everyone }.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun AppTile(e: app.thematic.core.AppEntry, apps: app.thematic.core.InstalledApps, selected: Boolean, owner: String?, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    val icon by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, e.pkg) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { apps.icon(e.pkg)?.asImageBitmap() }
+    }
+    Column(
+        modifier.clip(Shapes.r(14)).background(if (selected) tint.copy(alpha = 0.3f) else Color.Transparent)
+            .border(if (selected) 2.dp else 0.dp, if (selected) tint else Color.Transparent, Shapes.r(14))
+            .squishy(onClick = onClick).padding(vertical = 8.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val ic = icon
+        if (ic != null) androidx.compose.foundation.Image(ic, null, Modifier.size(40.dp).clip(Shapes.r(12)))
+        else Box(Modifier.size(40.dp).clip(Shapes.r(12)).background(Ink.cream), contentAlignment = Alignment.Center) { Text(e.label.take(1), style = Type.h3, color = Ink.ink) }
+        SpacerH(4.dp)
+        Text(e.label, style = Type.tiny, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (owner != null) Text(owner, style = Type.tiny, color = Ink.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
