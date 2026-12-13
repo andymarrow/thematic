@@ -48,7 +48,7 @@ enum class Gift(val word: String) {
     BLINK("Blink"),      // fades out in a puff of stars and back again
     FROST("Frost"),      // snowflakes drift round it; frosty breath
     BLOOM("Bloom"),      // flowers pop up where it steps
-    GLOW("Glow"),        // a soft light at the tail tip, brightest at night
+    GLOW("Glow"),        // a little moon on its forehead that glows, brightest at night
     BUBBLES("Bubbles"),  // blows bubbles
     SPARKS("Sparks"),    // ember-bright tail rings, little sparks when it runs
     BREEZE("Breeze"),    // leaves swirl round it, ears blow back
@@ -64,6 +64,14 @@ enum class Gift(val word: String) {
     LIFT("Lift"),        // floats a ball of yarn with its mind
     ECHO("Echo"),        // one big meow (or woof) that comes out in rings
     STILL("Freeze time"),// everything else stops for a moment; a little clock spins over it
+    CLOVER("Lucky"),     // a four-leaf clover pops up over its head, spins, floats away
+    FIREFLIES("Fireflies"), // calls a few fireflies that circle round it, then drift off
+    CHARM("Charm"),      // heart eyes, a little trail of hearts; friends nearby go soppy
+    STRETCH("Stretch"),  // stretches long like warm toffee, then snaps back
+    FLOAT("Moon hop"),   // one slow, floaty hop, as if the moon pulled it up
+    STONE("Stone"),      // turns to a smooth pebble statue for a moment, then shakes it off
+    STARFALL("Starfall"),// lifts a paw and a shower of tiny stars arcs out ahead of it
+    SHAPESHIFT("Shapeshift"), // poof: a bread loaf, a teapot or a cloud (with its face), then poof back
 }
 
 /** Colour patterns. base = main coat, light = white/cream parts, dark = stripes/patches/points, third = calico orange / tan. */

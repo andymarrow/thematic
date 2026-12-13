@@ -1323,6 +1323,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private val roaming = setOf(
         app.thematic.character.Gift.TELEPORT, app.thematic.character.Gift.ZOOM, app.thematic.character.Gift.TINY,
         app.thematic.character.Gift.QUAKE, app.thematic.character.Gift.COPIES, app.thematic.character.Gift.GIANT,
+        app.thematic.character.Gift.STRETCH, app.thematic.character.Gift.FLOAT, app.thematic.character.Gift.STONE, app.thematic.character.Gift.SHAPESHIFT, app.thematic.character.Gift.STARFALL,
     )
     private fun winged(p: Pet) = p.look.breed?.winged == true
 
@@ -1444,8 +1445,18 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             app.thematic.character.Gift.LIFT -> 3.8f
             app.thematic.character.Gift.ECHO -> 2.2f
             app.thematic.character.Gift.STILL -> 3.4f
+            app.thematic.character.Gift.CLOVER -> 2.8f
+            app.thematic.character.Gift.FIREFLIES -> 3.8f
+            app.thematic.character.Gift.CHARM -> 2.6f
+            app.thematic.character.Gift.STRETCH -> 2.6f
+            app.thematic.character.Gift.FLOAT -> 3.4f
+            app.thematic.character.Gift.STONE -> 3.2f
+            app.thematic.character.Gift.STARFALL -> 3f
+            app.thematic.character.Gift.SHAPESHIFT -> 3.2f
             else -> 3.6f
         }
+        if (g == app.thematic.character.Gift.SHAPESHIFT) p.shapeNo = p.shapeNo % 3 + 1
+        if (g == app.thematic.character.Gift.FLOAT) p.teleDx = (if (p.x < world.width * 0.5f) 1f else -1f) * min(1.1f * p.size, world.width * 0.25f)
         if (g == app.thematic.character.Gift.TELEPORT) {
             // pops up a good way off, towards the side with more room, on the same line
             val w = world.width
@@ -2762,6 +2773,52 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     o.setAct(Act.SURPRISED, 1.1f); o.kick(1f)
                 }
             }
+            app.thematic.character.Gift.CLOVER -> if (p.giftStep == 0 && u > 0.14f) {
+                p.giftStep = 1
+                fx.burst(FxKind.SPARK, p.headX(), p.y - bodyH(p) * 1.35f, p.size * 0.12f, 5, 80f * dp, intArrayOf(0xFF7CC783.toInt(), 0xFFFFE9A8.toInt()))
+            }
+            app.thematic.character.Gift.CHARM -> if (p.giftStep == 0 && u > 0.2f) {
+                p.giftStep = 1
+                for (o in pets) if (o !== p && o.mode == Mode.PERCH && o.act == Act.IDLE && abs(o.x - p.x) < 5f * p.size) {
+                    o.setAct(Act.LOVE, 1.8f); o.kick(0.8f)
+                }
+            }
+            app.thematic.character.Gift.STRETCH -> {
+                if (p.giftStep == 0 && u > 0.14f) { p.giftStep = 1; dust(p, 0.6f, 2) }
+                if (p.giftStep == 1 && u > 0.7f) { p.giftStep = 2; dust(p, 0.5f, 2) }
+            }
+            app.thematic.character.Gift.FLOAT -> {
+                if (p.giftStep == 0 && u > 0.1f) { p.giftStep = 1; dust(p, 0.8f, 4) }
+                if (p.giftStep == 1 && u > 0.91f) { p.giftStep = 2; dust(p, 0.6f, 2); fx.spawn(FxKind.RING, p.x, p.y, p.size * 0.35f) { max = 0.6f } }
+                if (u in 0.15f..0.85f && Random.nextFloat() < 0.25f) {
+                    // little pebbles float up off the ground under it
+                    fx.spawn(FxKind.PUFF, p.x + (Random.nextFloat() - 0.5f) * p.size, p.y - 1f * dp, p.size * 0.05f) {
+                        vy = -36f * dp; max = 1.1f; color = 0xFFB9AE9F.toInt()
+                    }
+                }
+            }
+            app.thematic.character.Gift.STONE -> {
+                if (p.giftStep == 0 && u > 0.2f) { p.giftStep = 1; twinkles(p, 3) }
+                if (p.giftStep == 1 && u > 0.8f) {
+                    p.giftStep = 2
+                    // shakes it off: grey flakes fly
+                    fx.burst(FxKind.SPARK, p.x, p.y - bodyH(p) * 0.5f, p.size * 0.1f, 6, 120f * dp, intArrayOf(0xFF9E9A96.toInt(), 0xFFC9C4BE.toInt()))
+                    dust(p, 0.6f, 2)
+                }
+            }
+            app.thematic.character.Gift.STARFALL -> if (p.giftStep == 0 && u > 0.6f) {
+                p.giftStep = 1
+                // where the stars come down: a few twinkles on the ground ahead of it
+                for (k in 0..2) {
+                    val gx = p.x + p.facing * (0.7f + 0.35f * k) * p.size
+                    fx.burst(FxKind.SPARK, gx, p.y - 2f * dp, p.size * 0.1f, 3, 60f * dp, intArrayOf(0xFFFFE9A8.toInt(), 0xFF8E8FE6.toInt()))
+                }
+            }
+            app.thematic.character.Gift.SHAPESHIFT -> {
+                val mid = p.y - bodyH(p) * 0.45f
+                if (p.giftStep == 0 && u > 0.13f) { p.giftStep = 1; poof(p.x, mid, p.size * 0.6f) }
+                if (p.giftStep == 1 && u > 0.78f) { p.giftStep = 2; poof(p.x, mid, p.size * 0.6f) }
+            }
             else -> {}
         }
     }
@@ -3194,8 +3251,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             val u = (p.actT / max(0.01f, p.actDur)).coerceIn(0f, 1f)
             p.giftAlpha = when { u < 0.32f -> 1f - u / 0.32f; u < 0.62f -> 0f; else -> ((u - 0.62f) / 0.3f).coerceAtMost(1f) }
         }
-        p.giftScale = 1f; p.giftDx = 0f; p.giftDy = 0f; p.copies = 0f; p.trailT = 0f
+        p.giftScale = 1f; p.giftDx = 0f; p.giftDy = 0f; p.copies = 0f; p.trailT = 0f; p.giftSX = 1f
         if (p.act == Act.GIFT) giftMotion(p, po)
+        if (po.stone <= 0f) p.frozenAt = -1f
     }
 
     private fun easeBack(x: Float): Float { val k = x.coerceIn(0f, 1f) - 1f; return 1f + k * k * (2.7f * k + 1.7f) }
@@ -3276,6 +3334,54 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 }
             }
             app.thematic.character.Gift.COPIES -> p.copies = sstep(u / 0.14f) * (1f - sstep((u - 0.84f) / 0.12f))
+            app.thematic.character.Gift.STRETCH -> {
+                // a little crouch, then long like warm toffee; it wobbles there and snaps back
+                val far = 1.85f
+                p.giftSX = when {
+                    u < 0.12f -> 1f - 0.08f * sstep(u / 0.12f)
+                    u < 0.3f -> 0.92f + (far - 0.92f) * easeBack((u - 0.12f) / 0.18f)
+                    u < 0.62f -> far + 0.04f * sin((u - 0.3f) * 40f)
+                    u < 0.72f -> far - (far - 0.86f) * sstep((u - 0.62f) / 0.1f)
+                    else -> 0.86f + 0.14f * easeBack((u - 0.72f) / 0.16f)
+                }
+            }
+            app.thematic.character.Gift.FLOAT -> {
+                // one slow hop: up, a moment hanging in the air, then drifting down like a feather.
+                // Up on the status bar there's no sky above it: two low floaty hops out and back instead.
+                val room = p.y - bodyH(p) * 1.1f - 2f * dp
+                if (room >= 0.9f * p.size) {
+                    val h = min(1.2f * p.size, room)
+                    val k = when {
+                        u < 0.1f -> 0f
+                        u < 0.42f -> sstep((u - 0.1f) / 0.32f)
+                        u < 0.6f -> 1f + 0.04f * sin((u - 0.42f) * 30f)
+                        u < 0.92f -> 1f - sstep((u - 0.6f) / 0.32f)
+                        else -> 0f
+                    }
+                    p.giftDy = -h * k
+                } else {
+                    // hats and antlers stick up past the head: leave them room too
+                    val h = (room - bodyH(p) * 0.3f).coerceIn(0.07f * p.size, 0.5f * p.size)
+                    val hop = when { u < 0.1f -> -1f; u < 0.5f -> (u - 0.1f) / 0.4f; u < 0.9f -> 1f + (u - 0.5f) / 0.4f; else -> -1f }
+                    if (hop >= 0f) {
+                        val leg = hop % 1f
+                        val out = if (hop < 1f) sstep(leg) else 1f - sstep(leg)
+                        p.giftDx = p.teleDx * out
+                        p.giftDy = -h * 4f * leg * (1f - leg)
+                        po.facing = if ((hop < 1f) == (p.teleDx > 0f)) 1f else -1f
+                    }
+                }
+            }
+            app.thematic.character.Gift.STONE -> {
+                po.stone = sstep((u - 0.08f) / 0.14f) * (1f - sstep((u - 0.8f) / 0.06f))
+                // a statue doesn't breathe: drawn at the moment it set
+                if (u in 0.22f..0.8f) { if (p.frozenAt < 0f) p.frozenAt = time } else p.frozenAt = -1f
+                if (u in 0.76f..0.84f) po.shiver = 0.6f
+            }
+            app.thematic.character.Gift.SHAPESHIFT -> if (u in 0.15f..0.8f) {
+                po.shape = p.shapeNo.coerceIn(1, 3)
+                po.squash += 0.05f * sin(time * 5f)
+            }
             else -> {}
         }
     }
@@ -3378,6 +3484,55 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 po.eyes = if (u in 0.24f..0.8f) Eyes.HAPPY else Eyes.SPARKLE
                 if (sitting && u < 0.24f) po.armR = 40f + 100f * sstep(u / 0.2f)
             }
+            app.thematic.character.Gift.CLOVER -> {
+                po.gift = u; po.lookY = -1f; po.blush = 1f
+                po.eyes = if (u < 0.15f) Eyes.CLOSED else Eyes.SPARKLE; po.mouth = if (u < 0.15f) Mouth.CAT else Mouth.BIG
+                if (sitting && u > 0.1f && u < 0.7f) po.armR = 120f + 20f * sin(t * 8f)
+            }
+            app.thematic.character.Gift.FIREFLIES -> {
+                po.gift = u; po.mouth = Mouth.OPEN; po.eyes = Eyes.SPARKLE; po.blush = 1f
+                // follows them round with its eyes
+                po.lookX = cos(t * 1.6f); po.lookY = -0.3f + 0.3f * sin(t * 1.6f)
+                if (sitting && u in 0.3f..0.7f) po.armR = 90f + 40f * sin(t * 3f)
+            }
+            app.thematic.character.Gift.CHARM -> {
+                po.gift = u; po.blush = 1f; po.mouth = Mouth.CAT
+                po.eyes = if (u < 0.12f) Eyes.CLOSED else Eyes.HEART
+                po.tilt += 6f * sin(t * 3f) * sstep(u / 0.2f)
+            }
+            app.thematic.character.Gift.STRETCH -> {
+                po.legsHidden = false
+                when {
+                    u < 0.12f -> { po.eyes = Eyes.CLOSED; po.mouth = Mouth.CAT }
+                    u < 0.62f -> { po.eyes = Eyes.WIDE; po.mouth = Mouth.OPEN; po.earDroop = 0.4f }
+                    else -> { po.eyes = Eyes.HAPPY; po.mouth = Mouth.BIG }
+                }
+            }
+            app.thematic.character.Gift.FLOAT -> {
+                val up = u in 0.12f..0.9f
+                if (u < 0.12f) { po.squash += 0.12f * sstep(u / 0.1f); po.eyes = Eyes.CLOSED }
+                else if (up) {
+                    po.eyes = Eyes.SPARKLE; po.mouth = Mouth.BIG; po.blush = 1f
+                    // limbs out, drifting, ears up
+                    po.legsHidden = false; po.dangle = 0.4f; po.earDroop = -0.3f
+                    po.armL = 110f + 15f * sin(t * 2.5f); po.armR = 110f - 15f * sin(t * 2.5f)
+                    po.tilt += 8f * sin(t * 1.4f)
+                } else { po.squash += 0.1f * (1f - (u - 0.9f) / 0.1f); po.eyes = Eyes.HAPPY }
+            }
+            app.thematic.character.Gift.STONE -> {
+                when {
+                    u < 0.08f -> { po.eyes = Eyes.CLOSED; po.squash += 0.06f }
+                    u < 0.8f -> { po.eyes = Eyes.CLOSED; po.mouth = Mouth.CAT; po.blush = 0f; po.earWiggle = 0f }
+                    else -> { po.eyes = Eyes.HAPPY; po.mouth = Mouth.BIG }
+                }
+            }
+            app.thematic.character.Gift.STARFALL -> {
+                po.gift = u; po.lookX = 1f
+                po.eyes = if (u < 0.2f) Eyes.CLOSED else Eyes.SPARKLE; po.mouth = if (u < 0.25f) Mouth.CAT else Mouth.BIG
+                po.lookY = if (u < 0.5f) -0.8f else 0.2f
+                if (sitting && u < 0.62f) po.armR = 40f + 120f * sstep(u / 0.22f)
+            }
+            app.thematic.character.Gift.SHAPESHIFT -> { po.eyes = Eyes.HAPPY; po.mouth = Mouth.CAT; po.blush = 1f }
             app.thematic.character.Gift.NONE -> {}
         }
     }
@@ -3469,7 +3624,17 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** The creature itself, plus what a gift adds: copies at its sides, a trail when it zooms. */
     private fun drawGifted(c: Canvas, p: Pet, y: Float, s: Float) {
-        val tm = if (p.still) p.stillAt else time
+        val tm = if (p.still) p.stillAt else if (p.frozenAt >= 0f) p.frozenAt else time
+        if (p.giftSX != 1f) {
+            // Stretch: longer and a little flatter, from its back end
+            val sx = p.giftSX
+            val back = p.x + p.giftDx - p.pose.facing * halfW(p) * 0.7f
+            c.save(); c.scale(sx, 1f - (sx - 1f) * 0.16f, back, y + p.giftDy)
+            p.pose.alpha = p.vis * p.giftAlpha
+            renderer.draw(c, p.look, p.pose, p.x + p.giftDx, y + p.giftDy, s, tm)
+            c.restore()
+            return
+        }
         val a = p.vis * p.giftAlpha
         if (p.trailT > 0.05f) for (k in 2 downTo 0) {
             p.pose.alpha = a * p.trailT * (0.32f - 0.09f * k)
@@ -3526,7 +3691,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         out.set(cx - R, cy - R, cx + R, cy + R)
         if (p.copies > 0.01f) { val o = 1.15f * p.size * p.copies; out.union(p.x - o - R, cy - R, p.x + o + R, cy + R) }
         if (p.trailT > 0.05f) for (k in 0..2) out.union(p.x + p.trailX[k] - R, cy - R, p.x + p.trailX[k] + R, cy + R)
-        if (gift(p) == app.thematic.character.Gift.STILL || gift(p) == app.thematic.character.Gift.LIFT) out.top -= 0.35f * s
+        if (gift(p) == app.thematic.character.Gift.STILL || gift(p) == app.thematic.character.Gift.LIFT || gift(p) == app.thematic.character.Gift.CLOVER || gift(p) == app.thematic.character.Gift.CHARM) out.top -= 0.35f * s
+        if (p.giftSX > 1f) out.union(p.x - (p.giftSX + 0.3f) * R, cy - R, p.x + (p.giftSX + 0.3f) * R, cy + R)
+        if (p.giftDy != 0f) out.top = min(out.top, cy - R + p.giftDy)
+        when (gift(p)) {
+            app.thematic.character.Gift.STARFALL -> out.union(p.x - 1.8f * s, p.y - 1.5f * s, p.x + 1.8f * s, p.y + 0.1f * s)
+            app.thematic.character.Gift.FIREFLIES -> out.union(p.x - 1.1f * s, cy - 0.9f * s, p.x + 1.1f * s, cy + 0.6f * s)
+            else -> {}
+        }
         if (p.stance == Perch.HANG || p.mode == Mode.SHIMMY || p.mode == Mode.MANTLE || p.mode == Mode.CLIMB) {
             out.top = min(out.top, p.y - (renderer.hangLength(p.look) + 0.25f) * s)
         }

@@ -471,6 +471,13 @@ class AnimalRenderer {
             else -> SIT
         }
         this.look = look
+        if (pose.shape > 0) {
+            // Shapeshift: a bread loaf, a teapot or a cloud, still with its own face and colours
+            shapeBody(c, b, pose, time)
+            if (alphaLayer) c.restore()
+            c.restoreToCount(save)
+            return
+        }
         build(b, look, pose, mo, time, posture)
         if (b.cloudy) cloud(b, pose, time)
 
@@ -478,6 +485,10 @@ class AnimalRenderer {
         val ghost = pose.ghost.coerceIn(0f, 1f)
         val ghostLayer = ghost > 0.01f
         if (ghostLayer) c.saveLayerAlpha(-2.2f, -2.8f, 2.2f, 1.3f, ((1f - 0.94f * ghost) * 255).toInt())
+        // Stone: everything inside turns to smooth grey pebble
+        val stone = pose.stone.coerceIn(0f, 1f)
+        val stoneLayer = stone > 0.01f
+        if (stoneLayer) c.saveLayer(-2.2f, -2.8f, 2.2f, 1.3f, stonePaint(stone))
 
         // ---------- sticker halo: a white die-cut border round everything ----------
         if (style == ArtStyle.STICKER && !pixel) {
@@ -520,8 +531,13 @@ class AnimalRenderer {
             }
             if (hid != null) c.restore()
         }
+        if (stoneLayer) { c.restore(); stoneShine(c, b, stone, posture) }
         if (ghostLayer) { c.restore(); ghostOutline(c, ghost, time) }
-        if (b.gift != Gift.NONE) { giftOverlay(c, b, pose, time, posture); giftOverlay2(c, b, pose, time, posture); giftOverlay3(c, b, pose, time, posture) }
+        if (b.gift != Gift.NONE) {
+            giftOverlay(c, b, pose, time, posture); giftOverlay2(c, b, pose, time, posture)
+            giftOverlay3(c, b, pose, time, posture); giftOverlay4(c, b, pose, time, posture)
+        }
+        if (look.aura > 0 && pose.shape == 0 && unitPx >= 24f) aura(c, b, look, time, posture)
         // something to hold: paws round it (sitting), or carried in the mouth (walking)
         if (pose.prop != Prop.NONE) {
             val px: Float; val py: Float
@@ -1233,17 +1249,17 @@ class AnimalRenderer {
                 line.alpha = 255
             }
             Gift.GLOW -> {
-                // warm little lights in the cheeks, brighter when the gift is on (at night)
+                // a little crescent moon in the fur of its forehead, glowing softly (brightest at night)
                 val k = (0.6f + 0.4f * z) * (0.9f + 0.1f * sin(time * 2.2f))
                 c.save(); c.translate(hx, hy); c.rotate(hRot); c.scale(hScale, hScale)
-                for (sd in intArrayOf(-1, 1)) {
-                    fill.color = Colors.alpha(0xFFFFD45E.toInt(), 0.3f * k)
-                    c.drawPath(oval(sd * hw * 0.6f, hh * 0.4f, 0.085f, 0.07f), fill)
-                    fill.color = Colors.alpha(0xFFFFE58A.toInt(), 0.75f * k)
-                    c.drawPath(oval(sd * hw * 0.6f, hh * 0.4f, 0.048f, 0.04f), fill)
-                    fill.color = Colors.alpha(0xFFFFFBE6.toInt(), 0.9f * k)
-                    c.drawPath(oval(sd * hw * 0.6f - 0.01f, hh * 0.37f, 0.018f, 0.015f), fill)
-                }
+                val mx0 = 0f; val my0 = -hh * 0.42f
+                fill.color = Colors.alpha(0xFFFFE9A8.toInt(), 0.28f * k)
+                c.drawCircle(mx0, my0, 0.085f, fill)
+                fill.color = Colors.alpha(0xFFFFF4CC.toInt(), 0.95f * k)
+                c.drawCircle(mx0, my0, 0.045f, fill)
+                // the bite out of it, in the fur colour
+                fill.color = b.base
+                c.drawCircle(mx0 + 0.022f, my0 - 0.012f, 0.037f, fill)
                 c.restore()
             }
             Gift.FROST -> {
@@ -1509,6 +1525,265 @@ class AnimalRenderer {
             }
             else -> {}
         }
+    }
+
+    /** Rare ones look rare: two motes of their element drift round an epic; a secret twinkles too. */
+    private fun aura(c: Canvas, b: Breed, look: Look, time: Float, posture: Int) {
+        val cy = bodyMid(b, posture) - 0.05f
+        val col = look.auraColor
+        for (i in 0..1) {
+            val a = time * 0.9f + i * PI.toFloat()
+            val x = cos(a) * 0.5f
+            val y = cy + sin(a) * 0.16f - 0.12f + sin(time * 1.7f + i * 2f) * 0.04f
+            // behind the body on the far side of the orbit: fainter
+            val k = if (sin(a) < 0f) 0.45f else 1f
+            fill.color = Colors.alpha(col, 0.28f * k); c.drawCircle(x, y, 0.038f, fill)
+            fill.color = Colors.alpha(Colors.mix(col, 0xFFFFFFFF.toInt(), 0.55f), 0.95f * k); c.drawCircle(x, y, 0.018f, fill)
+        }
+        if (look.aura >= 2) for (i in 0..2) {
+            val ph = (time * 0.45f + i / 3f) % 1f
+            val tw = sin(ph * PI.toFloat())
+            val x = (i - 1) * 0.36f + sin(i * 2.1f) * 0.08f
+            val y = cy - 0.42f - ph * 0.22f + (i % 2) * 0.12f
+            fill.color = Colors.alpha(if (i == 1) col else 0xFFFFE9A8.toInt(), 0.9f * tw)
+            sparkle(c, x, y, 0.035f * (0.6f + 0.4f * tw))
+        }
+    }
+
+    private val stonePaints = arrayOfNulls<Paint>(9)
+
+    /** A layer paint that turns colours to pebble grey, [k] of the way (cached in a few steps). */
+    private fun stonePaint(k: Float): Paint {
+        val i = (k * 8f + 0.5f).toInt().coerceIn(0, 8)
+        stonePaints[i]?.let { return it }
+        val t = i / 8f
+        val g = floatArrayOf(0.15f, 0.295f, 0.055f)
+        val off = floatArrayOf(95f, 97f, 101f)
+        val m = FloatArray(20)
+        for (r in 0..2) {
+            for (col in 0..2) m[r * 5 + col] = (if (r == col) 1f - t else 0f) + t * g[col]
+            m[r * 5 + 4] = t * off[r]
+        }
+        m[18] = 1f
+        return Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(m)) }.also { stonePaints[i] = it }
+    }
+
+    /** A polished pebble catches the light: one soft highlight and a couple of specks. */
+    private fun stoneShine(c: Canvas, b: Breed, k: Float, posture: Int) {
+        val cy = bodyMid(b, posture)
+        line.strokeCap = Paint.Cap.ROUND
+        line.color = Colors.alpha(0xFFFFFFFF.toInt(), 0.7f * k); line.strokeWidth = max(0.022f, 2f / unitPx)
+        rect.set(-0.3f, cy - 0.3f, 0.3f, cy + 0.3f)
+        c.drawArc(rect, 200f, 50f, false, line)
+        line.strokeCap = Paint.Cap.BUTT
+        fill.color = Colors.alpha(0xFF6E6A66.toInt(), 0.5f * k)
+        c.drawCircle(0.12f, cy + 0.08f, 0.012f, fill); c.drawCircle(-0.06f, cy + 0.15f, 0.009f, fill)
+    }
+
+    private val heart = Path()
+    private fun heartAt(c: Canvas, x: Float, y: Float, s: Float) {
+        heart.reset()
+        heart.moveTo(x, y + s * 0.9f)
+        heart.cubicTo(x - s * 1.6f, y - s * 0.1f, x - s * 0.9f, y - s * 1.25f, x, y - s * 0.45f)
+        heart.cubicTo(x + s * 0.9f, y - s * 1.25f, x + s * 1.6f, y - s * 0.1f, x, y + s * 0.9f)
+        heart.close()
+        c.drawPath(heart, fill)
+        line.color = 0xFF3B2A26.toInt(); line.strokeWidth = max(0.008f, ow * 0.7f)
+        c.drawPath(heart, line)
+    }
+
+    /** Lucky clover, Fireflies, Charm and Starfall. */
+    private fun giftOverlay4(c: Canvas, b: Breed, pose: Pose, time: Float, posture: Int) {
+        val z = pose.gift.coerceIn(0f, 1f)
+        if (z <= 0f) return
+        when (b.gift) {
+            Gift.CLOVER -> {
+                // pops up over its head (a little overshoot), spins to a stop, then floats up and fades
+                val pop = easeBack((z - 0.1f) / 0.14f)
+                if (z < 0.1f) return
+                val leave = sstep((z - 0.74f) / 0.24f)
+                headMatrix(0f, 0f, 0f); hatPt[0] = 0f; hatPt[1] = -hh * 1.3f; mx.mapPoints(hatPt)
+                val cx = hatPt[0]; val cy = hatPt[1] - 0.12f - 0.25f * leave + sin(time * 2.4f) * 0.015f
+                val spin = 360f * (1f - sstep((z - 0.1f) / 0.36f)) * 2f
+                val r = 0.05f * pop
+                c.save(); c.rotate(spin, cx, cy)
+                c.saveLayerAlpha(cx - 0.3f, cy - 0.3f, cx + 0.3f, cy + 0.35f, ((1f - leave) * 255).toInt())
+                line.color = 0xFF3E8F50.toInt(); line.strokeWidth = max(0.014f, ow); line.strokeCap = Paint.Cap.ROUND
+                c.drawLine(cx, cy, cx + 0.03f * pop, cy + 0.12f * pop, line)
+                line.strokeCap = Paint.Cap.BUTT
+                for (i in 0..3) {
+                    c.save(); c.rotate(i * 90f, cx, cy)
+                    // a heart-shaped leaf pointing out from the middle
+                    fill.color = if (i % 2 == 0) 0xFF5DB36A.toInt() else 0xFF6BC078.toInt()
+                    heart.reset()
+                    val lx = cx; val ly = cy - r * 1.15f
+                    heart.moveTo(lx, cy)
+                    heart.cubicTo(lx - r * 1.5f, ly + r * 0.3f, lx - r * 1.1f, ly - r * 0.9f, lx, ly - r * 0.25f)
+                    heart.cubicTo(lx + r * 1.1f, ly - r * 0.9f, lx + r * 1.5f, ly + r * 0.3f, lx, cy)
+                    heart.close()
+                    c.drawPath(heart, fill)
+                    line.color = 0xFF2F6B3C.toInt(); line.strokeWidth = max(0.008f, ow * 0.7f); c.drawPath(heart, line)
+                    c.restore()
+                }
+                c.restore()
+                c.restore()
+                // a glint beside it
+                if (z in 0.3f..0.7f) {
+                    fill.color = Colors.alpha(0xFFFFE9A8.toInt(), 0.9f * (0.5f + 0.5f * sin(time * 9f)))
+                    sparkle(c, cx + 0.14f, cy - 0.08f, 0.03f)
+                }
+            }
+            Gift.FIREFLIES -> {
+                // five fireflies come in from far off, circle it, then drift away
+                val come = sstep(z / 0.24f)
+                val go = sstep((z - 0.76f) / 0.24f)
+                val cy = bodyMid(b, posture) - 0.08f
+                for (i in 0..4) {
+                    val a = time * (1.3f + 0.12f * i) + i * 1.2566f
+                    val rr = 0.62f + 0.1f * sin(time * 1.7f + i) + (1f - come) * 1.3f + go * 1.2f
+                    val x = cos(a) * rr
+                    val y = cy + sin(a) * rr * 0.5f + sin(time * 3.1f + i * 2f) * 0.05f - go * 0.4f
+                    val blink = 0.55f + 0.45f * sin(time * 5f + i * 1.9f)
+                    val al = (1f - go) * come.coerceAtLeast(0.2f)
+                    fill.color = Colors.alpha(0xFFF4EE7E.toInt(), 0.35f * blink * al); c.drawCircle(x, y, 0.06f, fill)
+                    fill.color = Colors.alpha(0xFF4B3A2E.toInt(), al); c.drawCircle(x - 0.012f, y - 0.006f, 0.012f, fill)
+                    fill.color = Colors.alpha(0xFFFFF7B8.toInt(), (0.6f + 0.4f * blink) * al); c.drawCircle(x + 0.008f, y + 0.004f, 0.016f, fill)
+                }
+            }
+            Gift.CHARM -> if (z > 0.14f) {
+                // a little trail of hearts floats out ahead of it and up
+                headMatrix(0f, 0f, 0f); hatPt[0] = hw * 0.7f; hatPt[1] = -hh * 0.2f; mx.mapPoints(hatPt)
+                for (i in 0..2) {
+                    val t = ((z - 0.14f) * 1.7f - i * 0.22f)
+                    if (t < 0f || t > 1f) continue
+                    val x = hatPt[0] + 0.1f + t * 0.6f
+                    val y = hatPt[1] - t * 0.42f + sin(t * 9f + i) * 0.04f
+                    fill.color = Colors.alpha(0xFFF28BB0.toInt(), 1f - t * t)
+                    val al = (1f - t * t)
+                    if (al > 0.05f) heartAt(c, x, y, (0.035f + 0.025f * t) * (0.6f + 0.4f * min(1f, t * 4f)))
+                }
+            }
+            Gift.STARFALL -> {
+                // a star gathers at the raised paw, then a shower of little stars arcs out ahead and comes down
+                val px = 0.3f; val py = torsoTop * 0.55f - 0.2f
+                if (z < 0.3f) {
+                    val k = sstep(z / 0.25f)
+                    fill.color = Colors.alpha(0xFF8E8FE6.toInt(), 0.35f * k); c.drawCircle(px, py, 0.07f * k, fill)
+                    fill.color = 0xFFFFE9A8.toInt(); sparkle(c, px, py, 0.05f * k * (0.9f + 0.1f * sin(time * 20f)))
+                }
+                if (z in 0.26f..0.75f) for (i in 0..5) {
+                    val t = ((z - 0.26f) / 0.36f - i * 0.05f).coerceIn(0f, 1f)
+                    if (t <= 0f || t >= 1f) continue
+                    val dist = 0.6f + 0.18f * i
+                    for (k in 2 downTo 0) {
+                        val tt = (t - k * 0.04f).coerceAtLeast(0f)
+                        val xx = px + (dist - px) * tt
+                        val yy = py + (0f - py) * tt - 0.95f * 4f * tt * (1f - tt)
+                        fill.color = if (k == 0) (if (i % 2 == 0) 0xFFFFE9A8.toInt() else 0xFFB9BBF5.toInt()) else Colors.alpha(0xFF8E8FE6.toInt(), 0.5f - 0.15f * k)
+                        sparkle(c, xx, yy, if (k == 0) 0.065f else 0.03f)
+                    }
+                }
+            }
+            else -> {}
+        }
+    }
+
+    private val shapeP = Path()
+    private val ears = Path()
+    private val shapeQ = Path()
+
+    /** Shapeshift: the animal as a bread loaf (1), a teapot (2) or a cloud (3), with its face and ears. */
+    private fun shapeBody(c: Canvas, b: Breed, pose: Pose, time: Float) {
+        val ink = 0xFF3B2A26.toInt()
+        val sw = max(0.02f, 1.6f / unitPx)
+        shapeP.reset(); shapeQ.reset()
+        var faceY = -0.28f
+        var top = -0.5f
+        val main: Int
+        when (pose.shape) {
+            1 -> {
+                // a loaf: flat bottom, domed top, scored crust
+                main = 0xFFD9964F.toInt()
+                rect.set(-0.42f, -0.62f, 0.42f, -0.18f); shapeP.addRoundRect(rect, 0.2f, 0.2f, Path.Direction.CW)
+                rect.set(-0.44f, -0.34f, 0.44f, 0f); shapeQ.addRoundRect(rect, 0.07f, 0.07f, Path.Direction.CW)
+                shapeP.op(shapeQ, Path.Op.UNION)
+                top = -0.6f; faceY = -0.22f
+            }
+            2 -> {
+                // a teapot: round pot, spout ahead, handle behind, lid on top
+                main = b.base
+                rect.set(-0.36f, -0.6f, 0.36f, -0.02f); shapeP.addOval(rect, Path.Direction.CW)
+                shapeQ.moveTo(0.28f, -0.32f); shapeQ.quadTo(0.5f, -0.3f, 0.56f, -0.52f)
+                shapeQ.lineTo(0.62f, -0.5f); shapeQ.quadTo(0.56f, -0.2f, 0.3f, -0.16f); shapeQ.close()
+                shapeP.op(shapeQ, Path.Op.UNION)
+                top = -0.66f; faceY = -0.3f
+            }
+            else -> {
+                // a puffy cloud
+                main = Colors.mix(b.light, 0xFFFFFFFF.toInt(), 0.5f)
+                for ((cx, cy, r) in listOf(Triple(-0.24f, -0.2f, 0.2f), Triple(0f, -0.34f, 0.27f), Triple(0.25f, -0.22f, 0.2f), Triple(-0.06f, -0.14f, 0.18f), Triple(0.12f, -0.14f, 0.16f))) {
+                    shapeQ.reset(); shapeQ.addCircle(cx, cy, r, Path.Direction.CW); shapeP.op(shapeQ, Path.Op.UNION)
+                }
+                top = -0.6f; faceY = -0.28f
+            }
+        }
+        // its ears on top, so you can still tell who it is
+        val earC = b.base
+        ears.reset()
+        for (sd in intArrayOf(-1, 1)) {
+            val ex = sd * 0.17f
+            ears.moveTo(ex - 0.08f, top + 0.06f); ears.lineTo(ex + sd * 0.02f, top - 0.12f); ears.lineTo(ex + 0.08f, top + 0.06f); ears.close()
+        }
+        // sticker halo
+        if (style == ArtStyle.STICKER && !pixel) {
+            fill.color = 0xFFFFFFFF.toInt(); line.color = 0xFFFFFFFF.toInt(); line.strokeWidth = 0.09f + sw
+            c.drawPath(ears, fill); c.drawPath(ears, line); c.drawPath(shapeP, fill); c.drawPath(shapeP, line)
+            if (pose.shape == 2) { rect.set(-0.62f, -0.48f, -0.22f, -0.14f); c.drawArc(rect, 90f, 180f, false, line) }
+        }
+        line.strokeWidth = sw
+        fill.color = earC; c.drawPath(ears, fill); line.color = edge(earC); c.drawPath(ears, line)
+        if (pose.shape == 2) {
+            // handle
+            line.color = main; line.strokeWidth = 0.06f
+            rect.set(-0.56f, -0.46f, -0.24f, -0.16f); c.drawArc(rect, 90f, 180f, false, line)
+            line.color = edge(main); line.strokeWidth = sw
+        }
+        fill.color = main; c.drawPath(shapeP, fill)
+        line.color = edge(main); c.drawPath(shapeP, line)
+        when (pose.shape) {
+            1 -> {
+                // the scored top, a little darker
+                line.color = Colors.mix(main, ink, 0.45f); line.strokeCap = Paint.Cap.ROUND; line.strokeWidth = max(0.016f, sw)
+                for (i in -1..1) c.drawLine(i * 0.16f - 0.05f, -0.52f, i * 0.16f + 0.05f, -0.44f, line)
+                line.strokeCap = Paint.Cap.BUTT
+            }
+            2 -> {
+                // the lid and its knob, in the lighter coat colour
+                fill.color = b.light
+                rect.set(-0.2f, -0.66f, 0.2f, -0.56f); c.drawOval(rect, fill); line.color = edge(b.light); c.drawOval(rect, line)
+                c.drawCircle(0f, -0.69f, 0.035f, fill); c.drawCircle(0f, -0.69f, 0.035f, line)
+            }
+            else -> {}
+        }
+        // the face
+        val blink = pose.blink > 0.5f || pose.eyes == Eyes.CLOSED
+        fill.color = 0xFF221C26.toInt()
+        for (sd in intArrayOf(-1, 1)) {
+            val ex = sd * 0.11f
+            if (blink || pose.eyes == Eyes.HAPPY) {
+                line.color = 0xFF221C26.toInt(); line.strokeWidth = max(0.016f, sw); line.strokeCap = Paint.Cap.ROUND
+                rect.set(ex - 0.035f, faceY - 0.03f, ex + 0.035f, faceY + 0.02f); c.drawArc(rect, 200f, 140f, false, line)
+                line.strokeCap = Paint.Cap.BUTT
+            } else {
+                rect.set(ex - 0.028f, faceY - 0.04f, ex + 0.028f, faceY + 0.03f); c.drawOval(rect, fill)
+            }
+        }
+        fill.color = Colors.alpha(0xFFF29BB0.toInt(), 0.7f)
+        for (sd in intArrayOf(-1, 1)) { rect.set(sd * 0.2f - 0.04f, faceY + 0.03f, sd * 0.2f + 0.04f, faceY + 0.07f); c.drawOval(rect, fill) }
+        line.color = 0xFF221C26.toInt(); line.strokeWidth = max(0.012f, sw * 0.8f); line.strokeCap = Paint.Cap.ROUND
+        rect.set(-0.04f, faceY + 0.02f, 0f, faceY + 0.06f); c.drawArc(rect, 0f, 180f, false, line)
+        rect.set(0f, faceY + 0.02f, 0.04f, faceY + 0.06f); c.drawArc(rect, 0f, 180f, false, line)
+        line.strokeCap = Paint.Cap.BUTT
     }
 
     /** Tiny stars scattered in the coat, each twinkling on its own beat. */

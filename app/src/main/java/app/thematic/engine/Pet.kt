@@ -166,6 +166,9 @@ class Pet(var member: Member, val index: Int) {
     val trailX = FloatArray(4); val trailY = FloatArray(4); var trailT = 0f  // Zoom: where it just was
     var still = false                // time stands still for this one (someone's Freeze time)
     var stillAt = 0f                 // the moment it stopped (drawn as it was then)
+    var giftSX = 1f                  // Stretch: drawn this much longer (and a bit flatter)
+    var frozenAt = -1f               // Stone: drawn at this moment while it's a statue (-1: not)
+    var shapeNo = 0                  // Shapeshift: which thing it turned into last
     var homeSize = 120f
     var homeSurf = Surf.FLOOR
     var homeId: String? = null

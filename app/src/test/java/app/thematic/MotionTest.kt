@@ -432,16 +432,30 @@ class MotionTest {
     }
 
     @Test
+    fun powersFilm2() {
+        filmPowers("motion-11-powers", listOf(
+            Triple(app.thematic.character.Gift.CLOVER, "wild.toffee", 2.8f), Triple(app.thematic.character.Gift.FIREFLIES, "wild.hazel", 3.8f),
+            Triple(app.thematic.character.Gift.CHARM, "wild.button", 2.6f), Triple(app.thematic.character.Gift.STRETCH, "wild.pretzel", 2.6f),
+            Triple(app.thematic.character.Gift.FLOAT, "wild.domino", 3.4f), Triple(app.thematic.character.Gift.STONE, "wild.smudge", 3.2f),
+            Triple(app.thematic.character.Gift.STARFALL, "wild.clem", 3f), Triple(app.thematic.character.Gift.SHAPESHIFT, "wild.inky", 3.2f),
+            Triple(app.thematic.character.Gift.SHAPESHIFT, "wild.acorn", 3.2f), Triple(app.thematic.character.Gift.GLOW, "wild.otis", 3.6f),
+        ))
+    }
+
+    @Test
     fun powersFilm() {
+        filmPowers("motion-10-powers", listOf(
+            Triple(app.thematic.character.Gift.VANISH, "wild.smudge", 4.4f), Triple(app.thematic.character.Gift.TELEPORT, "wild.toffee", 3.8f), Triple(app.thematic.character.Gift.GIANT, "wild.button", 3.6f),
+            Triple(app.thematic.character.Gift.TINY, "wild.hazel", 3.6f), Triple(app.thematic.character.Gift.SHIELD, "wild.clem", 3.2f), Triple(app.thematic.character.Gift.ZOOM, "wild.otis", 2.4f),
+            Triple(app.thematic.character.Gift.COPIES, "wild.inky", 3.6f), Triple(app.thematic.character.Gift.QUAKE, "wild.acorn", 2.4f), Triple(app.thematic.character.Gift.HEAL, "wild.posy", 3f),
+            Triple(app.thematic.character.Gift.LIFT, "wild.domino", 3.8f), Triple(app.thematic.character.Gift.ECHO, "wild.pretzel", 2.2f), Triple(app.thematic.character.Gift.STILL, "wild.wisp", 3.4f),
+        ))
+    }
+
+    private fun filmPowers(name: String, rows: List<Triple<app.thematic.character.Gift, String, Float>>) {
         app.thematic.character.Wilds.variant = { 1 to false }
         try {
             // one creature per power, each on the clock, filmed through the whole gift
-            val rows = listOf(
-                Triple(app.thematic.character.Gift.VANISH, "wild.smudge", 4.4f), Triple(app.thematic.character.Gift.TELEPORT, "wild.toffee", 3.8f), Triple(app.thematic.character.Gift.GIANT, "wild.button", 3.6f),
-                Triple(app.thematic.character.Gift.TINY, "wild.hazel", 3.6f), Triple(app.thematic.character.Gift.SHIELD, "wild.clem", 3.2f), Triple(app.thematic.character.Gift.ZOOM, "wild.otis", 2.4f),
-                Triple(app.thematic.character.Gift.COPIES, "wild.inky", 3.6f), Triple(app.thematic.character.Gift.QUAKE, "wild.acorn", 2.4f), Triple(app.thematic.character.Gift.HEAL, "wild.posy", 3f),
-                Triple(app.thematic.character.Gift.LIFT, "wild.domino", 3.8f), Triple(app.thematic.character.Gift.ECHO, "wild.pretzel", 2.2f), Triple(app.thematic.character.Gift.STILL, "wild.wisp", 3.4f),
-            )
             val cols = 9
             val cw = 300; val ch = 300
             val film = Bitmap.createBitmap(cols * cw, rows.size * ch, Bitmap.Config.ARGB_8888)
@@ -479,9 +493,9 @@ class MotionTest {
                 }
                 repeat((0.5f / dt).toInt()) { e.step(dt) }
                 assertTrue("${g.word} finished (${p.act} ${p.actT}/${p.actDur})", p.act != Act.GIFT)
-                assertTrue("${g.word} back to normal", p.giftScale == 1f && p.giftDx == 0f && p.copies == 0f && !e.pets[1].still)
+                assertTrue("${g.word} back to normal", p.giftScale == 1f && p.giftDx == 0f && p.giftDy == 0f && p.giftSX == 1f && p.frozenAt < 0f && p.pose.shape == 0 && p.pose.stone == 0f && p.copies == 0f && !e.pets[1].still)
             }
-            save("motion-10-powers", film, 1f)
+            save(name, film, 1f)
         } finally {
             app.thematic.character.Wilds.variant = { null }
         }
