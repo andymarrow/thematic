@@ -7,6 +7,11 @@ import app.thematic.character.AnimalRenderer
 import app.thematic.character.ArtStyle
 import app.thematic.character.Breed
 import app.thematic.character.BreedBook
+import app.thematic.character.CharacterRenderer
+import app.thematic.character.Hat
+import app.thematic.character.Packs
+import app.thematic.character.Wear
+import app.thematic.character.Worn
 import app.thematic.character.Eyes
 import app.thematic.character.Look
 import app.thematic.character.Mouth
@@ -66,10 +71,74 @@ class AnimalSheetTest {
     }
 
     @Test
+    fun renderDogs() {
+        val dogs = BreedBook.dogs
+        sheet("animals-dogs-a", dogs.take(6), ArtStyle.STICKER)
+        sheet("animals-dogs-b", dogs.drop(6), ArtStyle.STICKER)
+    }
+
+    @Test
+    fun renderCritters() {
+        sheet("animals-critters", BreedBook.critters, ArtStyle.STICKER)
+    }
+
+    @Test
     fun renderStyles() {
         val few = listOf(BreedBook.gingerTabby, BreedBook.tuxedo, BreedBook.calico)
         sheet("animals-line", few, ArtStyle.LINE)
         sheet("animals-soft", few, ArtStyle.SOFT)
+    }
+
+    /** The wardrobe on animals: seasonal hats and neckwear must sit right on every kind of head. */
+    @Test
+    fun renderHats() {
+        val r = CharacterRenderer()
+        val who = listOf(BreedBook.gingerTabby, BreedBook.shiba, BreedBook.golden, BreedBook.pug, BreedBook.capybara, BreedBook.hamster, BreedBook.lopBunny)
+        val outfits: List<Pair<Hat, List<Worn>>> = listOf(
+            Hat.SANTA to emptyList(),
+            Hat.ANTLERS to listOf(Worn(Wear.BELL, 0xFFD8443C.toInt())),
+            Hat.ELF to listOf(Worn(Wear.SCARF, 0xFF3F8F5A.toInt(), 0xFFE9E2D0.toInt())),
+            Hat.NIGHTCAP to emptyList(),
+            Hat.CROWN to emptyList(),
+            Hat.BOW to listOf(Worn(Wear.BOWTIE, 0xFF2B2235.toInt(), 0xFFE8435F.toInt())),
+            Hat.BEANIE to emptyList(),
+            Hat.PARTY to emptyList(),
+        )
+        val cell = 200
+        val bmp = Bitmap.createBitmap(cell * outfits.size, cell * who.size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(0xFFF6F1EA.toInt())
+        who.forEachIndexed { row, b ->
+            outfits.forEachIndexed { i, (hat, wear) ->
+                val look = Look(Species.CAT, b.base, b.dark, breed = b, hat = hat, hatColor = 0xFFD8443C.toInt(), wear = wear)
+                r.draw(c, look, Pose().apply { blush = 0.6f }, i * cell + cell / 2f, row * cell + cell * 0.92f, cell * 0.66f, 1.3f)
+            }
+        }
+        FileOutputStream(File(dir, "animals-hats.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** The new packs as the gallery shows them, and the size they live at on a phone. */
+    @Test
+    fun renderPacks() {
+        val r = CharacterRenderer()
+        val packs = Packs.all.filter { p -> p.members.any { it.look.breed != null } }
+        val cell = 170
+        val small = 70
+        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 18f; color = 0xFF2B2235.toInt() }
+        val bmp = Bitmap.createBitmap(cell * 4 + small * 4 + 20, cell * packs.size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(0xFFF6F1EA.toInt())
+        packs.forEachIndexed { row, pack ->
+            val bg = Paint().apply { color = pack.color }
+            c.drawRect(0f, row * cell.toFloat(), bmp.width.toFloat(), (row + 1) * cell - 4f, bg)
+            c.drawText(pack.name, 8f, row * cell + 20f, label)
+            pack.members.forEachIndexed { i, m ->
+                r.draw(c, m.look, Pose().apply { blush = 0.6f }, i * cell + cell / 2f, row * cell + cell * 0.92f, cell * 0.6f, 1.3f)
+                // phone size: about 26dp tall on a 2.6x screen
+                r.draw(c, m.look, Pose().apply { blush = 0.6f }, cell * 4f + 20 + i * small + small / 2f, row * cell + cell * 0.7f, 64f, 1.3f)
+            }
+        }
+        FileOutputStream(File(dir, "animals-packs.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** One big cat, to judge fur, face and texture up close. */
@@ -79,7 +148,7 @@ class AnimalSheetTest {
         val bmp = Bitmap.createBitmap(1400, 700, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(0xFFF6F1EA.toInt())
-        listOf(BreedBook.gingerTabby, BreedBook.calico).forEachIndexed { i, b ->
+        listOf(BreedBook.capybara, BreedBook.golden).forEachIndexed { i, b ->
             val p = Pose().apply { blush = 0.6f }
             r.draw(c, Look(Species.CAT, b.base, b.dark), b, p, 350f + i * 700f, 660f, 680f, 1.3f, false)
         }

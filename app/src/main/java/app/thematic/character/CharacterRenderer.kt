@@ -28,7 +28,46 @@ class CharacterRenderer {
 
     // Chibi proportions: roughly as tall as wide (never a wide loaf), big low-set eyes,
     // the widest point low on the body so they sit heavy and cute.
-    private val animal = AnimalRenderer()
+    private val animal = AnimalRenderer().also { a -> a.hats = AnimalRenderer.HatPainter { c, cx, top, w, rot -> animalHat(c, cx, top, w, rot) } }
+    private var hatLook: Look? = null
+    private var hatPose: Pose? = null
+    private var hatTime = 0f
+    private var hatPixel = false
+
+    /** The wardrobe's hats, sized onto an animal's head (the hat art is drawn for the round chibi head). */
+    private fun animalHat(c: Canvas, cx: Float, top: Float, width: Float, rot: Float) {
+        val look = hatLook ?: return
+        val pose = hatPose ?: return
+        val hat = pose.hat ?: look.hat
+        if (hat == Hat.NONE) return
+        val g = geo(Species.CAT)
+        poolIdx = 0; pieceIdx = 0
+        back.clear(); front.clear()
+        c.save()
+        c.translate(cx, top)
+        c.rotate(rot)
+        val k = width / (g.w * 0.8f)
+        c.scale(k, k)
+        c.translate(0f, g.h)
+        buildHat(look, g, pose, hatTime)
+        val style = look.style
+        val ow = when { hatPixel -> 0.055f; style == ArtStyle.STICKER -> 0.03f; style == ArtStyle.LINE -> 0.024f; else -> 0.02f }
+        val ink = if (style == ArtStyle.LINE) 0xFF5B4636.toInt() else look.outline
+        val soft = style == ArtStyle.SOFT && !hatPixel
+        if (style == ArtStyle.STICKER && !hatPixel) {
+            line.strokeWidth = ow + 0.07f
+            fill.color = 0xFFFFFFFF.toInt(); line.color = 0xFFFFFFFF.toInt()
+            for (p in back) { c.drawPath(p.path!!, fill); c.drawPath(p.path!!, line) }
+            for (p in front) { c.drawPath(p.path!!, fill); c.drawPath(p.path!!, line) }
+        }
+        for (list in arrayOf(back, front)) for (p in list) {
+            fill.color = p.color
+            c.drawPath(p.path!!, fill)
+            if (p.ink) { line.color = if (soft) tonal(p.color) else ink; line.strokeWidth = ow; c.drawPath(p.path!!, line) }
+        }
+        drawHatDetails(c, look, g, pose, ink, ow, true)
+        c.restore()
+    }
 
     private fun geo(s: Species) = when (s) {
         Species.CAT -> Geo(0.90f, 0.84f, 0.64f, 0.86f, 0.44f, 0.54f, 0.175f, 1.06f)
@@ -181,7 +220,12 @@ class CharacterRenderer {
     private fun drawVector(
         c: Canvas, look: Look, pose: Pose, x: Float, y: Float, size: Float, time: Float, pixel: Boolean,
     ) {
-        look.breed?.let { animal.draw(c, look, it, pose, x, y, size, time, pixel); return }
+        look.breed?.let {
+            hatLook = look; hatPose = pose; hatTime = time; hatPixel = pixel
+            animal.draw(c, look, it, pose, x, y, size, time, pixel)
+            hatLook = null; hatPose = null
+            return
+        }
         poolIdx = 0; pieceIdx = 0
         back.clear(); front.clear()
         val aa = !pixel

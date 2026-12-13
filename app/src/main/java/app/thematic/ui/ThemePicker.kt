@@ -51,16 +51,16 @@ import app.thematic.core.Store
 private fun mascot(p: Palette) = when (p.id) {
     "arcade" -> "bits.byte"
     "street" -> "midnight.mochi"
-    "paper" -> "dino.rex"
-    else -> "bakery.momo"
+    "paper" -> "chillclub.momo"
+    else -> "catcafe.biscuit"
 }
 
 /** Packs that suit a theme float to the top of the gallery. */
 fun featuredPacks(p: Palette): List<String> = when (p.id) {
     "arcade" -> listOf("pixelstars", "pixeltown", "bits", "blocks")
     "street" -> listOf("kickabout", "hoops", "midnight", "pixelstars")
-    "paper" -> listOf("habesha", "blocks", "dino", "pond")
-    else -> emptyList()
+    "paper" -> listOf("fancycats", "chillclub", "habesha", "bigfluffs")
+    else -> listOf("catcafe", "goodboys", "fancycats", "chillclub")
 }
 
 private fun cardShape(p: Palette, dp: Int): Shape = when (p.corners) {

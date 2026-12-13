@@ -66,6 +66,146 @@ object Packs {
     )
 
 
+    /** A real animal from the breed book. */
+    private fun a(pack: String, name: String, breed: Breed, spot: Spot, p: Personality, bio: String, style: ArtStyle) = Member(
+        id = "$pack.${name.lowercase().replace(" ", "")}",
+        name = name,
+        look = Look(
+            species = when (breed.kind) {
+                Kind.CAT -> Species.CAT; Kind.DOG -> Species.DOG; Kind.CAPYBARA -> Species.CAPYBARA
+                Kind.RED_PANDA -> Species.RED_PANDA; Kind.HAMSTER -> Species.HAMSTER; Kind.OTTER -> Species.OTTER
+                Kind.BUNNY -> Species.BUNNY
+            },
+            body = breed.base, accent = breed.light, mark = breed.dark, style = style, breed = breed,
+            outline = 0xFF3B2A26.toInt(), eye = 0xFF221C26.toInt(), faceInk = 0xFF221C26.toInt(),
+        ),
+        spot = spot, personality = p, bio = bio,
+    )
+
+    // ------------------------------------------------------------------ v0.7: real animals
+    private val v07: List<Pack> = listOf(
+        Pack(
+            "catcafe", "Cat Café", "Four regulars who own the place.",
+            0xFFF3DFC8.toInt(), INK, 0xFFD9772B.toInt(), ArtStyle.STICKER,
+            listOf(
+                a("catcafe", "Biscuit", BreedBook.gingerTabby, Spot.BATTERY, Personality.SLEEPY,
+                    "Loafs on your battery to keep it warm.", ArtStyle.STICKER),
+                a("catcafe", "Socks", BreedBook.tuxedo, Spot.CLOCK, Personality.CURIOUS,
+                    "Dressed for dinner. Every dinner.", ArtStyle.STICKER),
+                a("catcafe", "Patches", BreedBook.calico, Spot.NOTIFICATIONS, Personality.PLAYFUL,
+                    "Knocks your notifications off the top. On purpose.", ArtStyle.STICKER),
+                a("catcafe", "Pepper", BreedBook.blackCat, Spot.CAMERA, Personality.SHY,
+                    "Stares into the camera hole like it owes her treats.", ArtStyle.STICKER),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "goodboys", "Good Boys", "Who's a good boy? All of them.",
+            0xFFF6E2B4.toInt(), INK, 0xFFC98A2E.toInt(), ArtStyle.STICKER,
+            listOf(
+                a("goodboys", "Sunny", BreedBook.golden, Spot.NOTIFICATIONS, Personality.SWEET,
+                    "Brings you every message like it's a stick.", ArtStyle.STICKER),
+                a("goodboys", "Blue", BreedBook.husky, Spot.CLOCK, Personality.ENERGETIC,
+                    "Very dramatic about bedtime. Talks back.", ArtStyle.STICKER),
+                a("goodboys", "Pip", BreedBook.borderCollie, Spot.APPS, Personality.CURIOUS,
+                    "Herds your apps into neat little rows.", ArtStyle.STICKER),
+                a("goodboys", "Marshmallow", BreedBook.samoyed, Spot.BATTERY, Personality.PLAYFUL,
+                    "A cloud that smiles. Sheds on everything.", ArtStyle.STICKER),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "fancycats", "Fancy Cats", "Fluffy, fussy and fabulous.",
+            0xFFE9DDEA.toInt(), INK, 0xFF8E6BA8.toInt(), ArtStyle.SOFT,
+            listOf(
+                a("fancycats", "Pearl", BreedBook.persian, Spot.CLOCK, Personality.SLEEPY,
+                    "Naps on the clock. Do not disturb before noon.", ArtStyle.SOFT),
+                a("fancycats", "Miso", BreedBook.siamese, Spot.NOTIFICATIONS, Personality.ENERGETIC,
+                    "Has something to say about every message.", ArtStyle.SOFT),
+                a("fancycats", "Cloud", BreedBook.ragdoll, Spot.APPS, Personality.SWEET,
+                    "Goes floppy the second you pick her up.", ArtStyle.SOFT),
+                a("fancycats", "Bao", BreedBook.scottishFold, Spot.SIGNAL, Personality.SHY,
+                    "Folds her ears and hides behind your signal bars.", ArtStyle.SOFT),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "smoldogs", "Smol Dogs", "Tiny legs, enormous opinions.",
+            0xFFF7D9CF.toInt(), INK, 0xFFD0674A.toInt(), ArtStyle.STICKER,
+            listOf(
+                a("smoldogs", "Waffles", BreedBook.pug, Spot.CLOCK, Personality.SLEEPY,
+                    "Snores on the clock. Loudly.", ArtStyle.STICKER),
+                a("smoldogs", "Bean", BreedBook.frenchie, Spot.SIGNAL, Personality.PLAYFUL,
+                    "Those ears pick up every bar of signal.", ArtStyle.STICKER),
+                a("smoldogs", "Pom Pom", BreedBook.pomeranian, Spot.NOTIFICATIONS, Personality.ENERGETIC,
+                    "Yaps at every notification. Every single one.", ArtStyle.STICKER),
+                a("smoldogs", "Frank", BreedBook.dachshund, Spot.ROAM, Personality.CURIOUS,
+                    "The longest walk across your screen.", ArtStyle.STICKER),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "chillclub", "Chill Club", "No stress. Only vibes.",
+            0xFFDCE8D2.toInt(), INK, 0xFF6E9A5B.toInt(), ArtStyle.SOFT,
+            listOf(
+                a("chillclub", "Momo", BreedBook.capybara, Spot.BATTERY, Personality.SLEEPY,
+                    "Has never been in a hurry. Never will be.", ArtStyle.SOFT),
+                a("chillclub", "Ember", BreedBook.redPanda, Spot.SIGNAL, Personality.PLAYFUL,
+                    "Climbs your signal bars for the view.", ArtStyle.SOFT),
+                a("chillclub", "Shelly", BreedBook.otter, Spot.APPS, Personality.SWEET,
+                    "Holds paws with whoever sits next to her.", ArtStyle.SOFT),
+                a("chillclub", "Mochi Jr", BreedBook.babyCapybara, Spot.CLOCK, Personality.SHY,
+                    "Small, round and right behind Momo.", ArtStyle.SOFT),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "parkpals", "Park Pals", "Meet you at the park after school.",
+            0xFFD5E4EE.toInt(), INK, 0xFF4F7FA6.toInt(), ArtStyle.STICKER,
+            listOf(
+                a("parkpals", "Yuzu", BreedBook.shiba, Spot.CAMERA, Personality.GRUMPY,
+                    "Side-eyes your camera. Will not be photographed.", ArtStyle.STICKER),
+                a("parkpals", "Toast", BreedBook.corgi, Spot.APPS, Personality.PLAYFUL,
+                    "Bounces from app to app on tiny legs.", ArtStyle.STICKER),
+                a("parkpals", "Scout", BreedBook.beagle, Spot.ROAM, Personality.CURIOUS,
+                    "Nose down, sniffing out every corner.", ArtStyle.STICKER),
+                a("parkpals", "Daisy", BreedBook.cavalier, Spot.BATTERY, Personality.SWEET,
+                    "A lap dog. Your battery is her lap.", ArtStyle.STICKER),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "bigfluffs", "Big Fluffs", "Big, bold and very soft. Mostly.",
+            0xFFE6DCCB.toInt(), INK, 0xFF7A5A3A.toInt(), ArtStyle.LINE,
+            listOf(
+                a("bigfluffs", "Moose", BreedBook.maineCoon, Spot.APPS, Personality.SWEET,
+                    "Huge, gentle and always in the way.", ArtStyle.LINE),
+                a("bigfluffs", "Earl Grey", BreedBook.british, Spot.BATTERY, Personality.GRUMPY,
+                    "Unimpressed by everything. Secretly loves you.", ArtStyle.LINE),
+                a("bigfluffs", "Noodle", BreedBook.sphynx, Spot.CAMERA, Personality.CURIOUS,
+                    "No fur, all feelings. Loves a warm phone.", ArtStyle.LINE),
+                a("bigfluffs", "Ziggy", BreedBook.bengal, Spot.ROAM, Personality.ENERGETIC,
+                    "Zooms across your apps at 3am.", ArtStyle.LINE),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "pocketpets", "Pocket Pets", "Small enough to fit in your pocket.",
+            0xFFF6E6D8.toInt(), INK, 0xFFC9895A.toInt(), ArtStyle.STICKER,
+            listOf(
+                a("pocketpets", "Peanut", BreedBook.hamster, Spot.BATTERY, Personality.ENERGETIC,
+                    "Runs laps on your battery to charge it.", ArtStyle.STICKER),
+                a("pocketpets", "Snowball", BreedBook.dwarfHamster, Spot.CLOCK, Personality.SLEEPY,
+                    "Stuffs her cheeks, then naps it off.", ArtStyle.STICKER),
+                a("pocketpets", "Clover", BreedBook.lopBunny, Spot.APPS, Personality.SHY,
+                    "Hops between your apps when nobody's looking.", ArtStyle.STICKER),
+                a("pocketpets", "Pudding", BreedBook.whiteLop, Spot.NOTIFICATIONS, Personality.SWEET,
+                    "Wiggles her nose at every new message.", ArtStyle.STICKER),
+            ),
+            isNew = true,
+        ),
+    )
+
     // ------------------------------------------------------------------ v0.5
     // Original archetypes only: made-up kits and names, nobody real, no franchise looks.
     private const val BOOTS = 0xFF2B2235
@@ -98,7 +238,6 @@ object Packs {
                     mark = 0xFF5B3A29, hair = Hair.CURLY, hairColor = 0xFFB9B4AE,
                     wear = listOf(w(Wear.GABI, 0xFFEADAB7))),
             ),
-            isNew = true,
         ),
         Pack(
             "kickabout", "Kickabout FC", "Four tiny footballers who never stop playing.",
@@ -121,7 +260,6 @@ object Packs {
                     mark = BOOTS, hair = Hair.PIGTAILS, hairColor = 0xFF8A4B2A,
                     wear = listOf(w(Wear.KIT, 0xFF7B4FD6, 0xFFFFC93C))),
             ),
-            isNew = true,
         ),
         Pack(
             "hoops", "Hoop Squad", "Tall dreams, tiny dunks.",
@@ -144,7 +282,6 @@ object Packs {
                     mark = 0xFF2B2235, hair = Hair.SPIKY, hairColor = 0xFFB9B4AE,
                     wear = listOf(w(Wear.SWEATER, 0xFFD7263D, 0xFFFFFFFF), w(Wear.GLASSES, 0xFF2B2235))),
             ),
-            isNew = true,
         ),
         Pack(
             "blocks", "Block Buddies", "Snap-together friends made of shiny plastic.",
@@ -166,7 +303,6 @@ object Packs {
                     mark = 0xFF1F6B55, hat = Hat.HEADPHONES, hatColor = 0xFF2B2235,
                     wear = listOf(w(Wear.SHADES, 0xFF2B2235))),
             ),
-            isNew = true,
         ),
         Pack(
             "pixeltown", "Pixel Town", "Everyday heroes in crunchy 8-bit.",
@@ -189,7 +325,6 @@ object Packs {
                     mark = 0xFFB9C3D3, hat = Hat.SPACE, hatColor = 0xFFF2F4F8,
                     wear = listOf(w(Wear.EMBLEM_STAR, 0xFFFF8A3D, 0xFF27315C))),
             ),
-            isNew = true,
         ),
         Pack(
             "pixelstars", "Pixel Stars", "The most famous faces in 8-bit town.",
@@ -211,7 +346,6 @@ object Packs {
                     mark = 0xFF1E1A1A, hat = Hat.CAP, hatColor = 0xFF4A5A3A,
                     wear = listOf(w(Wear.MEDALS, 0xFF4A5A3A))),
             ),
-            isNew = true,
         ),
     )
 
@@ -452,7 +586,7 @@ object Packs {
     )
 
     /** Midnight Mews first (everyone's first pack), then what's new, then the rest. */
-    val all: List<Pack> = classic.take(1) + v05 + classic.drop(1)
+    val all: List<Pack> = v07 + classic.take(1) + v05 + classic.drop(1)
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
     fun member(id: String): Member? = all.firstNotNullOfOrNull { p -> p.members.firstOrNull { it.id == id } }

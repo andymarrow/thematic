@@ -154,4 +154,113 @@ object BreedBook {
     )
 
     val cats = listOf(gingerTabby, tuxedo, calico, blackCat, british, siamese, persian, scottishFold, maineCoon, ragdoll, sphynx, bengal)
+
+    // ---------------------------------------------------------------- dogs
+    private val brownEye = c(0xFF3A261C)
+    private val blackNose = c(0xFF2A2226)
+
+    val shiba = Breed(
+        Kind.DOG, "Shiba", Coat.FLUFFY, Ears.PRICK, Tail.CURL, Fur.URAJIRO,
+        base = c(0xFFE39A55), light = c(0xFFFBF1E2), dark = c(0xFFC77A3A), iris = brownEye, nose = blackNose,
+        innerEar = c(0xFFFBF1E2), chonk = 0.6f, fluff = 0.5f, muzzle = 0.5f, brows = true, earSize = 0.9f, seed = 43,
+    )
+    val corgi = Breed(
+        Kind.DOG, "Corgi", Coat.FLUFFY, Ears.PRICK, Tail.STUB, Fur.URAJIRO,
+        base = c(0xFFE9A05E), light = c(0xFFFFFAF2), dark = c(0xFFC9803F), iris = brownEye, nose = blackNose,
+        innerEar = c(0xFFF6D2C2), chonk = 0.75f, legs = 0.55f, long = 1.25f, fluff = 0.45f, muzzle = 0.5f, earSize = 1.35f, seed = 47,
+    )
+    val golden = Breed(
+        Kind.DOG, "Golden retriever", Coat.LONG, Ears.FLOP, Tail.PLUME, Fur.SOLID,
+        base = c(0xFFE9B86E), light = c(0xFFF6DDB0), dark = c(0xFFC99550), iris = c(0xFF4A2E1E), nose = c(0xFF3A2A26),
+        chonk = 0.6f, fluff = 0.55f, muzzle = 0.65f, seed = 53,
+    )
+    val pug = Breed(
+        Kind.DOG, "Pug", Coat.SHORT, Ears.ROSE, Tail.CURL, Fur.MASK,
+        base = c(0xFFE8CFA6), light = c(0xFFF4E4C6), dark = c(0xFF3A3236), iris = brownEye, nose = blackNose,
+        chonk = 0.85f, muzzle = 0.1f, flat = 0.9f, wrinkles = true, eyeSize = 1.15f, seed = 59,
+    )
+    val frenchie = Breed(
+        Kind.DOG, "French bulldog", Coat.SHORT, Ears.BAT, Tail.STUB, Fur.SOLID,
+        base = c(0xFFEADBC6), light = c(0xFFF7EEE2), dark = c(0xFF8A7464), iris = brownEye, nose = c(0xFF3B3236),
+        innerEar = c(0xFFF1BFBF), chonk = 0.7f, muzzle = 0.15f, flat = 0.8f, earSize = 1.15f, wrinkles = true, seed = 61,
+    )
+    val husky = Breed(
+        Kind.DOG, "Husky", Coat.FLUFFY, Ears.PRICK, Tail.CURL, Fur.HUSKY,
+        base = c(0xFF5B6270), light = c(0xFFF7F8FA), dark = c(0xFF3E434E), iris = c(0xFF7FC3F2), nose = c(0xFF2A2830),
+        innerEar = c(0xFFF3D9DE), chonk = 0.55f, fluff = 0.5f, muzzle = 0.6f, brows = true, seed = 67,
+    )
+    val pomeranian = Breed(
+        Kind.DOG, "Pomeranian", Coat.LONG, Ears.SMALL, Tail.CURL, Fur.SOLID,
+        base = c(0xFFF0A75A), light = c(0xFFFCE2C2), dark = c(0xFFD88A3E), iris = brownEye, nose = blackNose,
+        innerEar = c(0xFFF8C7A8), chonk = 0.85f, fluff = 1f, muzzle = 0.3f, head = 1.06f, earSize = 0.85f, seed = 71,
+    )
+    val samoyed = Breed(
+        Kind.DOG, "Samoyed", Coat.LONG, Ears.PRICK, Tail.CURL, Fur.SOLID,
+        base = c(0xFFFBF8F3), light = c(0xFFFFFFFF), dark = c(0xFFE7DED2), iris = brownEye, nose = blackNose,
+        innerEar = c(0xFFF3C9CF), chonk = 0.7f, fluff = 1f, muzzle = 0.5f, earSize = 0.85f, seed = 73,
+    )
+    val dachshund = Breed(
+        Kind.DOG, "Dachshund", Coat.SHORT, Ears.DROP, Tail.WHIP, Fur.SOLID,
+        base = c(0xFFB4643A), light = c(0xFFD69369), dark = c(0xFF7A3F22), iris = brownEye, nose = blackNose,
+        chonk = 0.55f, legs = 0.5f, long = 1.6f, muzzle = 0.8f, seed = 79,
+    )
+    val beagle = Breed(
+        Kind.DOG, "Beagle", Coat.SHORT, Ears.DROP, Tail.WHIP, Fur.TRICOLOR,
+        base = c(0xFFC98A4B), light = c(0xFFFFFBF5), dark = c(0xFF2E2A2E), third = c(0xFFC98A4B), iris = brownEye, nose = blackNose,
+        chonk = 0.6f, muzzle = 0.6f, seed = 83,
+    )
+    val borderCollie = Breed(
+        Kind.DOG, "Border collie", Coat.FLUFFY, Ears.FLOP, Tail.PLUME, Fur.BLAZE,
+        base = c(0xFF2D2A30), light = c(0xFFFBF9F6), dark = c(0xFF1F1D22), iris = c(0xFF6E4A2E), nose = c(0xFF1F1D22),
+        innerEar = c(0xFF4A4048), chonk = 0.45f, fluff = 0.45f, muzzle = 0.7f, earSize = 0.9f, seed = 89,
+    )
+    val cavalier = Breed(
+        Kind.DOG, "Cavalier", Coat.LONG, Ears.FLUFFY, Tail.PLUME, Fur.BLAZE,
+        base = c(0xFFB8653A), light = c(0xFFFFFAF4), dark = c(0xFF8E4A28), iris = brownEye, nose = blackNose,
+        chonk = 0.55f, fluff = 0.6f, muzzle = 0.35f, eyeSize = 1.15f, seed = 97,
+    )
+
+    val dogs = listOf(shiba, corgi, golden, pug, frenchie, husky, pomeranian, samoyed, dachshund, beagle, borderCollie, cavalier)
+
+    // ---------------------------------------------------------------- the internet's favourite animals
+    val capybara = Breed(
+        Kind.CAPYBARA, "Capybara", Coat.SHORT, Ears.ROUND, Tail.TINY, Fur.SOLID,
+        base = c(0xFFA9754C), light = c(0xFFC79A72), dark = c(0xFF6E4A30), iris = c(0xFF2B2024), nose = c(0xFF3A2A26),
+        innerEar = c(0xFF7E563A), chonk = 0.9f, legs = 0.45f, long = 1.15f, fluff = 0.2f, eyeSize = 0.74f, seed = 101,
+    )
+    val redPanda = Breed(
+        Kind.RED_PANDA, "Red panda", Coat.FLUFFY, Ears.PANDA, Tail.RINGED, Fur.PANDA_FACE,
+        base = c(0xFFC8572C), light = c(0xFFFBF4EA), dark = c(0xFF3A2624), third = c(0xFFE9A86E), iris = c(0xFF2B2024),
+        nose = c(0xFF2A2226), innerEar = c(0xFF6E2E1C), chonk = 0.6f, fluff = 0.55f, seed = 103,
+    )
+    val hamster = Breed(
+        Kind.HAMSTER, "Hamster", Coat.FLUFFY, Ears.ROUND, Tail.TINY, Fur.BICOLOR,
+        base = c(0xFFE9B477), light = c(0xFFFFF8EE), dark = c(0xFFC98E4E), iris = c(0xFF1E1A1E), nose = c(0xFFF09AA6),
+        innerEar = c(0xFFF6B9BF), chonk = 1f, legs = 0.3f, long = 0.8f, fluff = 0.5f, eyeSize = 0.95f, seed = 107,
+    )
+    val otter = Breed(
+        Kind.OTTER, "Otter", Coat.SHORT, Ears.ROUND, Tail.OTTER, Fur.BICOLOR,
+        base = c(0xFF8A6246), light = c(0xFFE9D7C1), dark = c(0xFF5E4030), iris = c(0xFF1E1A1E), nose = c(0xFF2A2226),
+        innerEar = c(0xFF6E4E3A), chonk = 0.55f, legs = 0.5f, long = 1.4f, fluff = 0.25f, seed = 109,
+    )
+    val lopBunny = Breed(
+        Kind.BUNNY, "Lop bunny", Coat.FLUFFY, Ears.LOP, Tail.COTTON, Fur.BICOLOR,
+        base = c(0xFFD9C2A8), light = c(0xFFFFFFFF), dark = c(0xFFB79C80), iris = c(0xFF2B2024), nose = c(0xFFF09AA6),
+        chonk = 0.85f, legs = 0.6f, fluff = 0.5f, seed = 113,
+    )
+
+    val dwarfHamster = hamster.copy(
+        name = "Dwarf hamster", base = c(0xFFB9B6BE), light = c(0xFFFFFFFF), dark = c(0xFF7E7A86), chonk = 0.9f, seed = 127,
+    )
+    val whiteLop = lopBunny.copy(
+        name = "Lop bunny", base = c(0xFFFBF8F4), light = c(0xFFFFFFFF), dark = c(0xFFE4DCD2), seed = 131,
+    )
+    val seaOtter = otter.copy(
+        name = "Sea otter", base = c(0xFF6B4A38), light = c(0xFFF1E6D6), dark = c(0xFF46302A), chonk = 0.75f, seed = 137,
+    )
+    val babyCapybara = capybara.copy(
+        name = "Capybara", base = c(0xFFB98A5E), dark = c(0xFF7A5436), head = 1.08f, chonk = 0.8f, eyeSize = 0.85f, seed = 139,
+    )
+
+    val critters = listOf(capybara, redPanda, hamster, otter, lopBunny)
 }
