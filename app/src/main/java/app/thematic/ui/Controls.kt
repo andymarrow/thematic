@@ -73,7 +73,7 @@ fun <T> OptionPicker(options: List<T>, value: T, title: (T) -> String, blurb: (T
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (emoji != null) { Text(emoji(opt), style = Type.body); SpacerW(6.dp) }
-                        Text(title(opt), style = Type.h3, color = Ink.ink)
+                        Text(title(opt), style = Type.h3, color = Ink.ink, modifier = Modifier.weight(1f, fill = false))
                         if (opt == default) { SpacerW(8.dp); Tag("Default", Ink.accent) }
                     }
                     Text(blurb(opt), style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 2.dp))

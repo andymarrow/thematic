@@ -64,6 +64,8 @@ fun rememberPreviewRig(key: Any, squad: List<Pair<Member, Spot>>, wallTop: Int, 
         val mock = MockPhone(MOCK_APPS, apps)
         mock.typeface = ResourcesCompat.getFont(ctx, R.font.fredoka_semibold)
         val e = Engine(mock.world, apps)
+        // app-icon buddies pick from the grid, not the dock: on the pack page the dock sits under the big button
+        e.config = e.config.copy(favorites = MOCK_APPS.drop(4).take(8).map { it.pkg })
         PreviewRig(mock, e)
     }
     rig.mock.wallTop = wallTop; rig.mock.wallBottom = wallBottom

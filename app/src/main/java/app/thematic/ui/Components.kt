@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -149,7 +150,8 @@ fun ToyButton(
 @Composable
 fun Tag(text: String, bg: Color, fg: Color = if (bg == Ink.sun) Ink.onSun else Ink.onPack, modifier: Modifier = Modifier) {
     Box(modifier.clip(Shapes.pill).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
-        Text(text, style = Type.tiny, color = fg)
+        // a tag never breaks a word in half: it stays on one line and the text beside it wraps instead
+        Text(text, style = Type.tiny, color = fg, maxLines = 1, softWrap = false)
     }
 }
 
@@ -170,7 +172,7 @@ fun Chip(text: String, selected: Boolean, color: Color = Ink.strong, modifier: M
 
 /** A springy on/off switch shaped like a pill with a face. */
 @Composable
-fun Toggle(on: Boolean, color: Color = Ink.mint, onChange: (Boolean) -> Unit) {
+fun Toggle(on: Boolean, color: Color = Ink.mint, interactive: Boolean = true, onChange: (Boolean) -> Unit) {
     val x by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "tog")
     Box(
         Modifier
@@ -178,7 +180,7 @@ fun Toggle(on: Boolean, color: Color = Ink.mint, onChange: (Boolean) -> Unit) {
             .then(if (Ink.hard) Modifier.border(2.dp, Ink.line, Shapes.pill) else Modifier)
             .clip(Shapes.pill)
             .background(lerp(if (Ink.hard) Ink.cream else Ink.line, color, x))
-            .clickable { onChange(!on) }
+            .then(if (interactive) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Switch) { onChange(!on) } else Modifier)
             .padding(4.dp),
     ) {
         Box(
@@ -375,3 +377,10 @@ object Headroom {
     /** The room to leave above the floor line for characters [sizeDp] big. */
     fun above(sizeDp: Float) = sizeDp * RATIO
 }
+
+/**
+ * The whole row flips the switch, not just the little switch (it's only 32dp tall: easy to miss with a
+ * thumb). Use with Toggle(interactive = false) inside the row.
+ */
+fun Modifier.togglesWith(on: Boolean, onChange: (Boolean) -> Unit): Modifier =
+    this.toggleable(value = on, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange)

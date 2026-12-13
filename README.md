@@ -4,7 +4,7 @@ Tiny animated characters that live on your Android phone. They hang off the batt
 
 ## Install the test build
 
-1. Download `Thematic-0.6.0.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
+1. Download `Thematic-0.6.1.apk` and open it on your phone. Allow "install unknown apps" for your browser or file manager if Android asks.
 2. Open Thematic and pick a look (Sweet, Arcade, Street or Paper). You can change it any time in **Settings → Look & feel**.
 3. The app checks your phone (brand, Android skin, status bar, camera cut-out), then walks you through two switches:
    - **Accessibility** (the full experience). On Android 13 and newer, sideloaded apps need an extra step first: **App info → ⋮ (top right) → Allow restricted settings**. Then **Settings → Accessibility → Downloaded apps → Thematic → On**.
@@ -46,8 +46,10 @@ Characters move like small creatures with weight, not like stickers:
 - **Going home**: it plans a route across your home screen. It walks along icon rows, hops between them and leaps gaps, climbs the nearest wall hand over hand (and takes a breather halfway on a long climb), then hangs from the top edge and shimmies across to its spot. Nothing teleports.
 - **Hanging**: both hands grip the battery or clock, the body swings under them like a pendulum and the legs dangle a beat behind.
 - **Your layout**: they sit next to the clock, battery and camera hole, never on top of them, and leave a gap beside your notification icons.
+- **Where they live**: in **My squad**, tap **Change** under a character and pick the battery, clock, signal, notifications, camera hole, app icons or free roam. Pick **App icons** and you can choose the exact app they sit on. Two characters on the battery hang side by side, not in a heap.
 - **Free roam**: in **Settings → Where they go → On your home screen**, pick **Free roam** and they wander, hop across your apps, climb the walls and swing from the status bar, then head home. **Stay on their spots** keeps them put.
 - **They know each other**: every character has friends, family, someone they look up to, a rival and someone they can't stand. On your home screen they notice who's next to them: friends wave, rivals glare. Nobody sits inside anybody, and a character walking home hops over whoever is sitting in the way. Drop one next to a best friend and they hug it out; drop one next to the one they can't stand and it usually kicks off (a scuffle in a dust cloud, then backs turned). This works on their own spots too, not only in free roam.
+- **Getting them together**: drop one character onto another and they come down together and do something, depending on how they get on. **My squad → Poke the real ones → 🤝 Get together** sends the two with the best story to meet up. Characters on their own spots also pop over to a friend every few minutes and then go back.
 - **Together**: in free roam, friends meet up. Depending on who they are and how close they are, they play football or tag, cook, share a coffee, dance, high-five, chat, hug, nap side by side or have a little play fight in a dust cloud (nobody gets hurt). Each friend's Care page shows their personality, who their friends are and what they did together lately.
 
 ## Pocketville
@@ -137,7 +139,7 @@ The characters are the same in every look. Dark looks tone the pastel pack colou
 - `core/`: device profile (brand, skin, cut-out, status bar), settings store, installed apps.
 - `ui/`: the Compose app (theme picker and four themes, onboarding, pack gallery with toy-box cards in `PackBox.kt`, live phone preview with an event simulator, squad studio, care corner).
 
-Battery: previews run at 24 frames a second while something moves and 12 while everyone just breathes, and pause while you scroll. The overlay runs at 60 while someone moves, 24 when idle, 8 when everyone sleeps and 4 while you're in Thematic itself (30/20 with battery saver on). Sensors are read 25 times a second. The app has no internet permission.
+Battery and smoothness: previews run at 24 frames a second while something moves and 12 while everyone just breathes, and pause while you scroll. The overlay draws in step with the screen: every refresh while someone moves on a 60 or 90 Hz screen and every other one on a 120 Hz screen, about 24 to 30 a second when idle, 8 when everyone sleeps and 4 while you're in Thematic itself (30/20 with battery saver on). Frames are always evenly spaced, so movement never stutters, and the clock keeps working however long the phone stays on. Sensors are read 25 times a second. The app has no internet permission.
 
 ## Build
 

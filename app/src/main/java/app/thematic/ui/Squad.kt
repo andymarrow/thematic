@@ -88,7 +88,8 @@ fun SquadScreen(onBrowse: () -> Unit) {
             // live switch
             Row(
                 Modifier.fillMaxWidth().themedEdge(Shapes.r(26), emphasis = settings.live).clip(Shapes.r(26)).background(if (settings.live) Ink.strong else Ink.card)
-                    .border(2.dp, if (settings.live) Ink.strong else Ink.line, Shapes.r(26)).padding(18.dp),
+                    .border(2.dp, if (settings.live) Ink.strong else Ink.line, Shapes.r(26))
+                    .togglesWith(settings.live) { on -> flipLive(ctx, on) { nav.navigate("setup") } }.padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -101,10 +102,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
                     }
                     Text(sub, style = Type.small, color = if (settings.live) Ink.onStrongAccent else Ink.soft)
                 }
-                Toggle(settings.live, Ink.mint) { on ->
-                    Store.update { it.copy(live = on) }
-                    if (on) startHost(ctx) { nav.navigate("setup") } else OverlayService.stop(ctx)
-                }
+                Toggle(settings.live, Ink.mint, interactive = false) { on -> flipLive(ctx, on) { nav.navigate("setup") } }
             }
             if (!perms.a11y && settings.a11yWanted) {
                 SpacerH(10.dp)
@@ -121,7 +119,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
                 }
             }
             SpacerH(22.dp)
-            SectionTitle("The gang", sub = "Pick where each one lives on your phone · up to 6 friends")
+            SectionTitle("The gang", sub = "Up to 6 friends")
             SpacerH(10.dp)
             if (settings.atHome == app.thematic.engine.AtHome.FREE) {
                 FreeRoamNote()
@@ -195,7 +193,7 @@ private fun SquadStrip(settings: Settings) {
                 },
             )
         }
-        Text("Live preview · change where they live below and watch them move", style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+        Text("Live preview", style = Type.tiny, color = Ink.soft, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
     }
 }
 
@@ -208,13 +206,13 @@ internal fun DebugCard(mode: String?) {
         Text("Something look off?", style = Type.h3, color = Ink.ink)
         Text("Copy a short report of what the characters saw on your phone and paste it to us. It stays on your phone until you paste it.", style = Type.small, color = Ink.soft)
         SpacerH(12.dp)
-        Chip(if (copied) "✓ Copied" else "📋 Copy debug report", copied, color = Ink.accent) {
+        Chip(if (copied) "✓ Copied" else "📋 Copy report", copied, color = Ink.accent) {
             val p = DeviceProfile.get(ctx)
             val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             val header = "Thematic ${info.versionName} · ${p.prettyName} · ${p.skinLabel} · Android ${p.androidVersion} · mode=${mode ?: "off"} · " +
                 "status bar ${p.statusBarDp}dp · cutout ${p.cutoutShape.label}"
             val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("Thematic debug report", app.thematic.core.Diag.report(header)))
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Thematic report", app.thematic.core.Diag.report(header)))
             copied = true
         }
     }
@@ -244,7 +242,6 @@ private fun FreeRoamNote() {
         Text("🐾", style = Type.h3); SpacerW(10.dp)
         Column(Modifier.weight(1f)) {
             Text("Free roam is on", style = Type.h3, color = Ink.ink)
-            Text("Everyone wanders wherever they like, so the spots below are only where they start.", style = Type.small, color = Ink.soft)
             SpacerH(8.dp)
             Chip("Keep them in their spots", false, color = Ink.accent) {
                 Store.update { it.copy(atHome = app.thematic.engine.AtHome.SPOTS) }
@@ -344,10 +341,12 @@ private fun SpotTile(sp: Spot, selected: Boolean, here: List<String>, tint: Colo
             Text(sp.emoji, style = Type.h3)
             SpacerW(6.dp)
             Text(sp.label, style = Type.h3, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (selected) Text("✓", style = Type.h3, color = Ink.ink)
         }
-        Text(sp.blurb, style = Type.tiny, color = Ink.soft, maxLines = 2, minLines = 2)
-        if (here.isNotEmpty()) Text("with ${here.joinToString(", ")}", style = Type.tiny, color = Ink.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // the tick sits on the second line, so a long name like "Notifications" keeps its whole word
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (here.isNotEmpty()) "with ${here.joinToString(", ")}" else " ", style = Type.tiny, color = Ink.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (selected) Text("✓", style = Type.body, color = Ink.ink)
+        }
     }
 }
 
@@ -377,7 +376,6 @@ private fun AppChooser(m: Member, slot: SquadSlot, squad: List<SquadSlot>, tint:
     }
     SpacerH(4.dp)
     Text("Which app?", style = Type.h3, color = Ink.ink)
-    Text("They'll sit on it whenever it's on the home screen page you're looking at.", style = Type.tiny, color = Ink.soft)
     SpacerH(8.dp)
     Chip("✨ Any app", slot.app == null, color = tint) { choose(null) }
     SpacerH(8.dp)
@@ -503,12 +501,18 @@ internal fun SwitchedOffCard() {
     }
 }
 
+/** The big "let them out" switch, on the Squad and Settings pages. */
+internal fun flipLive(ctx: android.content.Context, on: Boolean, needsSetup: () -> Unit) {
+    Store.update { it.copy(live = on) }
+    if (on) startHost(ctx, needsSetup) else OverlayService.stop(ctx)
+}
+
 @Composable
 internal fun ToggleRow(emoji: String, label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(Shapes.r(12)).togglesWith(on, onChange).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(emoji, style = Type.body); SpacerW(10.dp)
         Text(label, style = Type.body, color = Ink.ink, modifier = Modifier.weight(1f))
-        Toggle(on, Ink.mint, onChange)
+        Toggle(on, Ink.mint, interactive = false, onChange = onChange)
     }
 }
 
@@ -538,9 +542,9 @@ private fun TestCard(running: Boolean) {
         Text("Poke the real ones", style = Type.h3, color = Ink.ink)
         Text(
             when {
-                nudge -> "Let them out first: flip the switch at the top of this page."
-                running && live.live -> "Tap one and we'll pop to your home screen so you can watch them react."
-                else -> "Let your squad out first, then try these."
+                nudge -> "Flip the switch at the top first."
+                running && live.live -> "Plays on your home screen."
+                else -> "Let them out first."
             },
             style = Type.small, color = if (nudge) Ink.accent else Ink.soft,
         )
@@ -557,14 +561,6 @@ private fun TestCard(running: Boolean) {
         )
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((label, f) in tests) Chip(label, false) { poke(f) }
-        }
-        SpacerH(12.dp)
-        Row(Modifier.fillMaxWidth().clip(Shapes.r(16)).background(Ink.card.copy(alpha = 0.7f)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("👆", style = Type.h3); SpacerW(10.dp)
-            Text(
-                "Or do it yourself: on your home screen, drag one character and drop it onto another. Friends hug or play, rivals compete, and the ones with beef... you'll see.",
-                style = Type.small, color = Ink.ink,
-            )
         }
     }
 }
@@ -590,9 +586,16 @@ internal fun Nudge(label: String, v: Float, onDelta: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = Type.body, color = Ink.ink, modifier = Modifier.weight(1f))
         Box(Modifier.size(36.dp).clip(CircleShape).background(Ink.cream).squishy { onDelta(-1f) }, contentAlignment = Alignment.Center) { Text("−", style = Type.h3) }
-        Text("${v.toInt()} dp", style = Type.small, color = Ink.soft, modifier = Modifier.width(56.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(when { v > 0f -> "+${v.toInt()}"; v < 0f -> "−${(-v).toInt()}"; else -> "0" }, style = Type.small, color = Ink.soft, modifier = Modifier.width(56.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Box(Modifier.size(36.dp).clip(CircleShape).background(Ink.cream).squishy { onDelta(1f) }, contentAlignment = Alignment.Center) { Text("+", style = Type.h3) }
     }
+}
+
+/** How smooth the screen is, in words (people don't think in hertz). */
+internal fun smoothness(hz: Float) = when {
+    hz >= 110f -> "Super smooth screen"
+    hz >= 85f -> "Extra smooth screen"
+    else -> "Smooth screen"
 }
 
 @Composable
@@ -606,8 +609,7 @@ internal fun DeviceCard() {
         SpacerH(8.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Tag(p.cutoutShape.label, Ink.onStrong.copy(alpha = 0.15f), Ink.onStrong)
-            Tag("status bar ${p.statusBarDp}dp", Ink.onStrong.copy(alpha = 0.15f), Ink.onStrong)
-            Tag("${p.refreshRate.toInt()}Hz", Ink.onStrong.copy(alpha = 0.15f), Ink.onStrong)
+            Tag(smoothness(p.refreshRate), Ink.onStrong.copy(alpha = 0.15f), Ink.onStrong)
         }
     }
 }
@@ -619,14 +621,18 @@ private fun MemberPicker(onDismiss: () -> Unit) {
     val settings by Store.settings.collectAsState()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = Ink.cream) {
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp)) {
-            item { Text(hd("Add a friend"), style = Type.h1, color = Ink.ink); SpacerH(8.dp) }
+            item {
+                Text(hd("Add a friend"), style = Type.h1, color = Ink.ink)
+                if (settings.squad.size >= 6) Text("Squad's full (6)", style = Type.small, color = Ink.accent)
+                SpacerH(8.dp)
+            }
             for (pack in Packs.all) {
                 item(key = pack.id) {
                     Text(pack.name, style = Type.h3, color = Ink.soft, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(pack.members, key = { it.id }) { m ->
                             val inSquad = settings.squad.any { it.memberId == m.id }
-                            PickTile(m, pack.tint(), inSquad) {
+                            PickTile(m, pack.tint(), inSquad, full = settings.squad.size >= 6) {
                                 if (!inSquad && settings.squad.size < 6) {
                                     Store.update { s -> s.copy(squad = s.squad + SquadSlot(m.id, m.spot), live = true) }
                                     onDismiss()
@@ -641,15 +647,15 @@ private fun MemberPicker(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PickTile(m: Member, color: Color, inSquad: Boolean, onClick: () -> Unit) {
+private fun PickTile(m: Member, color: Color, inSquad: Boolean, full: Boolean, onClick: () -> Unit) {
     val density = LocalDensity.current.density
     val engine = rememberPinnedEngine("pick-${m.id}", listOf(m), 46f)
     Column(
-        Modifier.width(104.dp).clip(Shapes.r(20)).background(color.copy(alpha = if (inSquad) 0.15f else if (Ink.dark) 0.22f else 0.35f)).squishy(onClick = onClick).padding(bottom = 10.dp),
+        Modifier.width(104.dp).clip(Shapes.r(20)).background(color.copy(alpha = if (inSquad) 0.15f else if (Ink.dark) 0.22f else 0.35f)).squishy(enabled = !inSquad && !full, onClick = onClick).padding(bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         EngineView(engine, Modifier.fillMaxWidth().height(84.dp), interactive = false, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 46f, sz.height - 8f * density) })
         Text(m.name, style = Type.small, color = Ink.ink)
-        Text(if (inSquad) "in squad" else m.spot.emoji + " " + m.spot.label, style = Type.tiny, color = Ink.soft, maxLines = 1)
+        Text(if (inSquad) "✓ in your squad" else m.spot.emoji + " " + m.spot.label, style = Type.tiny, color = if (inSquad) Ink.ink else Ink.soft, maxLines = 1)
     }
 }

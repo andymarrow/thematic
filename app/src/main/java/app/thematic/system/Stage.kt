@@ -42,7 +42,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.max
 
 /**
  * Hosts the engine on top of the whole phone: a full-screen, touch-through
@@ -70,6 +72,9 @@ class Stage(
     private var running = false
     private var screenOn = true
     private var lastFrame = 0L
+    private var lastVsync = 0L
+    private var vsyncNs = 16_666_667L
+    private var longVsyncs = 0
     private var frameNo = 0L
     private var saveT = 0f
     private var careT = 0f
@@ -162,7 +167,7 @@ class Stage(
     private fun resume() {
         if (running || !attached) return
         running = true
-        lastFrame = 0L
+        lastFrame = 0L; lastVsync = 0L
         if (!manualFrames) Choreographer.getInstance().postFrameCallback(frame)
     }
 
@@ -392,7 +397,8 @@ class Stage(
         val dp = world.dp
         // an old icon whose cell now holds a different app is really gone (new page); one that simply
         // wasn't in this read (half-drawn, animating) stays for a few more reads
-        val missing = world.appIcons.filter { it.id !in freshIds }
+        // an icon that slid off the screen (page swipe) is gone, however many reads it missed
+        val missing = world.appIcons.filter { it.id !in freshIds && it.rect.right > 0f && it.rect.left < world.width }
         val replaced = missing.count { o -> fresh.any { f -> abs(f.rect.centerX() - o.rect.centerX()) < 12f * dp && abs(f.rect.centerY() - o.rect.centerY()) < 12f * dp } }
         val newPage = fresh.isEmpty() || replaced >= 2
         freshIds.forEach { iconMiss.remove(it) }
@@ -547,18 +553,28 @@ class Stage(
         override fun doFrame(nanos: Long) {
             if (!running) return
             if (!manualFrames) Choreographer.getInstance().postFrameCallback(this)
-            // Frame budget by time, not by display frames, so a 90/120 Hz screen costs the same as 60 Hz:
-            // moving 60 fps (30 on battery saver), just breathing 24 fps (20), nobody on screen 8 fps of
-            // bookkeeping and no drawing. Our own app in front: 4 fps until someone needs to come back.
+            // How long one display frame really is right now (phones drop from 120 to 60 Hz and back on
+            // their own). A missed frame or two doesn't count; a lasting change does.
+            if (lastVsync != 0L) {
+                val d = nanos - lastVsync
+                if (d in 4_000_000L..(vsyncNs * 3 / 2)) { vsyncNs = (vsyncNs * 7 + d) / 8; longVsyncs = 0 }
+                else if (d in 4_000_000L..50_000_000L && ++longVsyncs > 30) { vsyncNs = d; longVsyncs = 0 }
+            }
+            lastVsync = nanos
+            // Frame budget: moving at least 55 fps (every frame on 60 and 90 Hz, every other on 120),
+            // just breathing about 24-30, battery saver 30/20, nobody on screen 8 fps of bookkeeping and no
+            // drawing, our own app in front 4. Always a whole number of display frames apart, so the
+            // rhythm is even (24 fps on a 60 Hz screen would be 2-3-2-3 frames apart: a visible stutter).
             val busy = engine.isBusy()
             val dormant = engine.isDormant()
             val fps = when {
                 dormant -> if (ownApp) 4f else 8f
                 settings.batterySaver -> if (busy) 30f else 20f
                 !busy -> 24f
-                else -> 60f
+                else -> 55f
             }
-            if (lastFrame != 0L && nanos - lastFrame < (1e9f / fps).toLong() - 3_000_000L) return
+            val every = max(1, floor(1e9 / fps / vsyncNs + 0.05).toInt())
+            if (lastFrame != 0L && nanos - lastFrame < every * vsyncNs - vsyncNs / 2) return
             val dt = if (lastFrame == 0L) 1f / 60f else (nanos - lastFrame) / 1e9f
             lastFrame = nanos
             if (!screenOn) return

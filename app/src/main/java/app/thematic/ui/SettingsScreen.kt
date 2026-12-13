@@ -60,7 +60,8 @@ fun SettingsScreen() {
             // the master switch, so it's never more than one tab away
             Row(
                 Modifier.fillMaxWidth().themedEdge(Shapes.r(26), emphasis = s.live).clip(Shapes.r(26)).background(if (s.live) Ink.strong else Ink.card)
-                    .border(2.dp, if (s.live) Ink.strong else Ink.line, Shapes.r(26)).padding(18.dp),
+                    .border(2.dp, if (s.live) Ink.strong else Ink.line, Shapes.r(26))
+                    .togglesWith(s.live) { on -> flipLive(ctx, on) { nav.navigate("setup") } }.padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -75,10 +76,7 @@ fun SettingsScreen() {
                         style = Type.small, color = if (s.live) Ink.onStrongAccent else Ink.soft,
                     )
                 }
-                Toggle(s.live, Ink.mint) { on ->
-                    Store.update { it.copy(live = on) }
-                    if (on) startHost(ctx) { nav.navigate("setup") } else OverlayService.stop(ctx)
-                }
+                Toggle(s.live, Ink.mint, interactive = false) { on -> flipLive(ctx, on) { nav.navigate("setup") } }
             }
         }
 
@@ -261,20 +259,20 @@ internal fun WardrobeCard(s: Settings) {
         }
         Column(Modifier.padding(18.dp)) {
             if (season != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.togglesWith(s.seasonal) { v -> Store.update { it.copy(seasonal = v) } }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${season.emoji} ${season.label} is here", style = Type.h3, color = Ink.ink)
                         Text("Everyone without a pick wears something ${season.adj} (${season.blurb}).", style = Type.small, color = Ink.soft)
                     }
-                    Toggle(s.seasonal, Ink.mint) { v -> Store.update { it.copy(seasonal = v) } }
+                    Toggle(s.seasonal, Ink.mint, interactive = false) { v -> Store.update { it.copy(seasonal = v) } }
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.togglesWith(s.seasonal) { v -> Store.update { it.copy(seasonal = v) } }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Dress up for the seasons", style = Type.h3, color = Ink.ink)
                         Text("Christmas, Halloween and Valentine's clothes go on by themselves when it's time.", style = Type.small, color = Ink.soft)
                     }
-                    Toggle(s.seasonal, Ink.mint) { v -> Store.update { it.copy(seasonal = v) } }
+                    Toggle(s.seasonal, Ink.mint, interactive = false) { v -> Store.update { it.copy(seasonal = v) } }
                 }
             }
             SpacerH(14.dp)

@@ -584,7 +584,8 @@ private fun Gauge(n: Need, value: Float, word: String, selected: Boolean, low: B
         }
         SpacerH(4.dp)
         Text(hd(n.label), style = Type.small, color = Ink.ink)
-        Text(word, style = Type.tiny, color = if (low) hue else Ink.soft, textAlign = TextAlign.Center, maxLines = 1)
+        // two short lines rather than a word cut off ("Squeaky clean" doesn't fit one line under a meter)
+        Text(word, style = Type.tiny, color = if (low) hue else Ink.soft, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 

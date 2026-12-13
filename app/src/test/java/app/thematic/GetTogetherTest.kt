@@ -55,6 +55,41 @@ class GetTogetherTest {
         override fun label(pkg: String): String? = pkg
     }
 
+    /** The phone as a picture: wallpaper, the status bar icons, the apps and whoever's out. */
+    private fun picture(e: Engine): Bitmap {
+        val w = e.world
+        val bmp = Bitmap.createBitmap(w.width.toInt(), w.height.toInt(), Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, w.height, 0xFF2E3A5C.toInt(), 0xFF8C9BD6.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w.width, w.height, paint)
+        paint.shader = null
+        paint.color = 0xFFEDE6F7.toInt()
+        for (a in w.statusAnchors) c.drawRoundRect(a.rect, 10f, 10f, paint)
+        paint.color = 0xFFB9A6E8.toInt()
+        for (a in w.appIcons) c.drawRoundRect(a.rect, 40f, 40f, paint)
+        e.draw(c)
+        return bmp
+    }
+
+    /** Close-ups: each frame cropped to a square around where the pair is, side by side. */
+    private fun strip(frames: List<Pair<Bitmap, android.graphics.PointF>>, name: String) {
+        val box = 620; val out1 = 420
+        val out = Bitmap.createBitmap(frames.size * out1 + 12 * (frames.size + 1), out1 + 24, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        c.drawColor(0xFFFAF6F0.toInt())
+        var x = 12
+        for ((b, at) in frames) {
+            val l = (at.x - box / 2f).toInt().coerceIn(0, b.width - box)
+            val t = (at.y - box * 0.62f).toInt().coerceIn(0, b.height - box)
+            val crop = Bitmap.createBitmap(b, l, t, box, box)
+            c.drawBitmap(Bitmap.createScaledBitmap(crop, out1, out1, true), x.toFloat(), 12f, null)
+            x += out1 + 12
+        }
+        val dir = java.io.File(System.getProperty("shots.dir") ?: "build/shots").also { it.mkdirs() }
+        java.io.FileOutputStream(java.io.File(dir, "$name.png")).use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     /** A pack with someone they have a story with, everyone on their own spots. */
     private fun midnight(): Engine {
         val e = Engine(world(), noIcons)
@@ -86,12 +121,21 @@ class GetTogetherTest {
             }
             e.dragTo(mover, battery.x, battery.y)
             repeat(12) { e.step(dt) }
+            fun mid() = android.graphics.PointF((mover.x + battery.x) / 2f, (mover.y + battery.y) / 2f)
+            val pics = if (trial == 0) mutableListOf(picture(e) to mid()) else null
             e.release(mover, 0f, 0f)
             e.step(dt)
             val m = e.meet
             assertTrue("dropping ${mover.member.name} onto ${battery.member.name} gets them together (trial $trial)", m != null && setOf(m.a, m.b) == setOf(mover, battery))
             var t = 0f
-            while (t < 40f && story == null) { e.step(dt); t += dt }
+            var shot = 0
+            while (t < 40f && story == null) {
+                e.step(dt); t += dt
+                if (pics != null && (shot == 0 && t > 2.5f || shot == 1 && t > 7f)) {
+                    pics += picture(e) to mid(); shot++
+                }
+            }
+            pics?.let { strip(it, "together-drop") }
             println("TOGETHER trial $trial: ${m?.kind} -> ${story ?: "nothing within 40 s"}")
             if (story != null) stories++
             // and afterwards both go back to their spots

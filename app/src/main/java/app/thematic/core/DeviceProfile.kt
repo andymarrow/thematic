@@ -245,7 +245,7 @@ data class DeviceProfile(
 
         private fun tipsFor(skin: String, sdk: Int): List<String> {
             val t = ArrayList<String>()
-            if (sdk >= 33) t += "Android ${if (sdk >= 35) "15" else if (sdk >= 34) "14" else "13"} blocks Accessibility for sideloaded apps until you tap ⋮ → \"Allow restricted settings\" in App info."
+            if (sdk >= 33) t += "Accessibility greyed out? App info → ⋮ → \"Allow restricted settings\"."
             when {
                 skin.startsWith("One UI") -> t += "Samsung: add Thematic to Settings → Battery → Background usage limits → Never sleeping apps."
                 skin == "HyperOS" || skin == "MIUI" -> {

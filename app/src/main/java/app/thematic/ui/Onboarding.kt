@@ -170,13 +170,13 @@ private fun DeviceScan(next: () -> Unit) {
     val lines = remember(profile) {
         listOf(
             "📱" to ("Phone" to profile.prettyName),
-            "🤖" to ("Android" to "${profile.androidVersion} (API ${profile.sdk})"),
-            "🎨" to ("Skin" to profile.skinLabel),
-            "📐" to ("Screen" to "${profile.widthPx}×${profile.heightPx} · ${"%.1f".format(profile.screenInches)}\""),
-            "📏" to ("Status bar" to "${profile.statusBarDp} dp tall"),
+            "🤖" to ("Android" to profile.androidVersion),
+            "🎨" to ("Style" to profile.skinLabel),
+            "📐" to ("Screen" to "${"%.1f".format(profile.screenInches)} inches"),
+            "🔋" to ("Battery & clock" to "found"),
             "📷" to ("Camera" to profile.cutoutShape.label),
             "🕒" to ("Clock" to when (profile.clockSide) { 1 -> "on the right"; 0 -> "in the middle"; else -> "on the left" }),
-            "⚡" to ("Refresh" to "${profile.refreshRate.toInt()} Hz"),
+            "⚡" to ("Motion" to smoothness(profile.refreshRate)),
         )
     }
     LaunchedEffect(Unit) {

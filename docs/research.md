@@ -289,6 +289,21 @@ Research notes: town layout, depth and sky from Pinterest and Dribbble (pastel o
 
 Principles for the town: a side-scrolling panorama with seven parallax layers; one thing happening at a time in any stretch of street; the far hills softly out of focus (a model-village look); characters' days follow their stories (wake and sleep hours, home, work, hangout); ties decide what two characters do when they meet (beef never hugs).
 
+## 12. Smooth, plain and easy to play with (v0.6.1)
+
+What testers said: the intro cut the characters' heads off, you couldn't choose who sits where, the characters went jittery after the phone was left on for a long time, it wasn't clear how to make them play together, and there was too much text explaining every button.
+
+| Reference | Principle | Where it shows up |
+| --- | --- | --- |
+| [AOSP: Frame pacing](https://source.android.com/docs/core/graphics/frame-pacing) | A frame rate that divides the screen's refresh rate is shown evenly; anything else is held back to the next refresh and stutters | The overlay measures the real refresh and draws on every 1st, 2nd or 5th one (60/90/120 Hz), never on a drifting timer |
+| [Android: Frame rate](https://developer.android.com/media/optimize/performance/frame-rate) | Mismatched rates cause judder; time each frame to the display | Idle and busy rates are picked per screen (calm 30/30/24, moving 60/90/60) and checked by a test at all three refresh rates |
+| [Android accessibility: touch target size](https://support.google.com/accessibility/android/answer/7101858) | At least 48 x 48 dp for anything you tap | Whole settings rows switch on and off, not only the small switch at the end |
+| [Compose accessibility API defaults](https://developer.android.com/develop/ui/compose/accessibility/api-defaults) | Lift a switch's tap to its whole row, with the switch role | `togglesWith` on every switch row (live, seasons, behaviour) |
+| [NN/g: Mobile instructional overlays](https://www.nngroup.com/articles/mobile-instructional-overlay/) and [Mobile tutorials](https://www.nngroup.com/articles/mobile-tutorials/) | People skip instructions; tutorials make tasks feel harder without making them faster | Tip lines and explainers under buttons removed; short labels only |
+| [NN/g: Direct manipulation](https://www.nngroup.com/articles/direct-manipulation/) | Act on the thing itself, and show the result right away | Drop a character onto a friend and they come down together and play, straight away |
+
+Testing: a crawl taps every button on every screen and checks for cut text, small targets and overlaps; a "day on the phone" test goes through page swipes, an app, the shade, the keyboard, a notification, charging, a shake, turning the phone, battery saver, bigger characters, free roam, outfits, getting together and a night locked, and fails on any jump of more than 40 dp in one frame.
+
 ## Sources
 
 - Pixel Pals: [TechCrunch](https://techcrunch.com/2023/09/22/pixepixel-pals-delivers-a-cute-and-clever-update-that-takes-advantage-of-new-ios-features), [Digital Trends](https://digitaltrends.com/mobile/pixel-pals-app-iphone-14-pro-dynamic-island-pet-cute)

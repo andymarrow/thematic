@@ -252,6 +252,27 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             }
             if (p.homeValid) applyRoam(p, usedIcons)
         }
+        spreadHangers()
+    }
+
+    /**
+     * The battery, Wi-Fi and signal icons sit about 16dp apart, but a character is about 40dp wide: two
+     * hanging off neighbouring icons would sit on top of each other. Keep the rightmost on its icon and
+     * give each of the others its own stretch of the bar, side by side.
+     */
+    private fun spreadHangers() {
+        val hs = pets.filter { it.homeValid && it.perch == Perch.HANG && it.homeSurf == Surf.CEIL && it.roam == null }
+            .sortedByDescending { it.homeX }
+        if (hs.size < 2) return
+        for (i in 1 until hs.size) {
+            val a = hs[i - 1]; val b = hs[i]
+            val need = (halfW(a, a.homeSize) + halfW(b, b.homeSize)) * 1.1f + 2f * dp
+            if (a.homeX - b.homeX < need) b.homeX = a.homeX - need
+        }
+        // pushed past the left edge: slide everyone back to the right
+        val last = hs.last()
+        val over = halfW(last, last.homeSize) + 3f * dp - last.homeX
+        if (over > 0f) for (h in hs) h.homeX = min(h.homeX + over, world.width - halfW(h, h.homeSize) - 3f * dp)
     }
 
     /** Free roam: a visit somewhere fun overrides home for a while (see [pickRoam]). */
@@ -393,11 +414,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     private fun planIcon(p: Pet, used: HashSet<String>) {
         val size = sitSize()
+        val shown = world.appIcons.filter { !covered(it) }
+        if (shown.isEmpty()) { p.iconId?.let { used.remove(it) }; p.iconId = null; planFloor(p); return }
         p.homeSize = size
         p.perch = Perch.SIT
-        var icon = world.appIcons.firstOrNull { it.id == p.iconId }
+        var icon = shown.firstOrNull { it.id == p.iconId }
         // their own app is on this page: that's where they sit (whoever is borrowing it moves over)
-        val own = config.homeApps[p.id]?.let { pkg -> world.appIcons.firstOrNull { it.pkg == pkg } }
+        val own = config.homeApps[p.id]?.let { pkg -> shown.firstOrNull { it.pkg == pkg } }
         if (own != null && icon?.id != own.id) {
             p.iconId?.let { used.remove(it) }
             icon = own
@@ -412,12 +435,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         // (also when it lost track of the icon's id but was sitting on one: a shake, a missed read)
         if (icon == null && (p.iconId != null || p.homeSurf == Surf.ICON) && p.mode != Mode.HIDDEN) {
             p.iconId?.let { used.remove(it) }
-            icon = world.appIcons.filter { it.id !in used }
+            icon = shown.filter { it.id !in used && (ownerOf(it) == null || ownerOf(it) == p.id) }
                 .minByOrNull { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) }
                 ?.takeIf { hypot(it.rect.centerX() - p.homeX, it.rect.top + 5f * dp - p.homeY) < 40f * dp }
         }
         if (icon == null || (icon.id in used && icon.id != p.iconId)) {
-            val free = world.appIcons.filter { it.id !in used && ownerOf(it) == null }
+            val free = shown.filter { it.id !in used && ownerOf(it) == null }
             icon = config.favorites.firstNotNullOfOrNull { f -> free.firstOrNull { it.pkg == f } }
                 ?: free.getOrNull((p.index * 3) % max(1, free.size))
         }
@@ -429,6 +452,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.homeSurf = Surf.ICON; p.homeId = icon.id
         p.homeValid = true
     }
+
+    /** The keyboard is up over this icon (searching from the home screen): nobody can sit there now. */
+    private fun covered(ic: Anchor) = world.keyboardTop?.let { ic.rect.bottom > it - 2f * dp } == true
 
     /** Whose own app this icon is (someone in the squad who lives on app icons picked it), if anyone's. */
     private fun ownerOf(ic: Anchor): String? {
@@ -443,8 +469,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (p.mode != Mode.WALK && !(p.homeX > 0f && p.homeY >= world.floorY() - 1f && p.homeX < world.width)) {
             p.homeX = world.width * (0.15f + 0.7f * ((p.index * 0.37f + 0.2f) % 1f))
         }
-        p.homeY = world.floorY()
-        p.homeSurf = Surf.FLOOR; p.homeId = null
+        val kt = world.keyboardTop
+        p.homeY = if (kt != null) kt + 4f * dp else world.floorY()
+        p.homeSurf = if (kt != null) Surf.KEYS else Surf.FLOOR; p.homeId = null
         p.homeValid = true
     }
 
@@ -511,6 +538,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
         // visibility: soft fades only. Hidden characters keep their spot, needs and mood,
         // so leaving an app or unlocking the phone brings them straight back where they were.
+        // carried off the screen (riding an icon during a page swipe) while home is back on it: don't
+        // come flying in from the edge, just fade back in at home
+        if (p.homeValid && p.mode != Mode.HIDDEN && p.mode != Mode.DRAG && !p.teleport && p.homeX > 0f && p.homeX < world.width &&
+            (p.x < -2f * halfW(p) || p.x > world.width + 2f * halfW(p))) p.teleport = true
         val wanted = (p.homeValid && !p.teleport) || p.mode == Mode.DRAG || p.mode == Mode.FALL
         p.unwantedT = if (wanted) 0f else p.unwantedT + dt
         if (p.mode == Mode.HIDDEN) {
@@ -843,7 +874,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val kt = world.keyboardTop
         if (kt != null) out += Ledge(Surf.KEYS, null, kt + 4f * dp, hw + 2f * dp, world.width - hw - 2f * dp)
         else out += Ledge(Surf.FLOOR, null, world.floorY(), hw + 2f * dp, world.width - hw - 2f * dp)
-        if (world.onHomeScreen && kt == null) for (ic in world.appIcons) {
+        if (world.onHomeScreen) for (ic in world.appIcons) {
+            if (covered(ic)) continue
             val inset = ic.rect.width() * 0.22f
             out += Ledge(Surf.ICON, ic.id, ic.rect.top + 5f * dp, ic.rect.left + inset, ic.rect.right - inset)
         }
@@ -863,6 +895,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val goal = Goal(p.homeSurf, p.homeX, p.homeY, p.homeId)
         if (p.legs > 26 || p.tripT > 40f) { note?.invoke("float ${p.member.name} (long way)"); startFloat(p); return }
         val near = 3f * dp
+        // "on the bar" but nowhere near it (home moved while they were busy): let go and find the way from where they are
+        if (p.surface == Surf.CEIL && abs(p.y - (world.ceilY() + hangLen(p))) > 40f * dp) { letGo(p); return }
         when (p.surface) {
             Surf.CEIL -> when (goal.surf) {
                 Surf.CEIL -> if (abs(p.x - goal.x) < near) arrive(p) else startShimmy(p, goal.x)
@@ -1216,7 +1250,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val reaching = p.pawL.reaching || p.pawR.reaching
         val base = (if (p.member.personality == Personality.ENERGETIC) 125f else 95f) * dp
         p.x += dir * min(abs(dx), (if (reaching) base * 0.5f else base) * dt)
-        p.y += (ceil + L - p.y) * min(1f, dt * 8f)
+        // settle under the hands, never faster than a quick pull-up
+        val pull = 240f * dp * dt
+        p.y += ((ceil + L - p.y) * min(1f, dt * 8f)).coerceIn(-pull, pull)
         // the body trails the hands a little and rocks with each pull
         val lean = -dir * 0.14f
         p.swingV += (-26f * sin(p.swing - lean) - 3f * p.swingV) * dt
@@ -1271,12 +1307,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         freePaws(p)
         p.balloon = 0f
         p.flyCape = hasCape(p)
-        when (p.homeSurf) {
-            Surf.CEIL, Surf.STRIP -> { p.floatX = p.homeX; p.floatY = world.ceilY() + hangLen(p, hangSize()) }
-            else -> { p.floatX = p.homeX; p.floatY = p.homeY }
-        }
+        floatTarget(p)
         p.vx = 0f; p.vy = 0f
         p.surface = Surf.AIR
+    }
+
+    /** Where the balloon is headed: home as it is now, since home can move while they're up there. */
+    private fun floatTarget(p: Pet) {
+        p.floatX = p.homeX
+        p.floatY = if (p.homeSurf == Surf.CEIL || p.homeSurf == Surf.STRIP) world.ceilY() + hangLen(p, hangSize()) else p.homeY
     }
 
     private fun stepFloat(p: Pet, dt: Float) {
@@ -1285,6 +1324,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             p.balloon = min(1f, p.balloon + dt * 1.6f)
             if (p.balloon < 1f) return
         }
+        floatTarget(p)
         val dx = p.floatX - p.x; val dy = p.floatY - p.y
         val d = hypot(dx, dy)
         val top = (if (p.flyCape) 560f else 170f) * dp
@@ -1306,6 +1346,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 }
             }
             p.balloon = 0f; p.vx = 0f; p.vy = 0f
+            // out of time and still far off: fade in at home rather than jump there
+            if (d > 6f * dp) { p.teleport = true; return }
             p.x = p.floatX; p.y = p.floatY
             when (p.homeSurf) {
                 Surf.CEIL, Surf.STRIP -> {
@@ -1396,12 +1438,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         var res = 0
         var cx = p.x; var cy = p.y - r
         val floor = world.keyboardTop?.let { it + 4f * dp } ?: world.floorY()
+        if (world.keyboardTop != null && cy + r > floor + 24f * dp && p.mode != Mode.DRAG) { p.teleport = true; return 2 }
         if (cy + r > floor) { cy = floor - r; p.x = cx; p.y = cy + r; contact(p, 0f, -1f, 0.32f, r, if (world.keyboardTop != null) Surf.KEYS else Surf.FLOOR, null); res = 2 }
         val ceil = world.ceilY() + 2f * dp
         if (cy - r < ceil) { cy = ceil + r; p.x = cx; p.y = cy + r; contact(p, 0f, 1f, 0.3f, r, Surf.AIR, null); res = max(res, 1) }
         if (cx - r < 0f) { cx = r; p.x = cx; p.y = cy + r; contact(p, 1f, 0f, 0.48f, r, Surf.AIR, null); res = max(res, if (abs(gx) > 0.5f) 2 else 1) }
         if (cx + r > world.width) { cx = world.width - r; p.x = cx; p.y = cy + r; contact(p, -1f, 0f, 0.48f, r, Surf.AIR, null); res = max(res, if (abs(gx) > 0.5f) 2 else 1) }
-        if (world.onHomeScreen && world.keyboardTop == null) for (ic in world.appIcons) {
+        if (world.onHomeScreen) for (ic in world.appIcons) {
+            if (covered(ic)) continue
             if (ic.id in p.ghost) {
                 if (iconHit(ic, cx, cy, r) == null) p.ghost.remove(ic.id)
                 continue
@@ -2443,7 +2487,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             is PhoneEvent.Music -> { music = e.playing; if (music) pets.forEach { it.setAct(Act.DANCE, 3f) } }
             is PhoneEvent.Headphones -> headphones = e.on
             PhoneEvent.Shake -> shake()
-            is PhoneEvent.Keyboard -> { world.keyboardTop = e.top; world.version++ }
+            is PhoneEvent.Keyboard -> {
+                world.keyboardTop = e.top; world.version++
+                e.top?.let { kt -> for (p in pets) if (p.mode != Mode.HIDDEN && p.mode != Mode.DRAG && p !== keyboardPet && p.y > kt + 6f * dp) p.teleport = true }
+                // the keyboard went away under someone sitting on it: straight back home, no long fall
+                if (e.top == null) for (p in pets) if (p.mode != Mode.HIDDEN && p.mode != Mode.DRAG && p.surface == Surf.KEYS) p.teleport = true
+            }
             PhoneEvent.Typing -> keyboardPet?.let { p ->
                 p.kick(0.6f)
                 if (Random.nextFloat() < 0.15f) fx.spawn(FxKind.SPARK, p.x + (Random.nextFloat() - 0.5f) * 40f * dp, p.y + 10f * dp, fx.d(9f * dp)) { vy = -60f * dp; max = 0.6f }
