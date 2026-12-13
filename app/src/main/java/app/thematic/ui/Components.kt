@@ -365,3 +365,13 @@ fun SpacerH(h: Dp) = Spacer(Modifier.height(h))
 fun SpacerW(w: Dp) = Spacer(Modifier.width(w))
 
 val Rows = Arrangement.spacedBy(8.dp)
+
+/**
+ * Little scenes clip to their own box, so a box needs this much room above the line the characters
+ * stand on, as a share of their size: the tallest of them, in the tallest hat, arms up (HeadroomTest).
+ */
+object Headroom {
+    const val RATIO = 1.6f
+    /** The room to leave above the floor line for characters [sizeDp] big. */
+    fun above(sizeDp: Float) = sizeDp * RATIO
+}

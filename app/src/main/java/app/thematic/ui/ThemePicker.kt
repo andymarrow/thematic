@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -83,8 +84,8 @@ fun ThemePickerPage(next: () -> Unit) {
             SpacerH(8.dp)
             Text("How should the app look? The characters are the same in all of them. Change it any time in My squad.", style = Type.body, color = Ink.soft)
         }
-        SpacerH(10.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SpacerH(18.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             for (row in Themes.all.chunked(2)) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (p in row) {
@@ -108,7 +109,7 @@ fun ThemePickerPage(next: () -> Unit) {
 private fun ThemeCard(p: Palette, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val density = LocalDensity.current.density
     val member = Packs.member(mascot(p)) ?: Packs.all.first().members.first()
-    val engine = rememberPinnedEngine("vibe-${p.id}", listOf(member), 44f)
+    val engine = rememberPinnedEngine("vibe-${p.id}", listOf(member), 40f)
     val lift by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 380f), label = "lift")
     val shape = cardShape(p, 26)
     Box(
@@ -120,7 +121,7 @@ private fun ThemeCard(p: Palette, selected: Boolean, modifier: Modifier, onClick
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(top = 30.dp)
+                .padding(top = 46.dp)
                 .then(
                     if (p.hard) Modifier.drawBehind {
                         val o = 4.dp.toPx()
@@ -166,11 +167,11 @@ private fun ThemeCard(p: Palette, selected: Boolean, modifier: Modifier, onClick
                 ) { Text("✓", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 13.sp), color = p.onAccent) }
             }
         }
-        // the mascot sits on top of the card
+        // the mascot sits on top of the card, with room above for ears and hats (it may reach into the gap above)
         EngineView(
             engine,
-            Modifier.fillMaxWidth().height(86.dp),
-            onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 44f, sz.height - 52f * density, 0.5f) },
+            Modifier.fillMaxWidth().offset(y = (-16).dp).height(118.dp),
+            onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 40f, sz.height - 52f * density, 0.5f) },
         )
     }
 }

@@ -90,7 +90,9 @@ fun Engine.pinRow(w: Int, h: Int, density: Float, sizeDp: Float, baseline: Float
     val usable = w * spread
     val left = (w - usable) / 2f
     pins = List(n) { i -> (left + usable * (i + 0.5f) / n) to baseline }
-    pinSize = sizeDp * density
+    // a little scene clips to its box: if it's too short for the tallest hat, everyone comes down a size
+    val room = baseline / density
+    pinSize = minOf(sizeDp, room / Headroom.RATIO) * density
     world.version++
 }
 
