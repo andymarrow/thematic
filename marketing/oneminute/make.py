@@ -102,7 +102,7 @@ def main():
     D = cut + tail + 0.4
     n = int(round(D * FPS))
 
-    cap = ImageFont.truetype(os.path.join(FONT, "fredoka_semibold.ttf"), 54)
+    cap = ImageFont.truetype(os.path.join(FONT, "fredoka_semibold.ttf"), 48)
     big = ImageFont.truetype(os.path.join(FONT, "fredoka_semibold.ttf"), 120)
     small = ImageFont.truetype(os.path.join(FONT, "nunito_extrabold.ttf"), 46)
     for i in range(n):
