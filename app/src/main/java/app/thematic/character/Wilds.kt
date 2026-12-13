@@ -97,7 +97,7 @@ object Wilds {
         ), Spot.NOTIFICATIONS, Personality.SWEET, "Flies your messages straight to you."),
         w("Nyx", Tier.EPIC, BreedBook.blackCat.copy(
             name = "Starry cat", starry = true, iris = c(0xFFF2C744), gift = Gift.BLINK, seed = 221,
-        ), Spot.CAMERA, Personality.SHY, "Blinks out in a puff of stars and turns up somewhere else."),
+        ), Spot.CAMERA, Personality.SHY, "Blinks out in a puff of stars and back again."),
         w("Squall", Tier.EPIC, BreedBook.corgi.copy(
             name = "Storm corgi", gift = Gift.THUNDER, seed = 222,
         ), Spot.SIGNAL, Personality.ENERGETIC, "Its little cloud rumbles when it gets excited."),
