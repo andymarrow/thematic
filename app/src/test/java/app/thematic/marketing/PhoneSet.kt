@@ -28,6 +28,8 @@ class PhoneSet {
     /** Which home-screen page: the apps shuffle and the page dots move, so a swipe reads as a new page. */
     var page = 0
     var pages = 1
+    /** More engines drawn on the same screen (two scenes at once: one engine runs one get-together). */
+    var extra: List<Engine> = emptyList()
     private val wallpaper = 0xFF2E2742.toInt()
     private val icons = listOf(
         "Messages" to 0xFF7BC4A4, "Camera" to 0xFF6F7FD8, "Music" to 0xFFEF7A8D, "Photos" to 0xFFF4C150,
@@ -182,6 +184,7 @@ class PhoneSet {
         p.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(RectF(430f, 2362f, 650f, 2372f), 5f, 5f, p)
         p.textAlign = Paint.Align.LEFT
         e.draw(c)
+        for (x in extra) x.draw(c)
     }
 
     fun phoneBody(c: Canvas) {
