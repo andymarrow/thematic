@@ -66,10 +66,11 @@ import kotlinx.coroutines.delay
 
 /** An engine whose characters sit on fixed spots, for cards and portraits. */
 @Composable
-fun rememberPinnedEngine(key: Any, members: List<Member>, sizeDp: Float): Engine {
+fun rememberPinnedEngine(key: Any, members: List<Member>, sizeDp: Float, dressed: Boolean = true): Engine {
     val apps = LocalApps.current
     return remember(key) {
         Engine(World(), apps).apply {
+            dressUp = dressed
             setSquad(members.map { it to Spot.ROAM })
             pinSize = 1f
             pins = emptyList()

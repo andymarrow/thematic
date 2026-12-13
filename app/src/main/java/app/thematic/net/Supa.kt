@@ -110,6 +110,9 @@ object Supa {
     /** Forgets the session without telling the server (after the account was deleted). */
     fun forget() = save(null)
 
+    /** Tests sign in without a browser. */
+    internal fun use(s: Session?) = save(s)
+
     private fun sessionOf(r: JSONObject): Session {
         val access = r.optString("access_token")
         val refresh = r.optString("refresh_token")

@@ -82,8 +82,10 @@ object Portrait {
         fill: Float = 0.62f, at: Float = 0.4f,
         typeface: Typeface? = null,
         beside: Together? = null,
+        dressed: Boolean = true,
     ): Bitmap {
         val e = Engine(World(), noApps)
+        e.dressUp = dressed
         typeface?.let { e.setTypeface(it) }
         e.setSquad(listOf(member to Spot.ROAM))
         val density = h / 160f

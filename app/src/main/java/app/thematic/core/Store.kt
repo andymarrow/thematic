@@ -85,8 +85,8 @@ object Store {
     val overlayMode = MutableStateFlow<String?>(null) // "accessibility" | "overlay" | null
     /** A screen to open next (from the home-screen widget), e.g. "care/mochi". */
     val openRoute = MutableStateFlow<String?>(null)
-    /** A main tab to show (0 packs, 1 squad, 2 care). */
-    val openTab = MutableStateFlow<Int?>(null)
+    /** A main tab to show, by name: "packs", "squad", "collect", "world", "care" or "settings". */
+    val openTab = MutableStateFlow<String?>(null)
 
     fun init(ctx: Context) {
         Care.init(ctx)

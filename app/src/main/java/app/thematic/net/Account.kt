@@ -2,6 +2,7 @@ package app.thematic.net
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.thematic.battle.Battle
 import app.thematic.character.Wilds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +40,13 @@ object Account {
     ) { val open get() = status == "open" }
 
     data class Shown(val handle: String, val since: Long, val creatures: List<Owned>)
+
+    /** Who a battle is against: a player's team (met while they're away), or a wild one. */
+    data class Foe(val handle: String?, val wild: Boolean, val team: List<Battle.Pick>)
+    data class Match(val token: String, val foe: Foe, val chance: Double)
+    data class Fought(val id: Long, val won: Boolean, val reward: String?, val log: List<Battle.Ev>, val mine: List<Battle.Pick>, val foe: Foe, val left: Int = 0)
+    data class Past(val id: Long, val at: Long, val away: Boolean, val friendly: Boolean, val won: Boolean, val reward: String?, val foe: Foe, val mine: List<Battle.Pick>)
+    data class Record(val wins: Int, val losses: Int, val past: List<Past>)
 
     private var sp: SharedPreferences? = null
     private val _me = MutableStateFlow<Me?>(null)
@@ -129,6 +137,69 @@ object Account {
         return t
     }
     suspend fun cancel(id: Long) { Supa.rpc("trade_cancel", JSONObject().put("id", id)); refreshSocial(); refresh() }
+
+    // ─────────────── battles ───────────────
+
+    /** The three last picked for battles (creature ids), kept on the phone. */
+    var lineup: List<Long>
+        get() = sp?.getString("lineup", null)?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty()
+            .filter { id -> _creatures.value.any { it.id == id } }
+        set(v) { sp?.edit()?.putString("lineup", v.joinToString(","))?.apply(); _lineupSet.value++ }
+    private val _lineupSet = MutableStateFlow(0)
+    /** Changes each time the three are picked again. */
+    val lineupSet: StateFlow<Int> = _lineupSet
+
+    /** The three to battle with: the last ones picked, topped up with the strongest. */
+    fun team(): List<Owned> {
+        val mine = _creatures.value
+        val picked = lineup.mapNotNull { id -> mine.firstOrNull { it.id == id } }
+        val rest = mine.filter { c -> picked.none { it.id == c.id } }
+            .sortedWith(compareByDescending<Owned> { it.tier }.thenByDescending { it.form }.thenByDescending { it.gold })
+        return (picked + rest).distinctBy { it.kind }.take(3).let { if (it.size < 3) (picked + rest).take(3) else it }
+    }
+
+    suspend fun battleFind(ids: List<Long>): Match {
+        val r = Supa.rpc("battle_find", JSONObject().put("lineup", JSONArray(ids))) as JSONObject
+        lineup = ids
+        return Match(r.optString("token"), foe(r.optJSONObject("foe")), r.optDouble("chance", 0.5))
+    }
+
+    suspend fun battleStart(token: String): Fought = fought(Supa.rpc("battle_start", JSONObject().put("token", token)) as JSONObject)
+
+    suspend fun battleFriend(handle: String, ids: List<Long>): Fought {
+        lineup = ids
+        return fought(Supa.rpc("battle_friend", JSONObject().put("handle", handle).put("lineup", JSONArray(ids))) as JSONObject)
+    }
+
+    suspend fun battles(): Record {
+        val r = Supa.rpc("my_battles") as JSONObject
+        val tm = r.optJSONObject("team")
+        return Record(tm?.optInt("wins") ?: 0, tm?.optInt("losses") ?: 0, r.optJSONArray("battles").list { b ->
+            Past(b.optLong("id"), time(b.opt("at")) ?: 0, b.optBoolean("away"), b.optBoolean("friendly"), b.optBoolean("won"),
+                b.str("reward"), foe(b.optJSONObject("foe")), picks(b.optJSONArray("mine")))
+        })
+    }
+
+    /** A past battle to watch again, the player on the left. */
+    suspend fun battleLog(id: Long): Fought {
+        val r = Supa.rpc("battle_log", JSONObject().put("id", id)) as JSONObject
+        val left = r.optInt("left")
+        val log = Battle.fromJson(r.optJSONArray("log") ?: JSONArray())
+        val a = picks(r.optJSONArray("a")); val b = picks(r.optJSONArray("b"))
+        val won = (log.lastOrNull() as? Battle.Ev.End)?.w == left
+        return Fought(r.optLong("id"), won, null, log, if (left == 0) a else b, Foe(null, false, if (left == 0) b else a), left)
+    }
+
+    private fun fought(r: JSONObject): Fought {
+        r.optJSONObject("me")?.let { setMe(it) }
+        return Fought(r.optLong("id"), r.optBoolean("won"), r.str("reward"), Battle.fromJson(r.optJSONArray("log") ?: JSONArray()),
+            picks(r.optJSONArray("mine")), foe(r.optJSONObject("foe")))
+    }
+
+    private fun foe(j: JSONObject?) = Foe(j?.str("handle"), j?.optBoolean("wild") ?: true, picks(j?.optJSONArray("team")))
+
+    private fun picks(a: JSONArray?): List<Battle.Pick> = a.list { Battle.Pick(it.optString("kind"), it.optInt("form"), it.optBoolean("gold")) }
+        .filter { Wilds.wild(it.kind) != null }
 
     suspend fun signOut() { Supa.signOut(); clear() }
 

@@ -100,7 +100,7 @@ fun TheirStory(member: Member, tint: Color) {
         SpacerH(14.dp)
         ToyButton("See ${member.name} in Pocketville", Modifier.fillMaxWidth(), height = 48.dp, leading = "🏘️") {
             Pocketville.focus = member.id
-            Store.openTab.value = 2
+            Store.openTab.value = "world"
             nav.popBackStack("main", inclusive = false)
         }
     }

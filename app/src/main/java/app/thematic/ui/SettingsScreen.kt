@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,6 +106,8 @@ fun SettingsScreen() {
 
         section("Permissions", "What Android lets them do on your phone.")
         item { PermissionsCard() }
+
+        if (app.thematic.net.Account.available) item { AccountCard() }
 
         section("Fix-its", "For phones that put things in unusual places.")
         item {
@@ -326,6 +329,44 @@ internal fun Snowfall(modifier: Modifier) {
             val y = ((t.value * speed + i * 0.37f) % 1f) * size.height
             val x = sx * size.width + kotlin.math.sin(t.value * 0.8f + i) * 8f
             drawCircle(Color.White.copy(alpha = 0.75f), radius = 1.6f + (i % 3) * 1.1f, center = androidx.compose.ui.geometry.Offset(x, y))
+        }
+    }
+}
+
+
+/** Your Floofs name, who can see your collection, and leaving. Only there once you've signed in. */
+@Composable
+private fun AccountCard() {
+    val me by app.thematic.net.Account.me.collectAsState()
+    val session by app.thematic.net.Supa.session.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var leaving by remember { mutableStateOf(false) }
+    val m = me ?: return
+    if (session == null) return
+    Column {
+        SpacerH(26.dp)
+        SectionTitle("Account", sub = m.handle?.let { "@$it" })
+        SpacerH(10.dp)
+        Card {
+            ToggleRow("👀", "Anyone can see my collection", m.public) { v -> scope.launch { runCatching { app.thematic.net.Account.setPublic(v) } } }
+            SpacerH(6.dp)
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                ToyButton("Sign out", Modifier.weight(1f), height = 46.dp, color = Ink.cream, textColor = Ink.ink) {
+                    scope.launch { runCatching { app.thematic.net.Account.signOut() } }
+                }
+                ToyButton("Delete", Modifier.weight(1f), height = 46.dp, color = Ink.cream, textColor = Ink.accentText) { leaving = true }
+            }
+            if (leaving) {
+                SpacerH(14.dp)
+                Text("Delete your account and everything you've collected?", style = Type.body, color = Ink.ink)
+                SpacerH(10.dp)
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                    ToyButton("Keep it", Modifier.weight(1f), height = 46.dp) { leaving = false }
+                    ToyButton("Delete", Modifier.weight(1f), height = 46.dp, color = Ink.accent, textColor = Ink.onAccent) {
+                        scope.launch { runCatching { app.thematic.net.Account.deleteAccount() }; leaving = false }
+                    }
+                }
+            }
         }
     }
 }

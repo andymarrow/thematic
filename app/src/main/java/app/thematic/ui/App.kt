@@ -53,6 +53,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.thematic.core.InstalledApps
 import app.thematic.core.Store
+import app.thematic.net.Account
 import kotlinx.coroutines.delay
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("no nav") }
@@ -108,7 +109,8 @@ fun App() {
         if (!settings.onboarded) return@LaunchedEffect
         Store.openRoute.value = null
         // the widget's way in, and back from a care page, both land on the Care tab
-        if (r == "tab:care" || r.startsWith("care/")) Store.openTab.value = 3
+        if (r == "tab:care" || r.startsWith("care/")) Store.openTab.value = "care"
+        if (r == "tab:collect") Store.openTab.value = "collect"
         if (r.startsWith("tab:")) nav.popBackStack("main", inclusive = false)
         else nav.navigate(r) { popUpTo("main"); launchSingleTop = true }
     }
@@ -134,8 +136,15 @@ fun App() {
                 Page("care") { CareDetail(e.arguments?.getString("id") ?: "", e.arguments?.getString("mode")) }
             }
             composable("soul") { Page("soul") { SoulQuiz() } }
+            composable(
+                "arena?friend={friend}",
+                arguments = listOf(navArgument("friend") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) { e -> Page("arena") { ArenaScreen(e.arguments?.getString("friend")) } }
+            composable("pals") { Page("pals") { PalsScreen() } }
+            composable("friend/{h}") { e -> Page("friend") { FriendScreen(e.arguments?.getString("h") ?: "") } }
         }
         ShareSheet(sharing) { sharing = null }
+        SheetHost()
       }
         // A slide is on while two pages are showing. When it ends (or a move turned out to go
         // nowhere), whatever waited goes next. If a slide ever ran on far too long, waiting
@@ -163,9 +172,11 @@ fun App() {
 
 @Composable
 private fun MainTabs() {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf("packs") }
     val wantTab by Store.openTab.collectAsState()
     LaunchedEffect(wantTab) { wantTab?.let { tab = it; Store.openTab.value = null } }
+    // collecting needs an account, so its tab is only there when this copy can sign in
+    val tabs = remember { Tabs.all.filter { it.id != "collect" || Account.available } }
     // each tab keeps where you were in it (scroll position and so on) while you look at another
     val keep = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize()) {
@@ -174,16 +185,17 @@ private fun MainTabs() {
             keep.SaveableStateProvider(tab) {
                 Page("tab-$tab") {
                     when (tab) {
-                        0 -> Gallery()
-                        1 -> SquadScreen(onBrowse = { tab = 0 })
-                        2 -> WorldScreen()
-                        3 -> CareScreen(onBrowse = { tab = 0 })
+                        "packs" -> Gallery()
+                        "squad" -> SquadScreen(onBrowse = { tab = "packs" })
+                        "collect" -> CollectScreen()
+                        "world" -> WorldScreen()
+                        "care" -> CareScreen(onBrowse = { tab = "packs" })
                         else -> SettingsScreen()
                     }
                 }
             }
         }
-        TabBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
+        TabBar(tabs, tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
     }
 }
 
@@ -195,10 +207,10 @@ private fun Page(name: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TabBar(sel: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
-    val items = listOf("Packs" to "🎨", "Squad" to "🐾", "World" to "🏘️", "Care" to "🍪", "Settings" to "⚙️")
+private fun TabBar(items: List<Tabs.Item>, selId: String, modifier: Modifier, onSelect: (String) -> Unit) {
+    val sel = items.indexOfFirst { it.id == selId }.coerceAtLeast(0)
     // the selected tab gets room for its label; the others show just their icon
-    val wide = 112; val narrow = 56
+    val wide = if (items.size > 5) 100 else 112; val narrow = if (items.size > 5) 48 else 56
     val x by animateDpAsState((sel * narrow).dp, spring(dampingRatio = 0.6f, stiffness = 420f), label = "tabx")
     Box(
         modifier
@@ -212,10 +224,10 @@ private fun TabBar(sel: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
     ) {
         Box(Modifier.offset(x = x).size(wide.dp, 48.dp).clip(Shapes.pill).background(Ink.sun))
         Row {
-            items.forEachIndexed { i, (label, emoji) ->
+            items.forEachIndexed { i, (id, label, emoji) ->
                 val w by animateDpAsState((if (i == sel) wide else narrow).dp, spring(dampingRatio = 0.7f, stiffness = 420f), label = "tabw")
                 Box(
-                    Modifier.width(w).height(48.dp).squishy { onSelect(i) }.semantics { contentDescription = label },
+                    Modifier.width(w).height(48.dp).squishy { onSelect(id) }.semantics { contentDescription = label },
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,4 +241,17 @@ private fun TabBar(sel: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
             }
         }
     }
+}
+
+/** The main tabs, by name: other screens ask for one with [Store.openTab]. */
+object Tabs {
+    data class Item(val id: String, val label: String, val emoji: String)
+    val all = listOf(
+        Item("packs", "Packs", "🎨"),
+        Item("squad", "Squad", "🐾"),
+        Item("collect", "Collect", "🎁"),
+        Item("world", "World", "🏘️"),
+        Item("care", "Care", "🍪"),
+        Item("settings", "Settings", "⚙️"),
+    )
 }
