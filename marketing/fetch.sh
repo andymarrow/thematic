@@ -18,3 +18,6 @@ python3 ~/.claude/skills/video-studio/scripts/beats.py assets/music/Monkeys_Spin
 python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/swishes-sound-pack assets/sfx
 python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/scratch-speed assets/sfx
 python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/slide-whistle-down assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/6-short-water-splashes assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/doorbell-ring assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/point-bell assets/sfx
