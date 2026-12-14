@@ -320,7 +320,8 @@ class InsightsTest {
         settle { seen.any { it.contains("\"sort\":\"collection\"") } }
         rule.onNodeWithTag("people-search", useUnmergedTree = true).performTextInput("bo")
         advance(500)
-        settle { seen.any { it.contains("\"q\":\"bo\"") } }
+        // wait for the answer, not just the question
+        settle { seen.any { it.contains("\"q\":\"bo\"") } && !tagged("person-$ann") }
         assertFalse("search narrows the list", tagged("person-$ann"))
         tap("person-$bo")
         settle { tagged("person-list") && has("Galaxy A15") }

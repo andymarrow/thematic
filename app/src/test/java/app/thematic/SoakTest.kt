@@ -70,7 +70,10 @@ class SoakTest {
             if (steps > 0) {
                 say("  $where engine ${e.pets.joinToString { it.id.substringAfter('.') }}: ${steps} steps in ${frames.toInt()} frames, time +${"%.1f".format(e.clock - t0)}s")
                 assertTrue("$where: an engine stepped ${steps} times in ${frames.toInt()} frames (racing)", steps <= frames * 1.1f + 2)
-                assertTrue("$where: an engine fell behind the clock (slow motion): +${e.clock - t0}s in ${simSpan}s", e.clock - t0 >= simSpan * 0.8f)
+                // Cards in a list rest once they're drawn and only wake for a turn or a touch: they step in
+                // spurts on purpose. Slow motion is a step that moves less time than the frame it's drawn in.
+                if (steps >= frames * 0.5f) assertTrue("$where: an engine fell behind the clock (slow motion): +${e.clock - t0}s in ${simSpan}s", e.clock - t0 >= simSpan * 0.8f)
+                else assertTrue("$where: an engine moved in slow motion while awake: +${e.clock - t0}s in $steps steps", (e.clock - t0) / steps >= 0.8 / 60)
             }
         }
     }
