@@ -159,7 +159,7 @@ private fun TieRow(me: Member, b: Bond) {
         Modifier.fillMaxWidth().padding(top = 12.dp).squishy { nav.navigate("care/${o.id}") },
         verticalAlignment = Alignment.Top,
     ) {
-        val oTint = Packs.all.firstOrNull { pk -> pk.members.any { it.id == o.id } }?.tint() ?: Ink.sky
+        val oTint = Packs.packOf(o.id)?.tint() ?: Ink.sky
         Box(Modifier.size(46.dp).clip(CircleShape).background(lerp(Ink.cream, oTint, 0.4f)), contentAlignment = Alignment.Center) {
             val img = rememberFace(o)
             if (img != null) Image(img, null, Modifier.fillMaxSize())

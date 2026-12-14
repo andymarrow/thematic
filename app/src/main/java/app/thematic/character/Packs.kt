@@ -592,4 +592,20 @@ object Packs {
     fun member(id: String): Member? =
         if (Wilds.isWild(id)) Wilds.member(id) else all.firstNotNullOfOrNull { p -> p.members.firstOrNull { it.id == id } }
     val allMembers: List<Member> get() = all.flatMap { it.members }
+
+    private val owner: Map<String, Pack> by lazy { all.flatMap { p -> p.members.map { it.id to p } }.toMap() }
+    private val tierPacks = HashMap<Tier, Pack>()
+
+    /**
+     * The pack a character comes from. A creature from a box isn't in one, so it gets a little one of its
+     * own in its tier's colour ("Rare", "Epic"...): every screen that shows a squad can treat both alike.
+     */
+    fun packOf(id: String): Pack? = owner[id] ?: Wilds.wild(id)?.tier?.let { t ->
+        tierPacks.getOrPut(t) {
+            val c = t.color
+            fun mix(ch: Int) = (ch + (255 - ch) * 0.72f).toInt().coerceIn(0, 255)
+            val light = (0xFF shl 24) or (mix(c shr 16 and 255) shl 16) or (mix(c shr 8 and 255) shl 8) or mix(c and 255)
+            Pack("tier.${t.name.lowercase()}", t.label, "", light, INK, c, ArtStyle.SOFT, emptyList())
+        }
+    }
 }

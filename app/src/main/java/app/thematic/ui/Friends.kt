@@ -159,7 +159,7 @@ private fun FriendRow(o: Member, b: Care.Bond, tint: Color, me: Member? = null) 
         else -> Ink.soft
     }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        val oTint = Packs.all.firstOrNull { pk -> pk.members.any { it.id == o.id } }?.tint() ?: tint
+        val oTint = Packs.packOf(o.id)?.tint() ?: tint
         Box(
             Modifier.size(46.dp).clip(CircleShape).background(lerp(Ink.cream, oTint, 0.4f)).border(2.dp, Ink.card, CircleShape),
             contentAlignment = Alignment.Center,

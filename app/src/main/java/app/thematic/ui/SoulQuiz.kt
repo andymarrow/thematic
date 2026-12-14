@@ -209,7 +209,7 @@ private fun Result(m: Member, onAgain: () -> Unit, onShare: (ShareCard) -> Unit)
         // the card lies face down while it's drawn, then turns over
         val flip = remember(m.id) { Animatable(0f) }
         LaunchedEffect(img) { if (img != null) flip.animateTo(180f, tween(640, easing = FastOutSlowInEasing)) }
-        val accent = remember(m.id) { Color(Packs.all.firstOrNull { p -> p.members.any { it.id == m.id } }?.glow ?: 0xFFE0866A.toInt()) }
+        val accent = remember(m.id) { Color(Packs.packOf(m.id)?.glow ?: 0xFFE0866A.toInt()) }
         // the space left above the buttons; the card fits inside it whichever way is tighter
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(

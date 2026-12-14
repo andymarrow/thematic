@@ -128,7 +128,8 @@ class CardPainter(private val fonts: CardFonts = CardFonts.fallback) {
 
     private class Pal(val bg: Int, val accent: Int, val deep: Int, val window: Int)
 
-    private fun packOf(m: Member): Pack? = Packs.all.firstOrNull { p -> p.members.any { it.id == m.id } }
+    // a creature from a box keeps its own colours on cards (see the tier styling), not a stand-in pack
+    private fun packOf(m: Member): Pack? = Packs.packOf(m.id)?.takeIf { it.members.isNotEmpty() }
 
     private fun pal(m: Member): Pal {
         val p = packOf(m)

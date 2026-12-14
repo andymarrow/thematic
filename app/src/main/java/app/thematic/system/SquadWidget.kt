@@ -143,7 +143,7 @@ class SquadWidget : AppWidgetProvider() {
         private fun face(m: Member, c: CareState, mood: Mood, px: Int, dark: Boolean): Bitmap {
             val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
             val cv = Canvas(b)
-            val pack = Packs.all.firstOrNull { p -> p.members.any { it.id == m.id } }
+            val pack = Packs.packOf(m.id)
             val tint = pack?.color ?: 0xFFFFD6E0.toInt()
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tint; alpha = if (dark) 70 else 150 }
             cv.drawCircle(px / 2f, px * 0.56f, px * 0.42f, paint)

@@ -384,7 +384,7 @@ private fun GoalRow(g: Goal, n: Int, done: Boolean) {
 @Composable
 private fun FriendTile(m: Member, engine: Engine, s: CareState, modifier: Modifier, onClick: () -> Unit) {
     val density = LocalDensity.current.density
-    val pack = Packs.all.first { p -> p.members.any { it.id == m.id } }
+    val pack = Packs.packOf(m.id) ?: Packs.all.first()
     val shape = Shapes.r(24)
     Column(modifier.squishy(onClick = onClick).themedEdge(shape).clip(shape).background(Ink.card)) {
         Box(Modifier.fillMaxWidth().height(112.dp).background(pack.tint().copy(alpha = if (Ink.dark) 0.18f else 0.35f))) {

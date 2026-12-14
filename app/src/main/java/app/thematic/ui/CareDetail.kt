@@ -140,7 +140,7 @@ fun CareDetail(id: String, start: String? = null) {
     val nav = LocalNav.current
     val member = remember(id) { Packs.member(id) }
     if (member == null) { LaunchedEffect(Unit) { nav.popBackStack() }; return }
-    val pack = remember(id) { Packs.all.first { p -> p.members.any { it.id == id } } }
+    val pack = remember(id) { Packs.packOf(id) ?: Packs.all.first() }
     val tint = pack.tint()
     val version by Care.version.collectAsState()
     var minute by remember { mutableIntStateOf(0) }

@@ -261,7 +261,7 @@ private fun SlotCard(m: Member, slot: SquadSlot, squad: List<SquadSlot>) {
     val density = LocalDensity.current.density
     val ctx = LocalContext.current
     val apps = remember { app.thematic.core.InstalledApps.get(ctx) }
-    val pack = Packs.all.first { p -> p.members.any { it.id == m.id } }
+    val pack = Packs.packOf(m.id) ?: Packs.all.first()
     val engine = rememberPinnedEngine("slot-${m.id}", listOf(m), 46f)
     var open by remember { mutableStateOf(false) }
     // after picking, the chooser folds away: keep this card in view instead of the list jumping on
