@@ -10,6 +10,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -162,8 +165,17 @@ private fun SignedOut(state: SignIn.State) {
             runCatching { ctx.startActivity(Supa.signInIntent("google")) }
         }
         if (state is SignIn.State.Failed) Text(sorry(state.key), style = Type.small, color = Ink.accentText)
+        Text(
+            "Privacy", style = Type.small, color = Ink.soft, textDecoration = TextDecoration.Underline,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+                .clickable { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY))) } }
+                .padding(10.dp),
+        )
     }
 }
+
+/** The privacy policy Google's sign-in screen links to as well. */
+const val PRIVACY = "https://floofs-world.miheretab.space/privacy.html"
 
 // ─────────────── a name ───────────────
 

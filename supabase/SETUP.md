@@ -94,9 +94,12 @@ Open a new tab.
 Google only shows the name and logo after it checks the brand, which takes a few days. Sign-in keeps working meanwhile.
 
 1. Make sure the website is online with `privacy.html` and `terms.html`.
-2. In [Google Search Console](https://search.google.com/search-console), add the domain `miheretab.space`
-   (choose **Domain**), copy the TXT record it gives you into your domain's DNS settings, and press **Verify**.
-   Use the same Google account that owns the Cloud project.
+2. In [Google Search Console](https://search.google.com/search-console), signed in with a Google account that is
+   an **Owner** of the Cloud project, add the domain `miheretab.space` (choose **Domain**, not URL prefix) and copy
+   the TXT record it gives you. The domain's DNS is on Vercel: in Vercel open **Domains**, then `miheretab.space`,
+   and add a record with name `@` (or empty), type `TXT` and that value. It doesn't matter which email the Vercel
+   account uses. Back in Search Console press **Verify**, and leave the record there for good.
+   Then wait 24 hours before asking Google to look again.
 3. **Branding** in Google Auth Platform:
    - **App logo**: the app icon as a 120×120 PNG (`assets/img/icon.svg` in the website, without the rounded corners).
    - **Application home page**: `https://floofs-world.miheretab.space/`
