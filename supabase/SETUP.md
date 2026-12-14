@@ -122,8 +122,11 @@ Google only shows the name and logo after it checks the brand, which takes a few
 ## Part 6. Let the app come back after signing in
 
 1. Left sidebar: **Authentication**, then **URL Configuration**.
-2. **Site URL**: replace `http://localhost:3000` with `floofs://auth` and press **Save changes**.
-3. **Redirect URLs**: press **Add URL**, enter `floofs://auth` and press **Save URLs**.
+2. **Site URL**: replace `http://localhost:3000` with `https://floofs-world.miheretab.space` and press **Save changes**.
+   It's only the fallback; the app always asks for `floofs://auth` by name.
+3. **Redirect URLs**: press **Add URL** and add both, then press **Save URLs**:
+   - `floofs://auth` (the app)
+   - `https://floofs-world.miheretab.space/**` (any page on the website, for signing in there later)
 
 ## Part 7. Copy the two values the app needs
 
