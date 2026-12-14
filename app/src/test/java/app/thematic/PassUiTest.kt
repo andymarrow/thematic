@@ -122,7 +122,7 @@ class PassUiTest {
         shot("pass-sheet")
         tap("pass-buy")
         val went = Shadows.shadowOf(rule.activity).nextStartedActivity
-        assertEquals("/pay.html", went.data!!.path)
+        assertEquals("/pay", went.data!!.path)
         assertEquals("7b0e7f0e-1111-4222-8333-444455556666", went.data!!.getQueryParameter("u"))
         // paid: the sheet says so, and the pack can be worn
         pass = """{"on":true,"admin":false}"""

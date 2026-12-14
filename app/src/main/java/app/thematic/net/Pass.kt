@@ -174,7 +174,7 @@ object Pass {
     /** The website's checkout, for the signed-in account. Null when nobody is signed in. */
     fun payIntent(): Intent? {
         val who = Supa.session.value?.user?.takeIf { it.isNotEmpty() } ?: return null
-        return Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/pay.html?u=${Uri.encode(who)}")).addCategory(Intent.CATEGORY_BROWSABLE)
+        return Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/pay?u=${Uri.encode(who)}")).addCategory(Intent.CATEGORY_BROWSABLE)
     }
 
     /** floofs://unlocked: the website sends people back here once they've paid. */

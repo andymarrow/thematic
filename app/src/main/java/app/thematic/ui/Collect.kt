@@ -175,7 +175,7 @@ private fun SignedOut(state: SignIn.State) {
 }
 
 /** The privacy policy Google's sign-in screen links to as well. */
-const val PRIVACY = "https://floofs-world.miheretab.space/privacy.html"
+const val PRIVACY = "https://floofs-world.miheretab.space/privacy"
 
 // ─────────────── a name ───────────────
 

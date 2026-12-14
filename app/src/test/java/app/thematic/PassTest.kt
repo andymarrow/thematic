@@ -172,7 +172,7 @@ class PassTest {
         signIn("7b0e7f0e-1111-4222-8333-444455556666")
         val u = Pass.payIntent()!!.data!!
         assertEquals("floofs-world.miheretab.space", u.host)
-        assertEquals("/pay.html", u.path)
+        assertEquals("/pay", u.path)
         assertEquals("7b0e7f0e-1111-4222-8333-444455556666", u.getQueryParameter("u"))
         assertEquals("only the account id goes along", setOf("u"), u.queryParameterNames)
         assertTrue(Pass.isReturn(android.net.Uri.parse("floofs://unlocked")))

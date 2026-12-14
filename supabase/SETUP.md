@@ -93,7 +93,7 @@ Open a new tab.
 
 Google only shows the name and logo after it checks the brand, which takes a few days. Sign-in keeps working meanwhile.
 
-1. Make sure the website is online with `privacy.html` and `terms.html`.
+1. Make sure the website is online with `/privacy` and `/terms`.
 2. In [Google Search Console](https://search.google.com/search-console), signed in with a Google account that is
    an **Owner** of the Cloud project, add the domain `miheretab.space` (choose **Domain**, not URL prefix) and copy
    the TXT record it gives you. The domain's DNS is on Vercel: in Vercel open **Domains**, then `miheretab.space`,
@@ -103,8 +103,8 @@ Google only shows the name and logo after it checks the brand, which takes a few
 3. **Branding** in Google Auth Platform:
    - **App logo**: the app icon as a 120×120 PNG (`assets/img/icon.svg` in the website, without the rounded corners).
    - **Application home page**: `https://floofs-world.miheretab.space/`
-   - **Application privacy policy link**: `https://floofs-world.miheretab.space/privacy.html`
-   - **Application terms of service link**: `https://floofs-world.miheretab.space/terms.html`
+   - **Application privacy policy link**: `https://floofs-world.miheretab.space/privacy`
+   - **Application terms of service link**: `https://floofs-world.miheretab.space/terms`
    - **Authorized domains**: `miheretab.space` and your `abcdefghijklmnop.supabase.co`
    - **Developer contact information**: your email.
    Press **Save**.
@@ -171,7 +171,7 @@ Without these two lines the app still builds and works; collecting, swapping and
 
 ## The website's shared collections (later)
 
-The website can show anyone's shared collection at `u.html?h=<name>`. Once the site is online, put the same
+The website can show anyone's shared collection at `/u?h=<name>`. Once the site is online, put the same
 Project URL and publishable key in `assets/js/config.js` in the website repository:
 
 ```js
@@ -198,7 +198,7 @@ someone the pass for free by their @name.
 1. At [polar.sh](https://polar.sh) create an organization, then **Catalog → New Product**: name `Floofs`,
    **One-time purchase**, fixed price **$4.99**.
 2. **Catalog → Checkout Links → New**: pick the product. Success URL:
-   `https://floofs-world.miheretab.space/thanks.html?checkout_id={CHECKOUT_ID}`. Copy the link it gives you.
+   `https://floofs-world.miheretab.space/thanks?checkout_id={CHECKOUT_ID}`. Copy the link it gives you.
 3. Make up a long random text (40 letters or more). This is the **hook key**. In the SQL Editor run:
 
    ```sql
@@ -252,7 +252,7 @@ cookies, and not at all for browsers that ask not to be tracked.
 - **Reports:** if someone reports a name, it lands in the `private.reports` table (Table Editor → `private` schema).
   To rename a bad name: edit that row in `private.profiles` and change `handle`.
 - **Deleting an account:** players can do it themselves in the app (Settings → Account → Delete account).
-  Google Play also asks for a web page where people can ask for deletion; the website has one at `delete.html`.
+  Google Play also asks for a web page where people can ask for deletion; the website has one at `/delete`.
 - **Odds** live in `collect.sql` (`open_box`). If you change them, change the numbers the app shows too
   (`app/src/main/java/app/thematic/character/Wilds.kt`, `Odds`).
 - **Creatures and powers** are made in the app (`Wilds.kt`, `battle/Battle.kt`). The lists in `collect.sql` and
