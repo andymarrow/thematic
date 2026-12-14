@@ -205,17 +205,14 @@ someone the pass for free by their @name.
    select private.set_hook_key('the long random text');
    ```
 
-4. The website has to be **its own project in Vercel**, not a folder copied into another site, because Polar
-   calls a small program on it (`api/polar.js`). If it isn't yet:
-   - Vercel → **Add New → Project** → import the `floofs-world` repository → Framework Preset **Other** → **Deploy**.
-   - In that new project: **Settings → Domains** → add `floofs-world.miheretab.space`
-     (remove the domain from the project that has it now, and delete the copied folder there).
-
-   From then on the site updates by itself every time the repository changes.
+4. The website is served by your portfolio project on Vercel (`andy-works`): `floofs-world.miheretab.space`
+   points there, the pages live in its `public/floofs-world/` folder, and `app/floofs-world/api/polar/route.ts`
+   is the small program Polar calls. After a change in the `floofs-world` repository, copy it across with
+   `scripts/sync-floofs-world.sh` in the portfolio and deploy.
    To check: open `https://floofs-world.miheretab.space/api/polar` in a browser. It should say **POST only**.
 5. In Polar: **Settings → Webhooks → Add Endpoint**: URL `https://floofs-world.miheretab.space/api/polar`,
    format **Raw**, events **order.paid** and **order.refunded**. Copy its **secret**.
-6. In Vercel, on the website project, **Settings → Environment Variables**:
+6. In Vercel, on the portfolio project, **Settings → Environment Variables**:
    - `POLAR_WEBHOOK_SECRET`: the secret from step 5
    - `FLOOFS_HOOK_KEY`: the same long random text as step 3
    - `POLAR_PRODUCT_ID` (optional): the product's ID, so only this product unlocks Floofs
@@ -227,6 +224,17 @@ someone the pass for free by their @name.
 Never put the webhook secret or the hook key in a file in either repository.
 
 Try it first on [sandbox.polar.sh](https://sandbox.polar.sh) (a separate account) with the card `4242 4242 4242 4242`.
+
+## Insights: who uses Floofs
+
+One more file, [`insights.sql`](insights.sql). Run it after `extras.sql`, the same way as in Part 2.
+Then, as the admin, **Settings → Insights** shows how many people visit the website, download, use the app,
+sign up and unlock everything; which squads, characters and looks are out on phones; who comes back; and a
+page for each person: their days, phones, characters, collection, battles, trades and friends.
+
+Phones check in when the app opens and once a day while characters are out (a made-up number, the app
+version, the phone's make and Android version, the squad and the look). The website counts visits without
+cookies, and not at all for browsers that ask not to be tracked.
 
 ## Instagram and Facebook
 

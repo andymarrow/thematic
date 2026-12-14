@@ -24,8 +24,8 @@ android {
         applicationId = "app.thematic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.8.4"
+        versionCode = 19
+        versionName = "0.8.5"
         vectorDrawables { useSupportLibrary = true }
         buildConfigField("String", "SUPABASE_URL", "\"${setting("supabase.url")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${setting("supabase.anonKey")}\"")
