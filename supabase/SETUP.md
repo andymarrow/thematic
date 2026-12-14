@@ -205,15 +205,23 @@ someone the pass for free by their @name.
    select private.set_hook_key('the long random text');
    ```
 
-4. **Settings → Webhooks → Add Endpoint**: URL `https://floofs-world.miheretab.space/api/polar`, format **Raw**,
-   events **order.paid** and **order.refunded**. Copy its **secret**.
-5. In Vercel, on the website project, **Settings → Environment Variables**:
-   - `POLAR_WEBHOOK_SECRET`: the secret from step 4
+4. The website has to be **its own project in Vercel**, not a folder copied into another site, because Polar
+   calls a small program on it (`api/polar.js`). If it isn't yet:
+   - Vercel → **Add New → Project** → import the `floofs-world` repository → Framework Preset **Other** → **Deploy**.
+   - In that new project: **Settings → Domains** → add `floofs-world.miheretab.space`
+     (remove the domain from the project that has it now, and delete the copied folder there).
+
+   From then on the site updates by itself every time the repository changes.
+   To check: open `https://floofs-world.miheretab.space/api/polar` in a browser. It should say **POST only**.
+5. In Polar: **Settings → Webhooks → Add Endpoint**: URL `https://floofs-world.miheretab.space/api/polar`,
+   format **Raw**, events **order.paid** and **order.refunded**. Copy its **secret**.
+6. In Vercel, on the website project, **Settings → Environment Variables**:
+   - `POLAR_WEBHOOK_SECRET`: the secret from step 5
    - `FLOOFS_HOOK_KEY`: the same long random text as step 3
    - `POLAR_PRODUCT_ID` (optional): the product's ID, so only this product unlocks Floofs
 
    Then **Redeploy**.
-6. In the website repository open `app.json`, paste the checkout link from step 2 into `"checkout"` and set
+7. In the website repository open `app.json`, paste the checkout link from step 2 into `"checkout"` and set
    `"selling": true`. Until then nothing in the app is locked.
 
 Never put the webhook secret or the hook key in a file in either repository.
