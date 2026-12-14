@@ -59,14 +59,14 @@ class MainActivity : ComponentActivity() {
     }
 
     // the overlay steps aside while you're in here (the app has its own live previews)
-    override fun onStart() { super.onStart(); Store.appInFront.value = true }
+    override fun onStart() { super.onStart(); Store.appInFront.value = true; app.thematic.core.Stalls.start() }
 
     override fun onResume() {
         super.onResume()
         // keep out of Recents on phones where swiping us away would switch Accessibility off
         KeepOn.applyRecents(this)
     }
-    override fun onStop() { Store.appInFront.value = false; super.onStop() }
+    override fun onStop() { Store.appInFront.value = false; app.thematic.core.Stalls.stop(); super.onStop() }
 
     private fun applyBars() {
         val style = if (Themes.current.dark) SystemBarStyle.dark(Color.TRANSPARENT)
