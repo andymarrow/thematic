@@ -1,86 +1,159 @@
 # Setting up Supabase for Floofs
 
-This is what you do once so people can sign in, open boxes, collect, trade and battle.
-It takes about 20 minutes. Nothing here costs money on the free plan.
+This is what you do once so people can sign in, open boxes, collect, swap and battle.
+It takes about 30 minutes on a computer. Nothing here costs money.
 
-## 1. Create the project
+Keep a notes file open while you go. You'll save five things in it:
 
-1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and choose **New project**.
-2. Name it `floofs`, pick a strong database password (keep it somewhere safe), and choose the region closest to most of your players.
-3. Wait until the project says it's ready.
+1. the database password (Part 1)
+2. the Callback URL (Part 3)
+3. the Google Client ID (Part 4)
+4. the Google Client secret (Part 4)
+5. the publishable key (Part 7)
 
-## 2. Load the database
+## Part 1. Create the Supabase project
 
-1. In the project, open **SQL Editor** and choose **New query**.
-2. Open [`collect.sql`](collect.sql) from this folder, copy all of it, paste it in, and press **Run**.
-   You should see "Success. No rows returned".
-3. Do the same with [`battle.sql`](battle.sql) (it needs `collect.sql` first).
+1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and sign in.
+2. The first time, Supabase asks you to create an **organization**: name `Floofs`, type **Personal**, plan **Free**, then **Create organization**.
+3. Press **New project** and fill in:
+   - **Project name**: `floofs`
+   - **Database password**: press **Generate a password**, copy it and save it in your notes (1).
+   - **Region**: the one closest to where most of your players live.
+   - If you see choices about **Data API** or security, leave them as they are. The Data API has to stay on
+     (it's how the app talks to Supabase) with the `public` schema.
+4. Press **Create new project** and wait a minute or two until the project page has finished setting up.
+
+## Part 2. Load the database
+
+1. In the left sidebar open **SQL Editor** and start a **New query**.
+2. Open [`collect.sql`](collect.sql), copy all of it, paste it into the editor and press **Run** (or Ctrl+Enter).
+   - You should see **Success. No rows returned**.
+   - If Supabase warns that the query has destructive operations, press **Run this query**. The warning is about
+     the delete-account function inside the file; nothing already in the database is removed.
+3. Start another **New query**, paste all of [`battle.sql`](battle.sql) and press **Run**. Same message.
+   Always `collect.sql` first, then `battle.sql`.
+4. To check: open **Table Editor**, change the schema menu at the top left from `public` to `private`.
+   You should see 11 tables: `battle_offers`, `battles`, `blocks`, `creatures`, `friends`, `moves`,
+   `profiles`, `reports`, `species`, `teams`, `trades`.
 
 You can run both files again whenever they change in an update. They never delete anything.
-Always run them in that order: `collect.sql` first, then `battle.sql`.
 
-To check it worked: **Table Editor**, pick the `private` schema in the schema menu, and you'll see
-`profiles`, `creatures`, `species`, `friends`, `trades` and the rest.
+## Part 3. Copy Supabase's Callback URL
 
-## 3. Turn on Google sign-in
+1. Left sidebar: **Authentication**, then **Sign In / Providers**.
+2. In the list of providers click **Google**. A panel opens.
+3. Find **Callback URL (for OAuth)** and press its copy button. Save it in your notes (2). It looks like
+   `https://abcdefghijklmnop.supabase.co/auth/v1/callback`.
+   The `abcdefghijklmnop` part is your project's ID; you'll need it again in Part 4.
+4. Leave this tab open. Don't save anything here yet.
 
-### In Google Cloud
+## Part 4. Google Cloud: make the sign-in client
 
-1. Open [console.cloud.google.com](https://console.cloud.google.com), create a project called `Floofs` (or use one you have).
-2. Go to **Google Auth Platform** ([console.cloud.google.com/auth/overview](https://console.cloud.google.com/auth/overview)) and press **Get started**:
-   - **Branding**: app name `Floofs`, your support email.
-   - **Audience**: **External**. Once it works, press **Publish app** so anyone can sign in (not only test users).
-   - **Data Access**: the defaults (`email`, `profile`) plus `openid` are all Floofs needs. Don't add more.
-3. **Clients** → **Create client**:
-   - Application type: **Web application** (yes, web, even though Floofs is an Android app: the sign-in happens on Supabase's page).
-   - Name: `Floofs Supabase`.
-   - **Authorized redirect URIs** → **Add URI**: paste the callback URL from Supabase (next section). It looks like
-     `https://<your-project>.supabase.co/auth/v1/callback`.
-   - Press **Create** and copy the **Client ID** and **Client secret**.
+Open a new tab.
 
-### In Supabase
+### 4a. Create a Google Cloud project
 
-1. **Authentication** → **Sign In / Providers** → **Google**.
-2. Switch it on, paste the **Client ID** and **Client secret**, and copy the **Callback URL** shown there into Google (above).
-3. **Save**.
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) and sign in with the Google account that should own Floofs.
+2. Click the project picker at the top left (next to the Google Cloud logo), then **New project**.
+3. **Project name**: `Floofs`. Leave **Location** as it is. Press **Create**.
+4. When it's ready, choose **Select project**. The top bar must say `Floofs` before you go on.
 
-## 4. Let the app come back after signing in
+### 4b. Set up the sign-in screen
 
-1. **Authentication** → **URL Configuration**.
-2. Under **Redirect URLs** press **Add URL** and enter exactly:
+1. Go to [console.cloud.google.com/auth/overview](https://console.cloud.google.com/auth/overview) (**Google Auth Platform**) and press **Get started**.
+   - **App information**: App name `Floofs`, User support email: your email. **Next**.
+   - **Audience**: **External**. **Next**.
+   - **Contact information**: your email. **Next**.
+   - **Finish**: tick that you agree to the Google API Services: User Data Policy. **Continue**, then **Create**.
+2. Left menu **Branding**. Under **Authorized domains** press **Add domain** and type your project's domain,
+   for example `abcdefghijklmnop.supabase.co` (no `https://`, no slash at the end). Press **Save** at the bottom.
+   Don't upload a logo yet: a logo makes Google review the app first, which takes days.
+3. Left menu **Data Access**. Press **Add or remove scopes**, tick `.../auth/userinfo.email`,
+   `.../auth/userinfo.profile` and `openid`, press **Update**, then **Save**.
 
-   ```
-   floofs://auth
-   ```
+### 4c. Create the client
 
-3. **Site URL** can be your website's address (it's only used as a fallback).
+1. Left menu **Clients**, then **Create client**.
+2. **Application type**: **Web application**. (Web, even though Floofs is an Android app: the sign-in page is Supabase's, opened in the phone's browser.)
+3. **Name**: `Floofs Supabase`.
+4. Leave **Authorized JavaScript origins** empty.
+5. Under **Authorized redirect URIs** press **Add URI** and paste the Callback URL from Part 3, exactly.
+6. Press **Create**.
+7. A box shows the **Client ID** and the **Client secret**. Copy both into your notes now (3 and 4), and also press
+   **Download JSON** as a backup. **Google shows the secret only this once.** If you lose it, open the client
+   and add a new secret.
 
-## 5. Put the project into the app
+### 4d. Let everyone sign in
 
-1. In Supabase open **Project Settings** → **API Keys** (or the **Connect** button at the top) and copy:
-   - the **Project URL** (`https://<your-project>.supabase.co`)
-   - the **publishable** key (`sb_publishable_…`), or the legacy **anon** key. Both work.
-   Never use the **secret** / **service_role** key in the app or the website.
-2. In the app's folder, open `local.properties` (next to `settings.gradle.kts`; Android Studio created it) and add:
+1. Left menu **Audience**, press **Publish app** and confirm. The status changes from Testing to In production.
+   Floofs only asks for a name and an email, so Google doesn't need to review it.
+2. Google's sign-in page will say "to continue to abcdefghijklmnop.supabase.co". That's normal. To show
+   "Floofs" and a logo there instead, Google has to check the brand (it needs the website online with a
+   privacy page); do that later.
 
-   ```
-   supabase.url=https://<your-project>.supabase.co
-   supabase.anonKey=sb_publishable_xxxxxxxxxxxxxxxx
-   ```
+## Part 5. Switch Google on in Supabase
 
-3. Build the app as usual. `local.properties` is never committed, so the key stays out of the repository.
-   Without these two lines the app still builds and works; collecting, trading and battles just stay hidden.
+1. Go back to the Supabase tab with the Google panel from Part 3.
+2. Turn on **Enable Sign in with Google**.
+3. **Client IDs**: paste the Client ID (it ends in `.apps.googleusercontent.com`).
+4. **Client Secret (for OAuth)**: paste the secret (it starts with `GOCSPX-`).
+5. Leave the other switches off.
+6. Press **Save**.
 
-The publishable key is meant to be public: everything it can reach goes through the functions in
-`collect.sql`, which check who is asking.
+## Part 6. Let the app come back after signing in
 
-## 6. The website's shared collections (optional)
+1. Left sidebar: **Authentication**, then **URL Configuration**.
+2. **Site URL**: replace `http://localhost:3000` with `floofs://auth` and press **Save changes**.
+3. **Redirect URLs**: press **Add URL**, enter `floofs://auth` and press **Save URLs**.
 
-The website can show anyone's shared collection at `u.html?h=<name>`.
-Put the same Project URL and publishable key in `assets/js/config.js` in the website repository:
+## Part 7. Copy the two values the app needs
+
+1. **Project URL**: your Callback URL without the end, for example `https://abcdefghijklmnop.supabase.co`.
+2. **Publishable key**: **Project Settings** (the gear at the bottom of the sidebar), then **API Keys**.
+   Copy the **Publishable key**; it starts with `sb_publishable_`. Save it in your notes (5).
+
+Never put the **secret** key (`sb_secret_…`), the legacy **service_role** key, the database password or the
+Google Client secret into the app, the website or a chat. The publishable key is made to be public:
+everything it can reach goes through the functions in `collect.sql`, which check who is asking.
+(The legacy **anon** key also works, but Supabase retires it in 2027.)
+
+## Part 8. Put them into the app
+
+In the app's folder, open `local.properties` (next to `settings.gradle.kts`; Android Studio created it) and add:
+
+```
+supabase.url=https://abcdefghijklmnop.supabase.co
+supabase.anonKey=sb_publishable_xxxxxxxxxxxxxxxx
+```
+
+Then build the app as usual. `local.properties` is never committed, so the key stays out of the repository.
+Without these two lines the app still builds and works; collecting, swapping and battles just stay hidden.
+
+## Part 9. Try it on a phone
+
+1. Install the new build over the old one and open Floofs. A **Collect** tab (🎁) appears at the bottom.
+2. Tap **Sign in with Google**, choose your account. The browser closes and you're back in Floofs.
+3. **Pick a name** (at least 3 letters) and press **Save**. Your collection opens with a box waiting.
+4. In Supabase, **Authentication** → **Users** now lists you, and **Table Editor** → `private` → `profiles` has your name.
+
+### If something goes wrong
+
+| What you see | What to fix |
+| --- | --- |
+| Google: **Error 400: redirect_uri_mismatch** | The redirect URI in 4c doesn't match the Callback URL exactly. Fix it, then wait 5 minutes (Google can take longer). |
+| Google: **Access blocked** or "this app is being tested" | Part 4d: press **Publish app**. |
+| After choosing your account, the browser stays open on an empty or "localhost" page | Part 6: `floofs://auth` is missing or misspelled. |
+| "Unsupported provider" or "provider is not enabled" | Part 5: the Google switch wasn't saved. |
+| No **Collect** tab | The app was built without the two lines from Part 8. |
+| Floofs says **Can't reach Floofs right now** for everyone | The free project paused after a week with nobody using it. Open the dashboard and press **Restore project**. |
+
+## The website's shared collections (later)
+
+The website can show anyone's shared collection at `u.html?h=<name>`. Once the site is online, put the same
+Project URL and publishable key in `assets/js/config.js` in the website repository:
 
 ```js
-export const SUPABASE_URL = 'https://<your-project>.supabase.co'
+export const SUPABASE_URL = 'https://abcdefghijklmnop.supabase.co'
 export const SUPABASE_KEY = 'sb_publishable_xxxxxxxxxxxxxxxx'
 ```
 
