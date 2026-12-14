@@ -1,0 +1,297 @@
+package app.thematic.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import app.thematic.BuildConfig
+import app.thematic.net.Notes
+import app.thematic.net.Pass
+import app.thematic.net.Supa
+import kotlinx.coroutines.launch
+
+/** The pass, at the top of Settings: a way in for those without, a quiet tick for those with. */
+@Composable
+internal fun PassCard() {
+    if (!Supa.ready) return
+    val on = Pass.on
+    if (!on && !Pass.selling) return
+    Row(
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card)
+            .then(if (on) Modifier else Modifier.squishy { Unlock.show() })
+            .padding(horizontal = 18.dp, vertical = 16.dp).testTag("pass-card"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(if (on) "Everything's unlocked" else "Unlock everything", style = Type.h3, color = Ink.ink)
+            if (!on) Text("Every squad, outfit and look", style = Type.small, color = Ink.soft)
+        }
+        if (on) Text("✓", style = Type.h3, color = Ink.accentText)
+        else Box(Modifier.clip(Shapes.pill).background(Ink.accent).padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(Pass.PRICE, style = Type.small, color = Ink.onAccent)
+        }
+    }
+}
+
+/** A newer app is on the website: one line that takes them there. */
+@Composable
+internal fun UpdateRow() {
+    val v = Pass.newer ?: return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.sun)
+            .squishy {
+                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("${Pass.SITE}/download.html"))) }
+            }.padding(horizontal = 18.dp, vertical = 16.dp).testTag("update-row"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Get Floofs $v", style = Type.h3, color = Ink.onSun, modifier = Modifier.weight(1f))
+        Text("→", style = Type.h3, color = Ink.onSun)
+    }
+}
+
+/** The way to the wish page: one line, at the top of Settings and at the end of the pack shelf. */
+@Composable
+internal fun WishRow(text: String = "Ask for a character") {
+    if (!Supa.ready) return
+    val nav = LocalNav.current
+    Row(
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card)
+            .squishy { nav.navigate("wish") }.padding(horizontal = 18.dp, vertical = 16.dp).testTag("wish-row"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = Type.h3, color = Ink.ink, modifier = Modifier.weight(1f))
+        Text("→", style = Type.h3, color = Ink.accentText)
+    }
+}
+
+@Composable
+fun WishScreen() {
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(top = 14.dp, bottom = 40.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("←", style = Type.h2, color = Ink.ink, modifier = Modifier.clip(Shapes.pill).squishy { nav.popBackStack() }.padding(10.dp).testTag("wish-back"))
+            SpacerW(6.dp)
+            Text(hd("Tell us"), style = Type.h1, color = Ink.ink)
+        }
+        SpacerH(14.dp)
+        WishCard()
+    }
+}
+
+/** Ask for a character, or say anything else. Goes straight to the people who make Floofs. */
+@Composable
+internal fun WishCard() {
+    if (!Supa.ready) return
+    val scope = rememberCoroutineScope()
+    var wish by rememberSaveable { mutableStateOf(true) }
+    var text by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var said by remember { mutableStateOf<String?>(null) }
+    var sent by remember { mutableStateOf(false) }
+    Card {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("A character I want", wish, color = Ink.accent, modifier = Modifier.testTag("wish-kind")) { wish = true }
+            Chip("Something else", !wish, color = Ink.accent, modifier = Modifier.testTag("feedback-kind")) { wish = false }
+        }
+        SpacerH(10.dp)
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(Shapes.r(16)).background(Ink.cream)
+                .border(1.5.dp, Ink.line, Shapes.r(16)).padding(14.dp),
+        ) {
+            if (text.isEmpty()) Text(if (wish) "A sleepy sloth in a scarf…" else "What should be better?", style = Type.body, color = Ink.faint)
+            BasicTextField(
+                text, { v -> text = v.take(Notes.MAX); said = null; sent = false },
+                Modifier.fillMaxWidth().testTag("wish-text"),
+                textStyle = Type.body.copy(color = Ink.ink), cursorBrush = SolidColor(Ink.accent), maxLines = 8,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
+            )
+        }
+        SpacerH(10.dp)
+        ToyButton(
+            when { busy -> "Sending…"; sent -> "Sent. Thank you!"; else -> "Send" },
+            Modifier.fillMaxWidth().testTag("wish-send"), height = 50.dp,
+            color = if (sent) Ink.mint else Ink.accent, textColor = if (sent) Ink.ink else Ink.onAccent,
+            enabled = !busy && (sent || text.trim().length >= 3),
+        ) {
+            if (sent) return@ToyButton
+            busy = true; said = null
+            scope.launch {
+                runCatching { Notes.send(wish, text, BuildConfig.VERSION_NAME) }
+                    .onSuccess { sent = true; text = "" }
+                    .onFailure { said = wishSorry((it as? Supa.Fail)?.key) }
+                busy = false
+            }
+        }
+        said?.let { SpacerH(8.dp); Text(it, style = Type.small, color = Ink.accentText) }
+    }
+}
+
+internal fun wishSorry(key: String?) = when (key) {
+    "limit" -> "That's plenty for today. Try again tomorrow."
+    "too_short" -> "Say a little more."
+    "offline" -> "No internet right now."
+    else -> "That didn't send. Try again in a bit."
+}
+
+/** One line in Settings, only for whoever runs Floofs. */
+@Composable
+internal fun InboxRow() {
+    if (!Pass.admin) return
+    val nav = LocalNav.current
+    Row(
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.strong)
+            .squishy { nav.navigate("inbox") }.padding(horizontal = 18.dp, vertical = 16.dp).testTag("inbox-row"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Inbox", style = Type.h3, color = Ink.onStrong, modifier = Modifier.weight(1f))
+        Text("→", style = Type.h3, color = Ink.onStrongAccent)
+    }
+}
+
+/** Everything people have sent in: wishes and feedback, newest first. */
+@Composable
+fun InboxScreen() {
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    var openOnly by rememberSaveable { mutableStateOf(true) }
+    var notes by remember { mutableStateOf<List<Notes.Note>>(emptyList()) }
+    var counts by remember { mutableStateOf<Notes.Counts?>(null) }
+    var more by remember { mutableStateOf(false) }
+    var state by remember { mutableStateOf("loading") }   // loading | ok | the reason it failed
+    var gift by rememberSaveable { mutableStateOf("") }
+    var gifted by remember { mutableStateOf<String?>(null) }
+
+    suspend fun load(older: Boolean = false) {
+        runCatching {
+            val page = Notes.list(openOnly, if (older) notes.lastOrNull()?.id else null)
+            notes = if (older) notes + page else page
+            more = page.size >= 60
+            if (!older) counts = Notes.counts()
+        }.onSuccess { state = "ok" }.onFailure { state = (it as? Supa.Fail)?.key ?: "server" }
+    }
+    LaunchedEffect(openOnly) { state = "loading"; load() }
+
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding().testTag("inbox"),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 60.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("←", style = Type.h2, color = Ink.ink, modifier = Modifier.clip(Shapes.pill).squishy { nav.popBackStack() }.padding(10.dp).testTag("inbox-back"))
+                SpacerW(6.dp)
+                Text(hd("Inbox"), style = Type.h1, color = Ink.ink)
+            }
+            counts?.let { c ->
+                SpacerH(4.dp)
+                fun n(count: Int, one: String, many: String) = "$count ${if (count == 1) one else many}"
+                Text("${c.open} to read · ${n(c.wishes, "wish", "wishes")} · ${n(c.players, "player", "players")} · ${n(c.passes, "pass", "passes")}", style = Type.small, color = Ink.soft)
+            }
+            SpacerH(10.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("To read", openOnly, color = Ink.accent) { openOnly = true }
+                Chip("Everything", !openOnly, color = Ink.accent, modifier = Modifier.testTag("inbox-all")) { openOnly = false }
+            }
+        }
+        when {
+            state == "loading" && notes.isEmpty() -> item { Text("…", style = Type.body, color = Ink.soft) }
+            state == "not_allowed" -> item { Text("This is only for the people who run Floofs.", style = Type.body, color = Ink.soft) }
+            state != "ok" && state != "loading" -> item { Text(wishSorry(state), style = Type.body, color = Ink.accentText) }
+            notes.isEmpty() -> item { Text("Nothing new.", style = Type.body, color = Ink.soft) }
+        }
+        items(notes, key = { it.id }) { n ->
+            Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(20)).clip(Shapes.r(20)).background(Ink.card).padding(16.dp).testTag("note-${n.id}")) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Tag(if (n.wish) "Wish" else "Feedback", if (n.wish) Ink.sun else Ink.sky, if (n.wish) Ink.onSun else Ink.onPack)
+                    SpacerW(8.dp)
+                    Text(
+                        listOfNotNull(n.from?.let { "@$it" }, "has the pass".takeIf { n.pass }, n.app, ago((System.currentTimeMillis() - n.at).coerceAtLeast(0))).joinToString(" · "),
+                        style = Type.tiny, color = Ink.soft, maxLines = 1,
+                    )
+                }
+                SpacerH(8.dp)
+                Text(n.body, style = Type.body, color = if (n.done) Ink.soft else Ink.ink)
+                SpacerH(10.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(if (n.done) "Read ✓" else "Mark read", n.done, color = Ink.mint, modifier = Modifier.testTag("note-done-${n.id}")) {
+                        scope.launch {
+                            runCatching { Notes.done(n.id, !n.done) }.onSuccess {
+                                notes = if (openOnly && !n.done) notes.filterNot { it.id == n.id } else notes.map { if (it.id == n.id) it.copy(done = !n.done) else it }
+                                counts = counts?.let { c -> c.copy(open = (c.open + if (n.done) 1 else -1).coerceAtLeast(0)) }
+                            }
+                        }
+                    }
+                    Chip("Delete", false, modifier = Modifier.testTag("note-delete-${n.id}")) {
+                        scope.launch { runCatching { Notes.delete(n.id) }.onSuccess { notes = notes.filterNot { it.id == n.id } } }
+                    }
+                }
+            }
+        }
+        if (more) item { Chip("Older", false) { scope.launch { load(older = true) } } }
+        item {
+            SpacerH(16.dp)
+            Card {
+                Text("Give someone the pass", style = Type.h3, color = Ink.ink)
+                SpacerH(10.dp)
+                Row(
+                    Modifier.fillMaxWidth().clip(Shapes.pill).background(Ink.cream).border(1.5.dp, Ink.line, Shapes.pill).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("@", style = Type.body, color = Ink.soft)
+                    BasicTextField(
+                        gift, { v -> gift = v.lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(20); gifted = null },
+                        Modifier.weight(1f).padding(start = 4.dp).testTag("gift-name"),
+                        textStyle = Type.body.copy(color = Ink.ink), singleLine = true, cursorBrush = SolidColor(Ink.accent),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done),
+                    )
+                }
+                SpacerH(10.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (give in listOf(true, false)) Chip(if (give) "Give" else "Take back", false, color = Ink.accent, modifier = Modifier.testTag(if (give) "gift-give" else "gift-take")) {
+                        if (gift.length < 3) return@Chip
+                        scope.launch {
+                            gifted = runCatching { Notes.gift(gift, give) }.fold(
+                                { if (give) "@$gift has the pass." else "Taken back from @$gift." },
+                                { if ((it as? Supa.Fail)?.key == "not_found") "Nobody is called @$gift." else wishSorry((it as? Supa.Fail)?.key) },
+                            )
+                        }
+                    }
+                }
+                gifted?.let { SpacerH(8.dp); Text(it, style = Type.small, color = Ink.soft) }
+            }
+        }
+    }
+}

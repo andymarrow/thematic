@@ -238,9 +238,10 @@ private fun Result(m: Member, onAgain: () -> Unit, onShare: (ShareCard) -> Unit)
             ToyButton(
                 if (inSquad) "In your squad" else "Adopt",
                 Modifier.weight(1f).testTag("soul-adopt"),
-                enabled = !inSquad && settings.squad.size < 6,
+                enabled = !inSquad && settings.squad.size < Store.SQUAD_MAX,
             ) {
-                Store.update { s -> s.copy(squad = s.squad + SquadSlot(m.id, m.spot), live = true) }
+                if (Unlock.need(app.thematic.net.Pass.memberOpen(m.id, settings) && settings.squad.size < app.thematic.net.Pass.friendsMax))
+                    Store.update { s -> s.copy(squad = s.squad + SquadSlot(m.id, m.spot), live = true) }
             }
         }
         SpacerH(6.dp)

@@ -144,8 +144,9 @@ fun Gallery() {
             PackCard(pack, i, running = !scrolling, animateIn = !introDone && !scrolling)
         }
         item(span = StaggeredGridItemSpan.FullLine) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("more packs moving in soon ✨", style = Type.small, color = Ink.soft)
+            Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (app.thematic.net.Supa.ready) WishRow("Missing someone? Ask for them")
+                else Text("more packs moving in soon ✨", style = Type.small, color = Ink.soft)
             }
         }
     }
@@ -242,6 +243,7 @@ private fun PackCard(pack: Pack, index: Int, running: Boolean = true, animateIn:
                 )
             }
             if (pack.isNew) NewSticker(mat, Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-16).dp))
+            if (!app.thematic.net.Pass.packOpen(pack.id, Store.settings.value)) PassTag(Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-12).dp))
             // the friends, standing in the window; heads pop out above it, the flap hides their feet
             EngineView(
                 engine,

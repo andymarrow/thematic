@@ -886,13 +886,14 @@ private fun Wardrobe(member: Member, tint: Color) {
         }
         items(order.size) { i ->
             val o = order[i]
-            OutfitTile(member, o, "${o.emoji} ${o.name}", pick == o.id, tint) { Store.setOutfit(member.id, o.id) }
+            val open = app.thematic.net.Pass.outfitOpen(o.id, s)
+            OutfitTile(member, o, "${o.emoji} ${o.name}", pick == o.id, tint, locked = !open) { if (Unlock.need(open)) Store.setOutfit(member.id, o.id) }
         }
     }
 }
 
 @Composable
-private fun OutfitTile(member: Member, outfit: app.thematic.character.Outfit?, label: String, selected: Boolean, tint: Color, onClick: () -> Unit) {
+private fun OutfitTile(member: Member, outfit: app.thematic.character.Outfit?, label: String, selected: Boolean, tint: Color, locked: Boolean = false, onClick: () -> Unit) {
     val renderer = remember { app.thematic.character.CharacterRenderer() }
     val look = remember(member.id, outfit?.id) { app.thematic.character.Outfits.dress(member.look, outfit) }
     val pose = remember { app.thematic.character.Pose().apply { blush = 0.8f; armL = 24f; armR = 24f } }
@@ -906,6 +907,7 @@ private fun OutfitTile(member: Member, outfit: app.thematic.character.Outfit?, l
         androidx.compose.foundation.Canvas(Modifier.size(76.dp)) {
             drawIntoCanvas { c -> renderer.draw(c.nativeCanvas, look, pose, size.width / 2f, size.height * 0.88f, size.width * 0.52f, 1.2f) }
         }
-        Text(label, style = Type.tiny, color = if (selected) Ink.ink else Ink.soft, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (locked && !selected) PassTag()
+        else Text(label, style = Type.tiny, color = if (selected) Ink.ink else Ink.soft, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

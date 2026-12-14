@@ -11,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import app.thematic.core.Store
 import app.thematic.net.Account
 import app.thematic.net.SignIn
+import app.thematic.net.Pass
 import app.thematic.net.Supa
 import app.thematic.system.KeepOn
 import app.thematic.ui.App
@@ -36,8 +37,17 @@ class MainActivity : ComponentActivity() {
         val data = intent?.data
         if (Supa.isReturn(data)) {
             intent?.data = null
-            Store.openRoute.value = "tab:collect"
+            // signing in from the unlock sheet stays on it; anywhere else it was Collect that asked
+            if (!app.thematic.ui.Unlock.showing) Store.openRoute.value = "tab:collect"
             lifecycleScope.launch { SignIn.finish(data!!) }
+        }
+        // back from the website after paying: the pass can take a few seconds to arrive
+        if (Pass.isReturn(data)) {
+            intent?.data = null
+            lifecycleScope.launch {
+                for (i in 0 until 6) { if (Pass.refresh()) break; kotlinx.coroutines.delay(4000) }
+            }
+            if (Store.settings.value.onboarded) app.thematic.ui.Unlock.show()
         }
     }
 
@@ -65,6 +75,7 @@ class MainActivity : ComponentActivity() {
         Store.appInFront.value = true
         app.thematic.ui.PreviewClock.touch()
         app.thematic.core.Health.start(this)
+        lifecycleScope.launch { Pass.look(); Pass.refreshIfStale() }
     }
 
     // previews ease off when nobody has touched the screen for a while, and pick up on the first touch

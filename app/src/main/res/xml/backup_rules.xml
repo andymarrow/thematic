@@ -2,4 +2,5 @@
 <!-- Android 11 and older: back up everything except the sign-in session. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="floofs_account.xml" />
+    <exclude domain="sharedpref" path="floofs_pass.xml" />
 </full-backup-content>

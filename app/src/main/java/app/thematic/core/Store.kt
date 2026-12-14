@@ -53,6 +53,8 @@ data class Settings(
     val a11yWanted: Boolean = false,
     /** Keep Thematic out of Recents so swiping it away can't switch Accessibility off. null = automatic. */
     val hideFromRecents: Boolean? = null,
+    /** Things chosen before there was a pass ("pack:midnight", "outfit:royal", "look:street"): theirs to keep. */
+    val kept: Set<String> = emptySet(),
 ) {
     fun engineConfig() = Engine.Config(
         scale = scale, inApps = inApps, atHome = atHome,
@@ -93,6 +95,8 @@ object Store {
         if (::sp.isInitialized) return
         sp = ctx.applicationContext.getSharedPreferences("thematic", Context.MODE_PRIVATE)
         _settings.value = load()
+        // the first run of a version with a pass: whatever is on now stays open for good
+        if (!sp.contains("kept")) update { it.copy(kept = app.thematic.net.Pass.keepsOf(it)) }
         // the wardrobe: every engine in this process dresses its characters through here
         Engine.dress = { m -> Outfits.dress(m.look, outfitOf(m)) }
         Engine.dressVersion++
@@ -136,6 +140,7 @@ object Store {
         seasonal = sp.getBoolean("seasonal", true),
         a11yWanted = sp.getBoolean("a11yWanted", false),
         hideFromRecents = if (sp.contains("hideRecents")) sp.getBoolean("hideRecents", true) else null,
+        kept = sp.getStringSet("kept", emptySet())!!.toSet(),
     )
 
     fun update(f: (Settings) -> Settings) {
@@ -172,6 +177,7 @@ object Store {
             .putString("outfits", n.outfits.entries.joinToString("|") { "${it.key}=${it.value}" })
             .putBoolean("seasonal", n.seasonal)
             .putBoolean("a11yWanted", n.a11yWanted)
+            .putStringSet("kept", n.kept)
             .apply { if (n.hideFromRecents == null) remove("hideRecents") else putBoolean("hideRecents", n.hideFromRecents) }
             .apply()
     }
@@ -199,7 +205,7 @@ object Store {
         else -> ""
     }
 
-    /** The most characters that can be out at once. */
+    /** The most characters that can be out at once (with the pass; see [app.thematic.net.Pass.friendsMax]). */
     const val SQUAD_MAX = 8
 
     /** Wear a pack: everyone in it, or only the ones picked. */
@@ -211,7 +217,7 @@ object Store {
 
     /** Bring these along as well, next to whoever is out already (as many as there is room for). */
     fun addToSquad(ids: List<String>) = update { s ->
-        val more = ids.filter { id -> s.squad.none { it.memberId == id } }.mapNotNull { Packs.member(it) }.take((SQUAD_MAX - s.squad.size).coerceAtLeast(0))
+        val more = ids.filter { id -> s.squad.none { it.memberId == id } }.mapNotNull { Packs.member(it) }.take((app.thematic.net.Pass.friendsMax - s.squad.size).coerceAtLeast(0))
         s.copy(squad = s.squad + more.map { SquadSlot(it.id, it.spot) }, live = true)
     }
 

@@ -68,6 +68,7 @@ object Account {
         runCatching { sp?.getString("me", null)?.let { _me.value = me(JSONObject(it)) } }
         runCatching { sp?.getString("creatures", null)?.let { setCreatures(JSONArray(it), save = false) } }
         Wilds.variant = { id -> best(id)?.let { it.form to it.gold } }
+        Pass.init(ctx)
     }
 
     /** The copy of a creature that shows in the squad: the most grown, golden first. */
@@ -81,6 +82,7 @@ object Account {
 
     suspend fun refresh() {
         if (!signedIn) return
+        Pass.refresh()
         setMe(Supa.rpc("me") as JSONObject)
         setCreatures(Supa.rpc("my_creatures") as JSONArray)
     }
@@ -211,6 +213,7 @@ object Account {
     }
 
     fun clear() {
+        Pass.clear()
         _me.value = null; _creatures.value = emptyList(); _friends.value = emptyList(); _trades.value = emptyList()
         sp?.edit()?.clear()?.apply()
     }

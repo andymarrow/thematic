@@ -141,6 +141,8 @@ fun App() {
                 arguments = listOf(navArgument("friend") { type = NavType.StringType; nullable = true; defaultValue = null }),
             ) { e -> Page("arena") { ArenaScreen(e.arguments?.getString("friend")) } }
             composable("pals") { Page("pals") { PalsScreen() } }
+            composable("inbox") { Page("inbox") { InboxScreen() } }
+            composable("wish") { Page("wish") { WishScreen() } }
             composable("friend/{h}") { e -> Page("friend") { FriendScreen(e.arguments?.getString("h") ?: "") } }
         }
         ShareSheet(sharing) { sharing = null }

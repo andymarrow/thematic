@@ -79,6 +79,12 @@ fun SettingsScreen() {
                 }
                 Toggle(s.live, Ink.mint, interactive = false) { on -> flipLive(ctx, on) { nav.navigate("setup") } }
             }
+            if (app.thematic.net.Pass.newer != null) { SpacerH(12.dp); UpdateRow() }
+            if (app.thematic.net.Supa.ready) {
+                if (app.thematic.net.Pass.on || app.thematic.net.Pass.selling) { SpacerH(12.dp); PassCard() }
+                SpacerH(12.dp); WishRow()
+            }
+            if (app.thematic.net.Pass.admin) { SpacerH(12.dp); InboxRow() }
         }
 
         section("Look & feel", "Change these any time. Your characters stay the same.")
@@ -302,8 +308,9 @@ internal fun WardrobeCard(s: Settings) {
                 }
                 items(order.size) { i ->
                     val o = order[i]
-                    Chip("${o.emoji} ${o.name}", common == o.id, color = Ink.accent) {
-                        Store.update { st -> st.copy(outfits = st.outfits + ids.associateWith { o.id }) }
+                    val open = app.thematic.net.Pass.outfitOpen(o.id, s)
+                    Chip(if (open) "${o.emoji} ${o.name}" else "${o.name} · Pass", common == o.id, color = Ink.accent) {
+                        if (Unlock.need(open)) Store.update { st -> st.copy(outfits = st.outfits + ids.associateWith { o.id }) }
                     }
                 }
             }

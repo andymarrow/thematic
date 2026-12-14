@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs collect.sql and battle.sql twice on a fresh database, then the tests. Needs a Postgres 15+ server.
+# Runs collect.sql, battle.sql and extras.sql twice on a fresh database, then the tests. Needs a Postgres 15+ server.
 #   PGHOST=/path/to/socket PGPORT=5499 PGUSER=postgres supabase/test/run.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -13,6 +13,9 @@ q -f "$here/../collect.sql" >/dev/null   # running it again must be harmless
 q -f "$here/../battle.sql" >/dev/null
 q -f "$here/../collect.sql" >/dev/null   # both again, in order, as after an update
 q -f "$here/../battle.sql" >/dev/null
+q -f "$here/../extras.sql" >/dev/null
+q -f "$here/../extras.sql" >/dev/null    # and again
 q -o /dev/null -f "$here/test.sql"
 q -o /dev/null -f "$here/battle_test.sql"
+q -o /dev/null -f "$here/extras_test.sql"
 echo "all tests passed"

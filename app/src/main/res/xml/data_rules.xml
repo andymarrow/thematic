@@ -3,8 +3,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="floofs_account.xml" />
+        <exclude domain="sharedpref" path="floofs_pass.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="floofs_account.xml" />
+        <exclude domain="sharedpref" path="floofs_pass.xml" />
     </device-transfer>
 </data-extraction-rules>

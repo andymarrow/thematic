@@ -112,7 +112,7 @@ fun ThemePickerPage(next: () -> Unit) {
             }
         }
         ToyButton("Use ${current.name}", Modifier.fillMaxWidth().padding(18.dp), leading = "→") {
-            Store.update { it.copy(theme = current.id, themePicked = true) }
+            Store.update { it.copy(theme = current.id, themePicked = true, kept = it.kept + "look:${current.id}") }
             next()
         }
         @Suppress("UNUSED_EXPRESSION") settings
@@ -237,7 +237,7 @@ private fun MiniMock(p: Palette, tiles: Dp, modifier: Modifier) {
 
 /** Compact theme switcher for settings: four swatches in a row. */
 @Composable
-fun ThemeStrip(selectedId: String, onPick: (String) -> Unit) {
+fun ThemeStrip(selectedId: String, locked: (String) -> Boolean = { false }, onPick: (String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (p in Themes.all) {
             val on = p.id == selectedId
@@ -260,7 +260,7 @@ fun ThemeStrip(selectedId: String, onPick: (String) -> Unit) {
                     Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp).width(26.dp).height(5.dp).clip(pillShape(p)).background(p.accent))
                 }
                 SpacerH(4.dp)
-                Text(p.name, style = Type.tiny, color = if (on) Ink.ink else Ink.soft)
+                if (locked(p.id) && !on) PassTag() else Text(p.name, style = Type.tiny, color = if (on) Ink.ink else Ink.soft)
             }
         }
     }

@@ -73,7 +73,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { perms = permState(ctx) }
     var picking by remember { mutableStateOf(false) }
 
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding().testTag("squad-page"), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
         item {
             Column(Modifier.padding(top = 18.dp)) {
                 Text(hd("My squad"), style = Type.hero, color = Ink.ink)
@@ -119,7 +119,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
                 }
             }
             SpacerH(22.dp)
-            SectionTitle("The gang", sub = "Up to ${Store.SQUAD_MAX} friends")
+            SectionTitle("The gang", sub = "Up to ${app.thematic.net.Pass.friendsMax} friends")
             SpacerH(10.dp)
             if (settings.atHome == app.thematic.engine.AtHome.FREE) {
                 FreeRoamNote()
@@ -136,7 +136,8 @@ fun SquadScreen(onBrowse: () -> Unit) {
         item {
             if (settings.squad.size < Store.SQUAD_MAX) {
                 Box(
-                    Modifier.fillMaxWidth().height(64.dp).clip(Shapes.r(22)).border(2.dp, Ink.faint, Shapes.r(22)).squishy { picking = true },
+                    Modifier.fillMaxWidth().height(64.dp).clip(Shapes.r(22)).border(2.dp, Ink.faint, Shapes.r(22))
+                        .squishy { if (Unlock.need(settings.squad.size < app.thematic.net.Pass.friendsMax)) picking = true }.testTag("add-friend"),
                     contentAlignment = Alignment.Center,
                 ) { Text("＋  Add a friend from any pack", style = Type.h3, color = Ink.soft) }
             }
@@ -359,7 +360,11 @@ private fun SizeEditor(m: Member, slot: SquadSlot, squad: List<SquadSlot>, live:
             val moved = remember { floatArrayOf(live) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(Ink.soft))
-                FlatSlider(OwnSize.where(live), Modifier.weight(1f), name = "${m.name}'s size", onDone = { Store.setSize(m.id, moved[0]) }) { t -> val v = OwnSize.at(t); moved[0] = v; onLive(v) }
+                FlatSlider(OwnSize.where(live), Modifier.weight(1f), name = "${m.name}'s size", onDone = {
+                    // bigger than the pass-free size: it goes back to where it was (never smaller than they had it)
+                    val top = maxOf(app.thematic.net.Pass.sizeMax, slot.size)
+                    if (moved[0] > top + 0.01f) { moved[0] = slot.size; onLive(slot.size); Unlock.show() } else Store.setSize(m.id, moved[0])
+                }) { t -> val v = OwnSize.at(t); moved[0] = v; onLive(v) }
                 Box(Modifier.size(18.dp).clip(CircleShape).background(Ink.soft))
             }
             SpacerH(2.dp)
@@ -508,7 +513,9 @@ internal fun LookCard(s: Settings) {
         Text("App look", style = Type.h3, color = Ink.ink)
         Text("Changes this app's style. Your characters stay the same.", style = Type.small, color = Ink.soft)
         SpacerH(12.dp)
-        ThemeStrip(s.theme) { id -> Store.update { it.copy(theme = id, themePicked = true) } }
+        ThemeStrip(s.theme, locked = { !app.thematic.net.Pass.lookOpen(it, s) }) { id ->
+            if (Unlock.need(app.thematic.net.Pass.lookOpen(id, s))) Store.update { it.copy(theme = id, themePicked = true) }
+        }
     }
 }
 
@@ -697,8 +704,10 @@ private fun MemberPicker(onDismiss: () -> Unit) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(pack.members, key = { it.id }) { m ->
                             val inSquad = settings.squad.any { it.memberId == m.id }
-                            PickTile(m, pack.tint(), inSquad, full = settings.squad.size >= Store.SQUAD_MAX) {
-                                if (!inSquad && settings.squad.size < Store.SQUAD_MAX) {
+                            val open = app.thematic.net.Pass.packOpen(pack.id, settings)
+                            PickTile(m, pack.tint(), inSquad, full = settings.squad.size >= Store.SQUAD_MAX, locked = !open) {
+                                if (!open) { onDismiss(); Unlock.show() }
+                                else if (!inSquad && settings.squad.size < Store.SQUAD_MAX) {
                                     Store.update { s -> s.copy(squad = s.squad + SquadSlot(m.id, m.spot), live = true) }
                                     onDismiss()
                                 }
@@ -712,7 +721,7 @@ private fun MemberPicker(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PickTile(m: Member, color: Color, inSquad: Boolean, full: Boolean, onClick: () -> Unit) {
+private fun PickTile(m: Member, color: Color, inSquad: Boolean, full: Boolean, locked: Boolean = false, onClick: () -> Unit) {
     val density = LocalDensity.current.density
     val engine = rememberPinnedEngine("pick-${m.id}", listOf(m), 46f)
     Column(
@@ -721,6 +730,7 @@ private fun PickTile(m: Member, color: Color, inSquad: Boolean, full: Boolean, o
     ) {
         EngineView(engine, Modifier.fillMaxWidth().height(84.dp), interactive = false, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 46f, sz.height - 8f * density) })
         Text(m.name, style = Type.small, color = Ink.ink)
-        Text(if (inSquad) "✓ in your squad" else m.spot.emoji + " " + m.spot.label, style = Type.tiny, color = if (inSquad) Ink.ink else Ink.soft, maxLines = 1)
+        if (locked && !inSquad) PassTag()
+        else Text(if (inSquad) "✓ in your squad" else m.spot.emoji + " " + m.spot.label, style = Type.tiny, color = if (inSquad) Ink.ink else Ink.soft, maxLines = 1)
     }
 }

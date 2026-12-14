@@ -76,6 +76,8 @@ fun PackDetail(packId: String) {
     val out = settings.squad.map { it.memberId }
     val wearing = settings.packId == pack.id && out.isNotEmpty() && out.toSet() == chosen.toSet()
     // room for them next to whoever is out already, from other packs
+    val open = app.thematic.net.Pass.packOpen(pack.id, settings)
+    // without the pass a fifth friend asks for it; with it there's simply no room after eight
     val canAdd = !wearing && out.isNotEmpty() && coming.any { it.id !in out } && out.size < Store.SQUAD_MAX
     val rig = rememberPreviewRig(
         "rig-${pack.id}", coming.map { it to it.spot },
@@ -221,13 +223,16 @@ fun PackDetail(packId: String) {
                     "＋ Add to my squad",
                     style = Type.button, color = Ink.accentText, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().clip(Shapes.pill).background(Ink.card).border(1.5.dp, Ink.line, Shapes.pill)
-                        .squishy { Store.addToSquad(coming.map { it.id }); moveIn() }.padding(vertical = 14.dp).testTag("add-to-squad"),
+                        .squishy {
+                            if (Unlock.need(open && out.size < app.thematic.net.Pass.friendsMax)) { Store.addToSquad(coming.map { it.id }); moveIn() }
+                        }.padding(vertical = 14.dp).testTag("add-to-squad"),
                 )
                 SpacerH(10.dp)
             }
             ToyButton(
                 when {
                     wearing -> "Wearing it ✓  Tap to replay"
+                    !open -> "Unlock this pack"
                     coming.size == pack.members.size -> "Wear this pack"
                     coming.size == 1 -> "Wear just ${coming[0].name}"
                     else -> "Wear these ${coming.size}"
@@ -235,10 +240,12 @@ fun PackDetail(packId: String) {
                 Modifier.fillMaxWidth().testTag("wear"),
                 color = if (wearing) Ink.strong else Ink.accent,
                 textColor = if (wearing) Ink.onStrong else Ink.onAccent,
-                leading = if (wearing) null else "✨",
+                leading = if (wearing || !open) null else "✨",
             ) {
-                Store.wearPack(pack.id, chosen.toSet())
-                moveIn()
+                if (wearing || Unlock.need(open && coming.size <= maxOf(app.thematic.net.Pass.friendsMax, 1))) {
+                    Store.wearPack(pack.id, chosen.toSet())
+                    moveIn()
+                }
             }
         }
         ConfettiBurst(confetti, Modifier.fillMaxSize())

@@ -482,10 +482,10 @@ fun WildSheet(id: Long) {
             ToyButton(
                 if (inSquad) "In squad" else "Add to squad", Modifier.weight(1f), height = 50.dp,
                 color = if (inSquad) Ink.mint else Ink.strong, textColor = if (inSquad) Ink.ink else Ink.onStrong,
-                enabled = inSquad || settings.squad.size < 6,
+                enabled = inSquad || settings.squad.size < Store.SQUAD_MAX,
             ) {
                 if (inSquad) Store.update { s -> s.copy(squad = s.squad.filterNot { it.memberId == c.kind }) }
-                else Store.update { s -> s.copy(squad = s.squad + SquadSlot(c.kind, Spot.ROAM)) }
+                else if (Unlock.need(settings.squad.size < app.thematic.net.Pass.friendsMax)) Store.update { s -> s.copy(squad = s.squad + SquadSlot(c.kind, Spot.ROAM)) }
             }
         }
         err?.let { SpacerH(8.dp); Text(it, style = Type.small, color = Ink.accentText) }

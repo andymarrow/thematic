@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-class ThematicApp : Application() {
+open class ThematicApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
