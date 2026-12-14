@@ -96,7 +96,9 @@ class PreviewLongRunTest {
                 val c = typical("$pack after ${hour}h", if (hour == 4) "preview-$pack-4h" else null)
                 worst = maxOf(worst, c)
             }
-            assertTrue("$pack: as calm after hours as at the start (start $start, worst $worst px/frame)", worst < start * 2.5f + 400f)
+            // a scene that starts out quiet may well have someone dancing later (a dance alone is a few
+            // thousand pixels a frame); what must never happen is a scene getting jittery: far over that
+            assertTrue("$pack: as calm after hours as at the start (start $start, worst $worst px/frame)", worst < maxOf(start * 2.5f + 400f, 4500f))
         }
     }
 }

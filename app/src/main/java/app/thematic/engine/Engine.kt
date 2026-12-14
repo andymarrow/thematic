@@ -553,9 +553,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.actT += dt
         p.sinceTouch += dt
         if (p.travel) p.tripT += dt
-        // needs
-        p.hunger = (p.hunger - dt * 0.0055f).coerceIn(0f, 100f)
-        p.joy = (p.joy - dt * 0.0035f).coerceIn(0f, 100f)
+        // needs (the little scenes in the app's cards are only pictures: they never get hungry or bored,
+        // or a gallery left open for hours fills up with "feed me!" signs)
+        if (pins == null) {
+            p.hunger = (p.hunger - dt * 0.0055f).coerceIn(0f, 100f)
+            p.joy = (p.joy - dt * 0.0035f).coerceIn(0f, 100f)
+        }
         p.energy = if (p.act == Act.SLEEP) (p.energy + dt * 0.05f).coerceAtMost(100f) else (p.energy - dt * 0.003f).coerceAtLeast(0f)
 
         // visibility: soft fades only. Hidden characters keep their spot, needs and mood,
@@ -626,8 +629,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (p.recover > 0f) p.recover -= dt
         p.think -= dt
         if (!staged && demo == null && p.meet == null && p.think <= 0f && p.mode == Mode.PERCH && p.recover <= 0f && !p.travel && !p.snapBack) {
-            if (p.actDur <= 0f || p.act == Act.IDLE) think(p)
+            // the next look comes after the usual pause (set first, so a choice can make it longer)
             p.think = thinkDelay(p)
+            if (p.actDur <= 0f || p.act == Act.IDLE) think(p)
         }
         if (p.actDur <= 0f && p.meet == null) {
             val mood = moodAct(p)
@@ -747,20 +751,24 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
     }
 
-    /** If someone earlier in line already sits where [p] wants to be, pick the nearest free bit of floor next to them. */
+    /**
+     * If someone earlier in line already sits where [p] wants to be, move to the nearest bit of floor that's
+     * free of everyone (see [roomOnFloor]).
+     */
     private fun makeRoom(p: Pet) {
+        var n = 0
         for (q in pets) {
             if (q === p || q.index > p.index || q.homeSurf != Surf.FLOOR || !q.homeValid || q.meet != null || q.mode == Mode.HIDDEN) continue
-            val need = halfW(p) + halfW(q) + 6f * dp
-            if (abs(q.homeX - p.homeX) >= need * 0.85f) continue
-            val lo = halfW(p) + 4f * dp; val hi = world.width - halfW(p) - 4f * dp
-            val right = q.homeX + need; val left = q.homeX - need
-            val nx = if ((p.homeX >= q.homeX && right <= hi) || left < lo) right.coerceAtMost(hi) else left.coerceAtLeast(lo)
-            p.roam?.let { r -> if (r.surf == Surf.FLOOR) p.roam = r.copy(x = nx) }
-            p.homeX = nx
-            return
+            if (n == roomAt.size) break
+            roomAt[n] = q.homeX; roomNeed[n] = halfW(p) + halfW(q) + 6f * dp; n++
         }
+        val x = roomOnFloor(p.homeX, roomAt, roomNeed, n, halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp)
+        if (x == p.homeX) return
+        p.roam?.let { r -> if (r.surf == Surf.FLOOR) p.roam = r.copy(x = x) }
+        p.homeX = x
     }
+    private val roomAt = FloatArray(16)
+    private val roomNeed = FloatArray(16)
 
     /**
      * Hanging: a pendulum from the hold, slower for bigger characters, with a little breathing sway so
@@ -2524,6 +2532,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     p.walkTo = (p.x + (if (Random.nextBoolean()) reach else -reach)).coerceIn(halfW(p), world.width - halfW(p))
                     p.walkSpeed = (if (pers == Personality.ENERGETIC) 95f else 60f) * dp
                     p.mode = Mode.WALK; p.modeT = 0f
+                    // and once there, a proper sit: the walk doesn't eat into it (no pacing to and fro)
+                    p.think += abs(p.walkTo - p.x) / p.walkSpeed
                 }
                 p.spot == Spot.ROAM && world.onHomeScreen && go && r < 0.38f -> pickRoam(p)
                 p.spot == Spot.ROAM && r < 0.5f -> { p.lookTX = if (Random.nextBoolean()) -1f else 1f; p.lookTY = 0.2f }
@@ -3850,4 +3860,27 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
         fun isNight(hour: Int) = hour >= 23 || hour < 6
     }
+}
+
+/**
+ * Where to sit on a stretch of floor between [lo] and [hi], wanting [x], with [n] others already sitting at
+ * [at] who each need [need] of room from us. [x] itself if it's free enough; otherwise the nearest spot
+ * right beside one of them that's free of all of them; and if there's no such spot, [x] after all (snug
+ * next to them, rather than shuffling about). Asking again from the answer gives the same answer: checking
+ * one neighbour at a time didn't, and a character squeezed between two others went back and forth
+ * between them several times a second.
+ */
+internal fun roomOnFloor(x: Float, at: FloatArray, need: FloatArray, n: Int, lo: Float, hi: Float): Float {
+    fun clash(c: Float): Boolean {
+        for (i in 0 until n) if (abs(at[i] - c) < need[i] * 0.85f) return true
+        return false
+    }
+    if (!clash(x)) return x
+    var best = Float.NaN
+    for (i in 0 until n) for (side in 0..1) {
+        val c = if (side == 0) at[i] + need[i] else at[i] - need[i]
+        if (c < lo || c > hi || clash(c)) continue
+        if (best.isNaN() || abs(c - x) < abs(best - x)) best = c
+    }
+    return if (best.isNaN()) x else best
 }

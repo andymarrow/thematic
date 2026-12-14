@@ -80,6 +80,7 @@ class BigSquadTest {
         val why = HashMap<String, Int>()
         val flipWhy = HashMap<String, Int>()
         var stepBytes = 0L; var drawBytes = 0L; var frames = 0
+        var quickTurns = 0
     }
     // the JVM's per-thread allocation counter (not in android.jar, so by reflection)
     private val mx: Any = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)!!
@@ -105,6 +106,7 @@ class BigSquadTest {
         r.people = pets.size
         val lx = FloatArray(pets.size); val ly = FloatArray(pets.size); val lf = FloatArray(pets.size)
         val lm = pets.map { it.mode }.toTypedArray(); val lt = BooleanArray(pets.size); val la = pets.map { it.act }.toTypedArray()
+        val turnedAt = FloatArray(pets.size) { -10f }
         var frame = 0
         val total = seconds * 60
         var lastT = s.engine.clock
@@ -136,7 +138,13 @@ class BigSquadTest {
                     val v = hypot(p.x - lx[i], p.y - ly[i]) / dp / dt
                     if (v > r.maxSpeed && p.mode != Mode.DRAG) r.maxSpeed = v
                     if (v > 1500f) { if (p.act == Act.GIFT) r.fastInGift++ else r.fast++; val k = "${lm[i]}>${p.mode}/${p.act}/${if (p.travel) "trip" else "-"}"; r.why[k] = (r.why[k] ?: 0) + 1 }
-                    if (p.facing != lf[i]) { r.flips++; val k = "${p.mode}/${p.act}"; r.flipWhy[k] = (r.flipWhy[k] ?: 0) + 1 }
+                    if (p.facing != lf[i]) {
+                        r.flips++; val k = "${p.mode}/${p.act}"; r.flipWhy[k] = (r.flipWhy[k] ?: 0) + 1
+                        // turning straight back round: shuttling between two spots, the "going crazy" look
+                        val t = frame / 60f
+                        if (t - turnedAt[i] < 0.6f && p.mode != Mode.DRAG) r.quickTurns++
+                        turnedAt[i] = t
+                    }
                     if (p.mode != lm[i]) { r.modeChanges++; if (p.mode == Mode.FALL) r.falls++ }
                     if (p.travel && !lt[i]) r.trips++
                     if (p.act == Act.GIFT && la[i] != Act.GIFT) r.gifts++
@@ -160,6 +168,7 @@ class BigSquadTest {
                 r.fast, r.fastInGift, r.maxSpeed, r.flips / m, r.trips / m, r.gifts / m, r.modeChanges / m, r.falls, r.maxDt,
             ),
         )
+        say("    quick turns: ${r.quickTurns}")
         say("    alloc per frame: step %.1f KB, draw %.1f KB".format(r.stepBytes / 1024f / maxOf(1, r.frames), r.drawBytes / 1024f / maxOf(1, r.frames)))
         if (r.flipWhy.isNotEmpty()) say("    turns: " + r.flipWhy.entries.sortedByDescending { it.value }.take(6).joinToString { "${it.key} ${it.value}" })
         if (r.why.isNotEmpty()) say("    fast: " + r.why.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${it.value}" })
@@ -189,6 +198,7 @@ class BigSquadTest {
         for (r in runs) {
             val m = r.seconds / 60f
             assertTrue("${r.name}: ${r.fast} moves too fast to follow", r.fast <= 12)
+            assertTrue("${r.name}: turned straight back round ${r.quickTurns} times", r.quickTurns <= 12)
             assertTrue("${r.name}: turning round %.0f times a minute each".format(r.flips / m / r.people), r.flips / m / r.people <= 15f)
             assertTrue("${r.name}: the little windows moved %.1f times a second".format(r.padMoves / r.seconds), r.padMoves / r.seconds <= 30f)
             val kb = (r.stepBytes + r.drawBytes) / 1024f / maxOf(1, r.frames)
