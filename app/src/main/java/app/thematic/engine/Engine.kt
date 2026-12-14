@@ -881,7 +881,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             r < 0.78f && icons.isNotEmpty() -> icons.random().let { Goal(Surf.ICON, it.rect.centerX(), it.rect.top + 5f * dp, it.id) }
             else -> Goal(Surf.FLOOR, world.width * (0.1f + Random.nextFloat() * 0.8f), world.floorY())
         }
-        p.roamT = 7f + Random.nextFloat() * 14f
+        // once there, they stay a good while: a visit, not a drive-by
+        p.roamT = 16f + Random.nextFloat() * 22f
         lastPlan = -1
         note?.invoke("roam ${p.member.name} -> ${p.roam?.surf}")
     }
@@ -2225,9 +2226,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 meetMove(runner, runner.homeX + m.runDir * speed * dt)
                 if (runner.homeX < lo || runner.homeX > hi) { meetMove(runner, runner.homeX.coerceIn(lo, hi)); m.runDir = -m.runDir }
                 runner.facing = m.runDir
-                val toward = sign(runner.homeX - chaser.homeX)
-                meetMove(chaser, chaser.homeX + toward * speed * 1.12f * dt)
-                chaser.facing = toward
+                // the new "it" counts a beat before giving chase: right after a tag they stand on the
+                // same spot, and a faster chaser would keep passing the runner, both spinning round
+                if (m.stepT <= 0f) {
+                    val gap = runner.homeX - chaser.homeX
+                    val toward = if (abs(gap) > 4f * dp) sign(gap) else chaser.facing
+                    meetMove(chaser, chaser.homeX + toward * speed * 1.12f * dt)
+                    chaser.facing = toward
+                }
                 // caught: swap
                 if (abs(runner.homeX - chaser.homeX) < halfW(runner) * 1.2f && m.stepT <= 0f) {
                     m.it = 1 - m.it; m.stepT = 1.2f
@@ -2420,7 +2426,24 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Personality.SHY -> 7f
             else -> 6f
         }
-        return base * (0.6f + Random.nextFloat() * 0.8f) * (if (powerSave) 2f else 1f)
+        // a bigger squad thinks a little less often each, so the screen as a whole stays as calm as with three
+        val crowd = (pets.count { it.mode != Mode.HIDDEN } - 3).coerceAtLeast(0)
+        return base * (0.6f + Random.nextFloat() * 0.8f) * (if (powerSave) 2f else 1f) * (1f + 0.14f * crowd)
+    }
+
+    /**
+     * Whether [p] may set off somewhere now. Real pets in a group mostly sit about: only a couple of them
+     * are ever on the move at once (three when there are only a few), the rest wait their turn.
+     */
+    private fun mayMove(p: Pet): Boolean {
+        var shown = 0; var moving = 0
+        for (q in pets) {
+            if (q.mode == Mode.HIDDEN) continue
+            shown++
+            if (q !== p && (q.travel || q.meet != null || q.mode == Mode.WALK || q.mode == Mode.JUMP || q.mode == Mode.CLIMB ||
+                    q.mode == Mode.SHIMMY || q.mode == Mode.MANTLE)) moving++
+        }
+        return moving < (if (shown <= 3) 3 else 2)
     }
 
     private fun allowed(a: Act) = a !in config.disabled
@@ -2451,12 +2474,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
         if (p.hunger < 35f && r < 0.25f && allowed(Act.HUNGRY)) { p.setAct(Act.HUNGRY, 5f, Prop.SIGN, text = "feed me!"); return }
         if (p.joy < 25f && r < 0.2f && allowed(Act.BORED)) { p.setAct(Act.BORED, 4f); return }
+        val go = mayMove(p)
         // free roam: a friend nearby? go and do something together
-        if (Random.nextFloat() < 0.5f && maybeMeet(p)) return
+        if (go && Random.nextFloat() < 0.5f && maybeMeet(p)) return
         // everywhere: they know who's next to them
         if (Random.nextFloat() < 0.1f && greet(p)) return
         // free roam: off somewhere fun now and then (the trip itself is the show)
-        if (roamAllowed(p) && p.roam == null && Random.nextFloat() < (if (p.spot == Spot.ROAM) 0.22f else 0.3f)) { pickRoam(p); return }
+        if (go && roamAllowed(p) && p.roam == null && Random.nextFloat() < (if (p.spot == Spot.ROAM) 0.12f else 0.3f)) { pickRoam(p); return }
         when (p.stance) {
             Perch.HANG -> when {
                 p.spot == Spot.CAMERA && r < 0.3f && allowed(Act.SWAT) -> p.setAct(Act.SWAT, 2.6f)
@@ -2465,7 +2489,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 r < 0.27f -> { p.pawR.reach(p.pawR.x, p.pawR.y) }   // shift the grip, like real hands do
                 r < 0.38f && allowed(Act.WAVE) -> p.setAct(Act.WAVE, 2f)
                 r < 0.46f && allowed(Act.YAWN) -> p.setAct(Act.YAWN, 1.6f)
-                r < 0.52f && (pers == Personality.PLAYFUL || pers == Personality.ENERGETIC) && clock - lastDrop > 150.0 && pins == null -> {
+                r < 0.52f && go && (pers == Personality.PLAYFUL || pers == Personality.ENERGETIC) && clock - lastDrop > 150.0 && pins == null -> {
                     lastDrop = clock
                     // let go for fun, bounce down, then make the way back up
                     p.setAct(Act.SURPRISED, 0.6f)
@@ -2483,7 +2507,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 else -> { p.facing = -p.facing; p.kick(1f) }
             }
             Perch.SIT -> when {
-                p.iconId != null && r < 0.3f -> {
+                p.iconId != null && go && r < 0.3f -> {
                     // hop over to another app
                     val others = world.appIcons.filter { it.id != p.iconId && pets.none { q -> q.iconId == it.id } }
                     // a deliberate hop: jump there (wandered), never the fade used when the screen itself changes
@@ -2494,16 +2518,19 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     val cat = AppCategory.of(ic?.pkg)
                     p.setAct(Act.PLAY, 3.5f, cat.prop, ic?.pkg?.let { apps.icon(it) }, tint = cat.tint)
                 }
-                p.spot == Spot.ROAM && world.onHomeScreen && r < 0.55f -> {
-                    p.walkTo = (halfW(p) + Random.nextFloat() * (world.width - 2f * halfW(p)))
-                    p.walkSpeed = (if (pers == Personality.ENERGETIC) 120f else 70f) * dp
+                // a stroll: somewhere along the same ledge, not across the whole screen
+                p.spot == Spot.ROAM && world.onHomeScreen && go && r < 0.3f -> {
+                    val reach = 0.18f * world.width + Random.nextFloat() * 0.22f * world.width
+                    p.walkTo = (p.x + (if (Random.nextBoolean()) reach else -reach)).coerceIn(halfW(p), world.width - halfW(p))
+                    p.walkSpeed = (if (pers == Personality.ENERGETIC) 95f else 60f) * dp
                     p.mode = Mode.WALK; p.modeT = 0f
                 }
-                p.spot == Spot.ROAM && world.onHomeScreen && r < 0.65f -> pickRoam(p)
-                r < 0.72f && allowed(Act.DANCE) -> p.setAct(Act.DANCE, 3f)
-                r < 0.8f && allowed(Act.PLAY) -> p.setAct(Act.PLAY, 4f, Prop.YARN, tint = p.look.accent)
-                r < 0.88f && allowed(Act.WAVE) -> p.setAct(Act.WAVE, 1.8f)
-                else -> p.setAct(Act.SLEEP, 6f)
+                p.spot == Spot.ROAM && world.onHomeScreen && go && r < 0.38f -> pickRoam(p)
+                p.spot == Spot.ROAM && r < 0.5f -> { p.lookTX = if (Random.nextBoolean()) -1f else 1f; p.lookTY = 0.2f }
+                r < 0.62f && allowed(Act.DANCE) -> p.setAct(Act.DANCE, 3f)
+                r < 0.72f && allowed(Act.PLAY) -> p.setAct(Act.PLAY, 4f, Prop.YARN, tint = p.look.accent)
+                r < 0.8f && allowed(Act.WAVE) -> p.setAct(Act.WAVE, 1.8f)
+                else -> p.setAct(Act.SLEEP, 6f + Random.nextFloat() * 8f)
             }
             Perch.CLING -> when {
                 r < 0.35f && allowed(Act.PEEK) -> p.setAct(Act.PEEK, 3f)
