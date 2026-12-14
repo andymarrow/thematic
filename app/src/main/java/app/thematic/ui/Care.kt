@@ -388,7 +388,7 @@ private fun FriendTile(m: Member, engine: Engine, s: CareState, modifier: Modifi
     val shape = Shapes.r(24)
     Column(modifier.squishy(onClick = onClick).themedEdge(shape).clip(shape).background(Ink.card)) {
         Box(Modifier.fillMaxWidth().height(112.dp).background(pack.tint().copy(alpha = if (Ink.dark) 0.18f else 0.35f))) {
-            EngineView(engine, Modifier.fillMaxSize(), interactive = false, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 54f, sz.height - 12f * density) })
+            EngineView(engine, Modifier.fillMaxSize(), interactive = false, rest = true, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 54f, sz.height - 12f * density) })
             Tag("Lv ${s.level}", Ink.card, Ink.ink, Modifier.align(Alignment.TopStart).padding(8.dp))
             if (s.chubby) Text(Need.FIT.emoji, fontSize = 16.sp, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp))
         }

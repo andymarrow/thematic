@@ -44,6 +44,9 @@ class EventHub(
 
     var motionEnabled = true
         set(v) { field = v; if (screenOn) updateSensors() }
+    /** Someone is out on the screen to feel tilts and shakes (no sensor while everyone is tucked away). */
+    var motionWanted = true
+        set(v) { if (field != v) { field = v; updateSensors() } }
     var shakeEnabled = true
     var tiltEnabled = true
     var nightEnabled = true
@@ -180,7 +183,7 @@ class EventHub(
     // ---------------------------------------------------------------- motion
 
     private fun updateSensors() {
-        val want = started && screenOn && motionEnabled
+        val want = started && screenOn && motionEnabled && motionWanted
         if (want && !sensorOn) {
             sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
                 // 25 readings a second is plenty for tilt and shakes (GAME rate is ~50, twice the wake-ups)

@@ -45,6 +45,10 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
+
+/** The longest piece of calm time stepped at once (see the frame loop). */
+private const val CALM_STEP = 1f / 30f
 
 /**
  * Hosts the engine on top of the whole phone: a full-screen, touch-through
@@ -75,6 +79,10 @@ class Stage(
     private var lastVsync = 0L
     private var vsyncNs = 16_666_667L
     private var longVsyncs = 0
+    /** The next frame was asked for after a sleep (see [nextIn]). */
+    private var asleep = false
+    /** The next frame was asked for by the frame before it, for the very next refresh (so the gap between them is one refresh). */
+    private var backToBack = false
     private var frameNo = 0L
     private var saveT = 0f
     private var careT = 0f
@@ -183,15 +191,42 @@ class Stage(
     }
 
     private fun resume() {
-        if (running || !attached) return
+        if (!attached) return
+        if (running) { wake(); return }
         running = true
-        lastFrame = 0L; lastVsync = 0L
-        if (!manualFrames) Choreographer.getInstance().postFrameCallback(frame)
+        lastFrame = 0L; lastVsync = 0L; backToBack = false
+        readRefresh()
+        nextIn(0L)
     }
 
     private fun pause() {
         running = false
         if (!manualFrames) Choreographer.getInstance().removeFrameCallback(frame)
+    }
+
+    /**
+     * Asks for the next frame. Between frames the app sleeps: [delayMs] is how long nothing needs
+     * doing (a calm squad needs 15 pictures a second, nobody out needs a look a few times a second),
+     * so the phone isn't woken on every one of the screen's 60 or 120 refreshes just to skip them.
+     */
+    private fun nextIn(delayMs: Long) {
+        if (manualFrames || !running) return
+        val ch = Choreographer.getInstance()
+        ch.removeFrameCallback(frame)
+        if (delayMs <= 0L) { asleep = false; ch.postFrameCallback(frame) } else { asleep = true; ch.postFrameCallbackDelayed(frame, delayMs) }
+    }
+
+    /** Something happened: look again on the very next frame rather than at the end of a long sleep. */
+    private fun wake() {
+        if (asleep && running && !manualFrames) { nextIn(0L); backToBack = false }
+    }
+
+    /** Start from what the screen says its refresh rate is; frames that follow each other then fine-tune it. */
+    private fun readRefresh() {
+        val r = try {
+            @Suppress("DEPRECATION") (if (Build.VERSION.SDK_INT >= 30) view.display else wm.defaultDisplay)?.refreshRate ?: 0f
+        } catch (_: Throwable) { 0f }
+        if (r in 20f..250f) vsyncNs = (1e9 / r).toLong()
     }
 
     /** Tests drive frames by hand instead of through Choreographer. */
@@ -228,6 +263,7 @@ class Stage(
         engine.config = s.engineConfig()
         hub.shakeEnabled = s.shakeToScatter
         hub.tiltEnabled = s.tiltPhysics
+        hub.motionEnabled = s.shakeToScatter || s.tiltPhysics
         if (hub.nightEnabled != s.nightMode) { hub.nightEnabled = s.nightMode; hub.refreshNight() }
         if (squadChanged) {
             saveNeeds()
@@ -239,6 +275,7 @@ class Stage(
         if (calChanged) pushStatus()
         updateHidden()
         world.version++
+        resume()
     }
 
     private fun restoreNeeds() {
@@ -306,6 +343,17 @@ class Stage(
 
     /** Set by the accessibility service so the stage can ask for a re-scan. */
     var requestScan: (() -> Unit)? = null
+
+    /**
+     * Set by the accessibility service: which phone events are worth hearing about right now
+     * (home screen, someone out inside apps, they react to typing, our own app in front).
+     */
+    var onNeeds: ((home: Boolean, outInApps: Boolean, typing: Boolean, own: Boolean) -> Unit)? = null
+
+    private fun tellNeeds() {
+        val out = settings.live && settings.inApps != app.thematic.engine.InApps.HIDE
+        onNeeds?.invoke(world.onHomeScreen, out, out && settings.inApps == app.thematic.engine.InApps.FOLLOW, ownApp)
+    }
 
     private fun pushStatus() {
         val dp = world.dp
@@ -391,7 +439,7 @@ class Stage(
             updateIcons(res)
         }
         val kb = res.keyboardTop?.let { (it - oy).toFloat() }
-        if (kb != world.keyboardTop) { engine.onEvent(PhoneEvent.Keyboard(kb)) }
+        if (kb != world.keyboardTop) { engine.onEvent(PhoneEvent.Keyboard(kb)); resume() }
         warm = true
         updateHidden()
     }
@@ -438,6 +486,7 @@ class Stage(
     }
 
     private fun updateHidden() {
+        tellNeeds()
         val hide = !warm || ownApp || shade || (fullscreen && settings.hideInFullscreen) || (locked && settings.hideOnLockScreen) || !settings.live
         if (hide != world.hideAll) {
             world.hideAll = hide; world.version++; resume()
@@ -473,7 +522,7 @@ class Stage(
             else -> {}
         }
         engine.onEvent(e)
-        if (e is PhoneEvent.Battery || e is PhoneEvent.Shake || e is PhoneEvent.Notification) resume()
+        resume()
     }
 
     private fun homeFromScan() {
@@ -491,6 +540,7 @@ class Stage(
             world.version++
             updateHidden()
             engine.onEvent(PhoneEvent.HomeScreen)
+            resume()
         }
     }
 
@@ -508,7 +558,7 @@ class Stage(
         Diag.log("front: $pkg${if (home) " (home)" else ""}")
         lastPkg = pkg
         if (home) { goHome(); return }
-        if (world.onHomeScreen) { world.onHomeScreen = false; world.version++ }
+        if (world.onHomeScreen) { world.onHomeScreen = false; world.version++; tellNeeds(); resume() }
         val cat = apps.category(pkg)
         event(PhoneEvent.AppOpened(pkg, apps.label(pkg), cat))
     }
@@ -573,40 +623,43 @@ class Stage(
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
             if (!running) return
-            if (!manualFrames) Choreographer.getInstance().postFrameCallback(this)
+            asleep = false
             // How long one display frame really is right now (phones drop from 120 to 60 Hz and back on
-            // their own). A missed frame or two doesn't count; a lasting change does.
-            if (lastVsync != 0L) {
+            // their own). Only two frames in a row say so; a gap after a sleep is many refreshes long.
+            if (lastVsync != 0L && backToBack) {
                 val d = nanos - lastVsync
                 if (d in 4_000_000L..(vsyncNs * 3 / 2)) { vsyncNs = (vsyncNs * 7 + d) / 8; longVsyncs = 0 }
                 else if (d in 4_000_000L..50_000_000L && ++longVsyncs > 30) { vsyncNs = d; longVsyncs = 0 }
             }
             lastVsync = nanos
-            // Frame budget: moving at least 55 fps (every frame on 60 and 90 Hz, every other on 120),
-            // just breathing about 24-30, battery saver 30/20, nobody on screen 8 fps of bookkeeping and no
-            // drawing, our own app in front 4. Always a whole number of display frames apart, so the
-            // rhythm is even (24 fps on a 60 Hz screen would be 2-3-2-3 frames apart: a visible stutter).
-            val busy = engine.isBusy()
+            backToBack = false
             val dormant = engine.isDormant()
-            val fps = when {
-                dormant -> if (ownApp) 4f else 8f
-                settings.batterySaver -> if (busy) 30f else 20f
-                !busy -> 24f
-                else -> 55f
-            }
-            val every = max(1, floor(1e9 / fps / vsyncNs + 0.05).toInt())
-            if (lastFrame != 0L && nanos - lastFrame < every * vsyncNs - vsyncNs / 2) return
+            val every = refreshesPer(wantFps())
+            val due = lastFrame + every * vsyncNs - vsyncNs / 2
+            if (lastFrame != 0L && nanos < due) { later(sleepFor(due)); return }
             val dt = if (lastFrame == 0L) 1f / 60f else (nanos - lastFrame) / 1e9f
             lastFrame = nanos
-            if (!screenOn) return
+            if (!screenOn) { later(sleepFor(lastFrame + every * vsyncNs - vsyncNs / 2)); return }
             Diag.guard("frame") {
-                engine.step(dt)
+                // Calm frames are far apart, but nobody should start a walk or a jump with a 1/15 s leap:
+                // step calm time in small pieces and stop at the piece where someone starts to move, so the
+                // move is drawn from where it began (the few milliseconds left over are simply skipped).
+                // Nobody out: nothing to draw, one step.
+                if (dormant || engine.isBusy()) engine.step(dt) else {
+                    var left = dt
+                    while (left > 0.0005f) {
+                        val s = min(left, CALM_STEP); engine.step(s); left -= s
+                        if (engine.isBusy()) break
+                    }
+                }
                 if (!dormant || !drewEmpty) { view.invalidate(); drewEmpty = dormant }
                 // Everyone tucked away (inside Floofs, in an app they hide in, on the lock screen): take the
                 // empty full-screen layer off the screen, so the phone isn't laying a see-through window
                 // over whatever you're using on every frame. It's back the moment anyone comes out again.
                 val off = dormant && world.hideAll
                 if (off != layerOff) { layerOff = off; Diag.layer = if (off) "off" else "on"; view.visibility = if (off) View.GONE else View.VISIBLE }
+                // the tilt sensor only runs while someone is out to feel it
+                hub.motionWanted = !dormant
                 frameNo++
                 if (solo || frameNo % 3 == 0L) syncPads()
                 saveT += dt
@@ -615,7 +668,39 @@ class Stage(
                 if (careT > 5f) { careT = 0f; syncCare() }
                 playPokes(dt)
             }
+            // what the engine looks like now decides how soon the next frame is wanted
+            val next = refreshesPer(wantFps())
+            later(if (next <= 1) 0L else sleepFor(lastFrame + next * vsyncNs - vsyncNs / 2))
+            if (frameNo % 120 == 0L && !backToBack) readRefresh()
         }
+
+        /** The next frame, asked for from inside this one. */
+        private fun later(ms: Long) { nextIn(ms); backToBack = ms <= 0L }
+    }
+
+    /**
+     * Frame budget: moving at least 55 fps (every frame on 60 and 90 Hz, every other on 120), just
+     * breathing 15, all asleep 8, battery saver 24/10, nobody on screen a few looks a second and no
+     * drawing, our own app in front 2.
+     */
+    private fun wantFps(): Float {
+        val busy = engine.isBusy()
+        return when {
+            engine.isDormant() -> if (ownApp) 2f else 4f
+            settings.batterySaver -> if (busy) 24f else 10f
+            busy -> 55f
+            engine.pets.all { it.mode == Mode.HIDDEN || it.act == Act.SLEEP } -> 8f
+            else -> 15f
+        }
+    }
+
+    /** Always a whole number of display frames apart, so the rhythm is even (24 fps on a 60 Hz screen would be 2-3-2-3 apart: a visible stutter). */
+    private fun refreshesPer(fps: Float) = max(1, floor(1e9 / fps / vsyncNs + 0.05).toInt())
+
+    /** Milliseconds from now until [dueNanos] (frame-clock time), less a little so the frame lands on that refresh. */
+    private fun sleepFor(dueNanos: Long): Long {
+        val ms = (dueNanos - System.nanoTime()) / 1_000_000L - 2L
+        return ms.coerceIn(0L, 1_000L)
     }
 
     @SuppressLint("ViewConstructor")

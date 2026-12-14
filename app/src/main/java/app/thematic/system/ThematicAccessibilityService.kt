@@ -51,6 +51,7 @@ class ThematicAccessibilityService : AccessibilityService() {
         scanner = AnchorScanner(s.apps)
         homePkgs = s.apps.homePackages
         s.requestScan = { scheduleScan(0) }
+        s.onNeeds = ::listenFor
         s.start()
         Store.overlayMode.value = "accessibility"
         scheduleScan(300)
@@ -109,6 +110,31 @@ class ThematicAccessibilityService : AccessibilityService() {
                 s.onAppTapped(label)
             }
         }
+    }
+
+    private var listening = -1
+
+    /**
+     * Only ask Android for what's needed right now. Every app on the phone sends its screen changes,
+     * scrolls, typing and taps to any service that asks for them, on every change, which costs the whole
+     * phone battery. They're only worth it on the home screen, or in apps where someone stays out
+     * ([app.thematic.engine.InApps]; the scrolling nudge is only seen there too); which app is in front,
+     * windows and notifications are always wanted.
+     */
+    private fun listenFor(home: Boolean, outInApps: Boolean, typing: Boolean, own: Boolean) {
+        var m = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+        if (!own && (home || outInApps)) m = m or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED
+        if (!own && home) m = m or AccessibilityEvent.TYPE_VIEW_CLICKED
+        if (!own && !home && typing) m = m or AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        if (m == listening) return
+        listening = m
+        try {
+            val info = serviceInfo ?: return
+            info.eventTypes = m
+            serviceInfo = info
+            Diag.log("listening for ${Integer.toBinaryString(m)}")
+        } catch (t: Throwable) { Diag.caught("listen", t) }
     }
 
     private fun scheduleScan(delay: Long) {

@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -238,6 +239,12 @@ fun EngineView(
     running: Boolean = true,
     maxFps: Int = 30,
     idleFps: Int = 15,
+    /**
+     * One of many little scenes in a list: it holds still (drawn once, costing nothing) and comes alive
+     * when it's touched or when its turn comes round ([Spotlight]). A page of cards that all moved at
+     * once was most of what made the app slow and the phone warm.
+     */
+    rest: Boolean = false,
     onSize: (IntSize) -> Unit = {},
     background: DrawScope.() -> Unit = {},
     foreground: DrawScope.() -> Unit = {},
@@ -245,19 +252,60 @@ fun EngineView(
     val ctx = LocalContext.current
     val root = androidx.compose.ui.platform.LocalView.current
     val tick = remember { mutableLongStateOf(0L) }
+    // resting scenes: touches (counted), and its place in the turns
+    val touches = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val turn = if (rest) remember { Spotlight.join() } else 0
+    if (rest) {
+        androidx.compose.runtime.DisposableEffect(turn) { onDispose { Spotlight.leave(turn) } }
+        LaunchedEffect(turn) { Spotlight.take(turn) }
+    }
     LaunchedEffect(engine) {
         engine.setTypeface(ResourcesCompat.getFont(ctx, R.font.fredoka_semibold))
     }
-    LaunchedEffect(engine, running, maxFps, idleFps) {
+    LaunchedEffect(engine, running, maxFps, idleFps, rest) {
         if (!running) return@LaunchedEffect
+        if (rest) {
+            // once laid out: let everyone arrive and settle, then show that one still picture
+            withFrameNanos { }
+            repeat(SETTLE_STEPS) { engine.step(1f / 30f) }
+            tick.longValue++
+        }
         // Every preview on screen moves on the same frames: the rate snaps to 60, 30 or 15 and a step
         // happens when the frame time crosses into a new slot of that rate. All views see the same frame
         // time, so a page of cards redraws together a few times a second instead of a little bit on
         // every frame (which some phones show as flicker between old frames), and costs less.
         var last = 0L
         var lastSlot = Long.MIN_VALUE
+        var lit = false
+        // times here are the frames' own clock (ms), so a scene and its turns agree with the animation
+        var now = 0L
+        var turnOver = -LONG_AGO
+        var touchedAt = -LONG_AGO
+        var seenTouches = touches.intValue
         while (true) {
+            if (rest) {
+                if (touches.intValue != seenTouches) { seenTouches = touches.intValue; touchedAt = now }
+                val mine = Spotlight.lit.intValue == turn
+                val held = engine.pets.any { it.mode == app.thematic.engine.Mode.DRAG }
+                if (mine && !lit) Spotlight.perform(engine)
+                if (lit && !mine) turnOver = now
+                lit = mine
+                // a turn or a touch wakes it; it rests again once whatever it started has finished
+                // (or a moment after its turn, for a scene that never stops, like a move being shown)
+                val done = !engine.isBusy() || now - maxOf(turnOver, touchedAt + AWAKE_MS) > FINISH_MS
+                if (!mine && !held && now - touchedAt > AWAKE_MS && done) {
+                    last = 0L
+                    val t0 = touches.intValue
+                    androidx.compose.runtime.snapshotFlow { (Spotlight.lit.intValue == turn) to touches.intValue }
+                        .first { (yours, n) -> yours || n != t0 }
+                    // a touch counts from the frame it wakes on
+                    if (touches.intValue != t0) { seenTouches = touches.intValue; touchedAt = LONG_AGO * 4 }
+                    continue
+                }
+            }
             withFrameNanos { n ->
+                now = n / 1_000_000L
+                if (touchedAt == LONG_AGO * 4) touchedAt = now
                 if (last == 0L) last = n - 16_666_667L
                 PreviewClock.frame(n)
                 val dragging = engine.pets.any { it.mode == app.thematic.engine.Mode.DRAG }
@@ -283,6 +331,7 @@ fun EngineView(
         var lastTap = 0L
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            if (rest) touches.intValue++
             val pet = engine.petAt(down.position.x, down.position.y) ?: return@awaitEachGesture
             down.consume()
             val start = down.position
@@ -347,6 +396,68 @@ fun EngineView(
 }
 
 private const val HOLD_TO_PICK_MS = 250L
+/** A resting scene stays awake this long after the last touch. */
+private const val AWAKE_MS = 5_000L
+/** A time far enough back to count as "never" without the sums running over. */
+private const val LONG_AGO = 1_000_000_000L
+/** After its turn, a resting scene gets this long to finish what it was doing. */
+private const val FINISH_MS = 2_500L
+/** Steps (at 30 a second) for a resting scene's characters to arrive and settle before its still picture. */
+private const val SETTLE_STEPS = 45
+
+/**
+ * Takes turns among the resting scenes on screen: one at a time comes alive for a few seconds and
+ * does something small (a wave, a stretch, a giggle), then the next. The page never looks frozen,
+ * and it costs one little scene instead of a dozen.
+ */
+object Spotlight {
+    internal const val TURN_MS = 4_500L
+    private const val FIRST_MS = 1_200L
+    private var next = 1
+    private val order = ArrayList<Int>()
+    /** Whose turn it is (0: nobody's yet). */
+    val lit = androidx.compose.runtime.mutableIntStateOf(0)
+    /** Changes when scenes come and go while it's nobody's turn, so the first one in line can start. */
+    private val lineup = androidx.compose.runtime.mutableIntStateOf(0)
+
+    fun join(): Int {
+        val id = next++
+        order += id
+        if (lit.intValue == 0) lineup.intValue++
+        return id
+    }
+
+    fun leave(id: Int) {
+        order.remove(id)
+        when {
+            order.isEmpty() -> lit.intValue = 0
+            lit.intValue == id -> lit.intValue = order[0]
+            lit.intValue == 0 -> lineup.intValue++
+        }
+    }
+
+    /** Each resting scene runs this: it times its own turn, and the first in line starts the round. */
+    suspend fun take(id: Int) {
+        androidx.compose.runtime.snapshotFlow { lit.intValue.let { if (it == 0) -lineup.intValue else it } }.collectLatest { cur ->
+            if (cur == id) { kotlinx.coroutines.delay(TURN_MS); pass(id) }
+            else if (cur <= 0 && order.firstOrNull() == id) { kotlinx.coroutines.delay(FIRST_MS); if (lit.intValue == 0) lit.intValue = id }
+        }
+    }
+
+    private fun pass(from: Int) {
+        if (lit.intValue != from || order.isEmpty()) return
+        val i = order.indexOf(from)
+        lit.intValue = order[(i + 1) % order.size]
+    }
+
+    /** Something small and cute for its turn. */
+    fun perform(engine: Engine) {
+        if (engine.demo != null) return // showing a move already: that is its turn
+        val p = engine.pets.filter { it.mode == app.thematic.engine.Mode.PERCH && it.vis > 0.9f }.randomOrNull() ?: return
+        val a = listOf(app.thematic.engine.Act.WAVE, app.thematic.engine.Act.STRETCH, app.thematic.engine.Act.GIGGLE, app.thematic.engine.Act.YAWN).random()
+        p.setAct(a, 1.8f)
+    }
+}
 private const val SCROLLED = 0
 private const val LIFTED = 1
 private const val HELD = 2

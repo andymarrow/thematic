@@ -277,7 +277,7 @@ private fun MemberCard(pack: Pack, m: Member, i: Int, picked: Boolean, onPick: (
             .themedEdge(Shapes.r(26)).clip(Shapes.r(26)).background(Ink.card).border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(26)),
     ) {
         Box(Modifier.fillMaxWidth().height(130.dp).background(pack.tint().copy(alpha = 0.32f))) {
-            EngineView(engine, Modifier.fillMaxSize(), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 62f, sz.height - 16f * density) })
+            EngineView(engine, Modifier.fillMaxSize(), rest = true, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 62f, sz.height - 16f * density) })
             Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) { Tag("${m.spot.emoji} ${m.spot.label}", if (Ink.dark) Ink.card else Color.White, Ink.ink) }
             // comes along, or stays behind
             Box(
@@ -316,7 +316,7 @@ private fun MoveCard(pack: Pack, m: Member, mv: Move, enabled: Boolean, onToggle
             .border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(24)),
     ) {
         Box(Modifier.fillMaxWidth().height(118.dp).background(pack.tint().copy(alpha = 0.26f))) {
-            EngineView(engine, Modifier.fillMaxSize(), running = enabled, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 52f, sz.height - 14f * density) })
+            EngineView(engine, Modifier.fillMaxSize(), running = enabled, rest = true, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 52f, sz.height - 14f * density) })
             Text(mv.emoji, style = Type.h3, modifier = Modifier.padding(10.dp))
         }
         Column(Modifier.padding(12.dp)) {

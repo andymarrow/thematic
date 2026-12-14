@@ -88,8 +88,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // keep out of Recents on phones where swiping us away would switch Accessibility off
         KeepOn.applyRecents(this)
+        app.thematic.core.QuietA11y.start(this)
     }
-    override fun onStop() { Store.appInFront.value = false; app.thematic.core.Health.stop(this); super.onStop() }
+    override fun onStop() { Store.appInFront.value = false; app.thematic.core.Health.stop(this); app.thematic.core.QuietA11y.stop(); super.onStop() }
 
     private fun applyBars() {
         val style = if (Themes.current.dark) SystemBarStyle.dark(Color.TRANSPARENT)

@@ -286,7 +286,7 @@ private fun SlotCard(m: Member, slot: SquadSlot, squad: List<SquadSlot>) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(92.dp).background(pack.tint().copy(alpha = if (Ink.dark) 0.18f else 0.35f))) {
-                EngineView(engine, Modifier.fillMaxSize(), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 46f, sz.height - 12f * density) })
+                EngineView(engine, Modifier.fillMaxSize(), rest = true, onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 46f, sz.height - 12f * density) })
             }
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(m.name, style = Type.h2, color = Ink.ink)

@@ -277,7 +277,7 @@ class PhoneDayTest {
             if (calm.values.sum() >= 10) {
                 val usual = calm.filterValues { it * 10 >= calm.values.sum() }.keys
                 assertTrue("$hz Hz calm: one even beat $calm", usual.size == 1)
-                assertTrue("$hz Hz calm: about 24-30 fps (${hz / usual.first()})", hz / usual.first() in 20..31)
+                assertTrue("$hz Hz calm: about 15 fps (${hz / usual.first()})", hz / usual.first() in 12..16)
             }
             assertTrue("$hz Hz moving: one even beat $busy", busy.keys.size == 1)
             assertTrue("$hz Hz moving: full speed (${hz / busy.keys.first()} fps)", hz / busy.keys.first() >= 55)

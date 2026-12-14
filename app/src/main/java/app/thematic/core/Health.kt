@@ -83,6 +83,8 @@ class SlowWatch(private val spanNs: Long = 5_000_000_000L, private val need: Int
  * repairs the screen the way leaving the app and coming back does.
  */
 object Health {
+    private const val STUCK = "screen stopped changing"
+
     /** The corner dot's shade, 0..2 ([dotShift] levels apart). */
     val shade = mutableIntStateOf(0)
     const val dotShift = 6
@@ -230,7 +232,7 @@ object Health {
             PixelCopy.request(a.window, Rect(0, 0, 2, 2), bmp, { r ->
                 if (r == PixelCopy.SUCCESS) {
                     beats++
-                    if (stale.seen(bmp.getPixel(0, 0) and 0xff)) { stale.clear(); trouble("screen stopped changing") }
+                    if (stale.seen(bmp.getPixel(0, 0) and 0xff)) { stale.clear(); trouble(STUCK) }
                 }
                 bmp.recycle()
             }, h)
@@ -243,18 +245,15 @@ object Health {
         main.post {
             val a = act.get() ?: return@post
             val now = SystemClock.uptimeMillis()
-            // twice close together and it still isn't right: leave it be rather than blink forever
-            if (fixes >= 2 && now - lastFix < 10 * 60_000) { Diag.keep("not repaired ($why): tried twice already"); return@post }
-            if (now - lastFix >= 10 * 60_000) fixes = 0
+            // Slow is written down, never "repaired": rebuilding a slow screen only made it blink, and
+            // reopening the page looked like a crash. Only a picture that has really stopped changing is
+            // rebuilt, once in a while at most.
+            if (why != STUCK) { Diag.keep("slow: $why · ${vitalsLine()}"); return@post }
+            if (now - lastFix < 10 * 60_000) { Diag.keep("not repaired ($why): rebuilt not long ago"); return@post }
             fixes++; repaired++; lastFix = now
             Diag.count("repair")
-            if (fixes == 1) {
-                Diag.keep("repair: screen rebuilt ($why) · ${vitalsLine()}")
-                rebuild(a)
-            } else {
-                Diag.keep("repair: app reopened ($why) · ${vitalsLine()}")
-                a.recreate()
-            }
+            Diag.keep("repair: screen rebuilt ($why) · ${vitalsLine()}")
+            rebuild(a)
         }
     }
 
