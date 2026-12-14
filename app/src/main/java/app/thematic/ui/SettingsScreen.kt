@@ -84,7 +84,7 @@ fun SettingsScreen() {
                 if (app.thematic.net.Pass.on || app.thematic.net.Pass.selling) { SpacerH(12.dp); PassCard() }
                 SpacerH(12.dp); WishRow()
             }
-            if (app.thematic.net.Pass.admin) { SpacerH(12.dp); InboxRow() }
+            if (app.thematic.net.Pass.admin) { SpacerH(12.dp); InboxRow(); SpacerH(12.dp); InsightsRow() }
         }
 
         section("Look & feel", "Change these any time. Your characters stay the same.")

@@ -158,6 +158,13 @@ class Stage(
         restoreNeeds()
         Bridge.stage = this
         Store.serviceRunning.value = true
+        // once a day while characters are out, the phone says so (net/Insights.kt)
+        scope.launch {
+            while (true) {
+                if (Store.settings.value.live) runCatching { app.thematic.net.Insights.out() }
+                kotlinx.coroutines.delay(3 * 3600_000L)
+            }
+        }
         resume()
     }
 

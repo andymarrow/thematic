@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         Store.appInFront.value = true
         app.thematic.ui.PreviewClock.touch()
         app.thematic.core.Health.start(this)
-        lifecycleScope.launch { Pass.look(); Pass.refreshIfStale() }
+        lifecycleScope.launch { Pass.look(); Pass.refreshIfStale(); app.thematic.net.Insights.opened() }
     }
 
     // previews ease off when nobody has touched the screen for a while, and pick up on the first touch

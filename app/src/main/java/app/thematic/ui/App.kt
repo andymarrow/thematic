@@ -142,6 +142,8 @@ fun App() {
             ) { e -> Page("arena") { ArenaScreen(e.arguments?.getString("friend")) } }
             composable("pals") { Page("pals") { PalsScreen() } }
             composable("inbox") { Page("inbox") { InboxScreen() } }
+            composable("insights") { Page("insights") { InsightsScreen() } }
+            composable("person/{id}") { e -> Page("person") { PersonScreen(e.arguments?.getString("id") ?: "") } }
             composable("wish") { Page("wish") { WishScreen() } }
             composable("friend/{h}") { e -> Page("friend") { FriendScreen(e.arguments?.getString("h") ?: "") } }
         }
