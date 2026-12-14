@@ -259,8 +259,10 @@ fun EngineView(
         while (true) {
             withFrameNanos { n ->
                 if (last == 0L) last = n - 16_666_667L
+                PreviewClock.frame(n)
                 val dragging = engine.pets.any { it.mode == app.thematic.engine.Mode.DRAG }
-                val fps = PreviewClock.rate(n, if (dragging) 60 else if (engine.isBusy()) maxFps else minOf(maxFps, idleFps))
+                // carried in a finger: this one keeps up with it; the rest go at the shared, capped beat
+                val fps = if (dragging) 60 else PreviewClock.rate(n, if (engine.isBusy()) maxFps else minOf(maxFps, idleFps))
                 val slot = PreviewClock.slot(n, fps)
                 if (slot != lastSlot) {
                     lastSlot = slot
@@ -383,9 +385,44 @@ object PreviewClock {
     private var fastUntil = Long.MIN_VALUE
     private var lastFrame = Long.MIN_VALUE
 
+    /**
+     * The most any preview steps at: 30 (only a character being carried goes at 60), and 15 while the
+     * phone is falling behind. A phone that can't keep up starts holding frames back and, on some
+     * phones, shows old frames again (screens and characters flicking back and forth); doing less
+     * the moment frames come late keeps it from ever getting there.
+     */
+    var cap = 30
+        private set
+    private var seen = Long.MIN_VALUE
+    private var vsync = 16_666_667L
+    private var windowStart = Long.MIN_VALUE
+    private var frames = 0
+    private var late = 0
+    private var calmSince = Long.MIN_VALUE
+
+    /** Every view calls this on every frame; only the first call in a frame counts. */
+    fun frame(frameNanos: Long) {
+        if (frameNanos == seen) return
+        val d = frameNanos - seen
+        seen = frameNanos
+        if (d <= 0 || d > 500_000_000L) { windowStart = frameNanos; frames = 0; late = 0; return } // a pause, not a slow frame
+        if (d < vsync * 3 / 2 && d > 4_000_000L) vsync = (vsync * 7 + d) / 8
+        frames++
+        if (d > vsync * 9 / 4) late++
+        if (frameNanos - windowStart < 1_500_000_000L) return
+        // judged every second and a half
+        val bad = late * 100 > frames * 12
+        if (bad) { cap = 15; calmSince = Long.MIN_VALUE }
+        else if (late * 100 <= frames * 3) {
+            if (calmSince == Long.MIN_VALUE) calmSince = frameNanos
+            if (cap < 30 && frameNanos - calmSince > 5_000_000_000L) cap = 30
+        } else calmSince = Long.MIN_VALUE
+        windowStart = frameNanos; frames = 0; late = 0
+    }
+
     /** The rate everyone uses this frame, given what this view would like. */
     fun rate(frameNanos: Long, want: Int): Int {
-        val w = snap(want)
+        val w = snap(minOf(want, cap))
         if (frameNanos > fastUntil) fast = w
         if (w >= fast) { fast = w; fastUntil = frameNanos + 500_000_000L }
         return fast
@@ -398,7 +435,10 @@ object PreviewClock {
         return true
     }
 
-    internal fun reset() { fast = 15; fastUntil = Long.MIN_VALUE; lastFrame = Long.MIN_VALUE }
+    internal fun reset() {
+        fast = 15; fastUntil = Long.MIN_VALUE; lastFrame = Long.MIN_VALUE
+        cap = 30; seen = Long.MIN_VALUE; vsync = 16_666_667L; windowStart = Long.MIN_VALUE; frames = 0; late = 0; calmSince = Long.MIN_VALUE
+    }
 }
 
 /** One-shot confetti burst drawn in Compose (used by "Wear this pack"). */

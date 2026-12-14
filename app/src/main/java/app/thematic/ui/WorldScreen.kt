@@ -126,6 +126,10 @@ fun WorldScreen() {
     var fast by remember { mutableStateOf(town.fast) }
     var dtLast by remember { mutableFloatStateOf(0f) }
     val tick = remember { mutableLongStateOf(0L) }
+    // the far-off backdrop (sky, hills, clouds) changes slowly: it's repainted (and blurred) only every
+    // third step, or when the camera moves, with the time that passed since it was last drawn
+    val backTick = remember { mutableLongStateOf(0L) }
+    var backDt by remember { mutableFloatStateOf(0f) }
     var newsV by remember { mutableIntStateOf(-1) }
     var ready by remember { mutableStateOf(false) }
     var up by remember { mutableIntStateOf(0) }
@@ -145,10 +149,12 @@ fun WorldScreen() {
 
     LaunchedEffect(town) {
         var last = 0L; var lastSlot = Long.MIN_VALUE
+        var backCam = Float.NaN; var backAcc = 0f
         while (true) {
             withFrameNanos { n ->
                 if (last == 0L) last = n - 33_333_333L
-                val slot = PreviewClock.slot(n, 30)
+                PreviewClock.frame(n)
+                val slot = PreviewClock.slot(n, PreviewClock.cap)
                 if (!ready && viewW > 0f && viewH > 0f) {
                     // first look: everyone where their day has them right now
                     town.layout(viewH)
@@ -192,6 +198,11 @@ fun WorldScreen() {
                     town.step(dt, camX, camX + viewW)
                     Pocketville.lastSeen = System.currentTimeMillis()
                     dtLast = dt
+                    backAcc += dt
+                    if (slot % 3L == 0L || abs(camX - backCam) > 0.5f || backCam.isNaN()) {
+                        backDt = backAcc.coerceAtMost(0.3f); backAcc = 0f; backCam = camX
+                        backTick.longValue = n
+                    }
                     if (town.newsVersion != newsV) newsV = town.newsVersion
                     if (slot % 30L == 0L) up = town.awakeCount()
                     tick.longValue = n
@@ -211,8 +222,8 @@ fun WorldScreen() {
                     if (Build.VERSION.SDK_INT >= 31) renderEffect = BlurEffect(soft, soft, TileMode.Clamp)
                 },
         ) {
-            tick.longValue
-            if (ready) drawIntoCanvas { painter.drawBackdrop(it.nativeCanvas, town, camX, size.width, size.height, dtLast) }
+            backTick.longValue
+            if (ready) drawIntoCanvas { painter.drawBackdrop(it.nativeCanvas, town, Pocketville.camX.coerceAtLeast(0f), size.width, size.height, backDt) }
         }
         // up close and sharp: the street and everyone on it
         Canvas(
@@ -393,7 +404,7 @@ private fun LiveDot() {
 private fun FolkCard(town: Town, f: Folk, tick: Long, following: Boolean, onFollow: () -> Unit, onClose: () -> Unit, onPick: (Folk) -> Unit) {
     val nav = LocalNav.current
     val face = rememberFace(f.member, 56)
-    val pack = remember(f.id) { Packs.all.firstOrNull { p -> p.members.any { it.id == f.id } } }
+    val pack = remember(f.id) { Packs.packOf(f.id) }
     val now = remember(tick / 500_000_000L) { town.activity(f) }
     val next = remember(tick / 2_000_000_000L) { town.nextBlock(f) }
     val ties = remember(f.id) {
