@@ -391,8 +391,8 @@ object PreviewClock {
      * phones, shows old frames again (screens and characters flicking back and forth); doing less
      * the moment frames come late keeps it from ever getting there.
      */
-    var cap = 30
-        private set
+    val cap get() = if (idle) 15 else busy
+    private var busy = 30
     private var seen = Long.MIN_VALUE
     private var vsync = 16_666_667L
     private var windowStart = Long.MIN_VALUE
@@ -400,9 +400,19 @@ object PreviewClock {
     private var late = 0
     private var calmSince = Long.MIN_VALUE
 
+    // Nobody has touched the screen for a while: everything goes at the slow beat, which is half the
+    // drawing for a phone left lying open. The first touch brings the full rate straight back.
+    private const val IDLE_NANOS = 45_000_000_000L
+    @Volatile private var touched = true
+    private var lastTouch = Long.MIN_VALUE
+    private var idle = false
+    fun touch() { touched = true }
+
     /** Every view calls this on every frame; only the first call in a frame counts. */
     fun frame(frameNanos: Long) {
         if (frameNanos == seen) return
+        if (touched || lastTouch == Long.MIN_VALUE) { touched = false; lastTouch = frameNanos }
+        idle = frameNanos - lastTouch > IDLE_NANOS
         val d = frameNanos - seen
         seen = frameNanos
         if (d <= 0 || d > 500_000_000L) { windowStart = frameNanos; frames = 0; late = 0; return } // a pause, not a slow frame
@@ -412,10 +422,10 @@ object PreviewClock {
         if (frameNanos - windowStart < 1_500_000_000L) return
         // judged every second and a half
         val bad = late * 100 > frames * 12
-        if (bad) { cap = 15; calmSince = Long.MIN_VALUE }
+        if (bad) { busy = 15; calmSince = Long.MIN_VALUE }
         else if (late * 100 <= frames * 3) {
             if (calmSince == Long.MIN_VALUE) calmSince = frameNanos
-            if (cap < 30 && frameNanos - calmSince > 5_000_000_000L) cap = 30
+            if (busy < 30 && frameNanos - calmSince > 5_000_000_000L) busy = 30
         } else calmSince = Long.MIN_VALUE
         windowStart = frameNanos; frames = 0; late = 0
     }
@@ -437,7 +447,7 @@ object PreviewClock {
 
     internal fun reset() {
         fast = 15; fastUntil = Long.MIN_VALUE; lastFrame = Long.MIN_VALUE
-        cap = 30; seen = Long.MIN_VALUE; vsync = 16_666_667L; windowStart = Long.MIN_VALUE; frames = 0; late = 0; calmSince = Long.MIN_VALUE
+        busy = 30; touched = true; lastTouch = Long.MIN_VALUE; idle = false; seen = Long.MIN_VALUE; vsync = 16_666_667L; windowStart = Long.MIN_VALUE; frames = 0; late = 0; calmSince = Long.MIN_VALUE
     }
 }
 

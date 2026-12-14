@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Store.init(this)
         Account.init(this)
+        app.thematic.core.Diag.attach(filesDir, try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Exception) { "" })
         if (savedInstanceState == null) takeRoute(intent)
         Themes.current = Themes.of(Store.settings.value.theme)
         applyBars()
@@ -59,14 +60,25 @@ class MainActivity : ComponentActivity() {
     }
 
     // the overlay steps aside while you're in here (the app has its own live previews)
-    override fun onStart() { super.onStart(); Store.appInFront.value = true; app.thematic.core.Stalls.start() }
+    override fun onStart() {
+        super.onStart()
+        Store.appInFront.value = true
+        app.thematic.ui.PreviewClock.touch()
+        app.thematic.core.Health.start(this)
+    }
+
+    // previews ease off when nobody has touched the screen for a while, and pick up on the first touch
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        app.thematic.ui.PreviewClock.touch()
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onResume() {
         super.onResume()
         // keep out of Recents on phones where swiping us away would switch Accessibility off
         KeepOn.applyRecents(this)
     }
-    override fun onStop() { Store.appInFront.value = false; app.thematic.core.Stalls.stop(); super.onStop() }
+    override fun onStop() { Store.appInFront.value = false; app.thematic.core.Health.stop(this); super.onStop() }
 
     private fun applyBars() {
         val style = if (Themes.current.dark) SystemBarStyle.dark(Color.TRANSPARENT)

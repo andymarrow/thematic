@@ -35,7 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -145,6 +145,7 @@ fun App() {
         }
         ShareSheet(sharing) { sharing = null }
         SheetHost()
+        HealthDot()
       }
         // A slide is on while two pages are showing. When it ends (or a move turned out to go
         // nowhere), whatever waited goes next. If a slide ever ran on far too long, waiting
@@ -168,6 +169,20 @@ fun App() {
         BackHandler(enabled = nav.moving || nav.waiting != null) { nav.popBackStack() }
     }
     @Suppress("UNUSED_EXPRESSION") settings
+}
+
+/**
+ * A dot in the very corner, the page colour give or take a hair, that [app.thematic.core.Health]
+ * changes every few seconds and reads back from the screen: how the app knows its picture is
+ * still getting through.
+ */
+@Composable
+private fun HealthDot() {
+    val base = Ink.cream
+    Box(Modifier.size(3.dp).drawBehind {
+        val k = app.thematic.core.Health.shade.intValue * app.thematic.core.Health.dotShift / 255f
+        drawRect(Color(base.red, base.green, if (base.blue > 0.5f) base.blue - k else base.blue + k))
+    })
 }
 
 @Composable
@@ -216,7 +231,6 @@ private fun TabBar(items: List<Tabs.Item>, selId: String, modifier: Modifier, on
         modifier
             .navigationBarsPadding()
             .padding(bottom = 14.dp)
-            .shadow(if (Ink.hard) 0.dp else 18.dp, Shapes.pill, ambientColor = Color.Black, spotColor = Color.Black)
             .themedEdge(Shapes.pill, emphasis = true)
             .clip(Shapes.pill)
             .background(Ink.strong)

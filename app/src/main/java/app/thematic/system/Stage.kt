@@ -439,7 +439,7 @@ class Stage(
 
     /** One-paragraph snapshot of what the overlay believes right now (debug report). */
     private fun describe(): String = buildString {
-        append("home=${world.onHomeScreen} hideAll=${world.hideAll} own=$ownApp full=$fullscreen locked=$locked shade=$shade solo=$solo warm=$warm ")
+        append("home=${world.onHomeScreen} hideAll=${world.hideAll} own=$ownApp full=$fullscreen locked=$locked shade=$shade solo=$solo warm=$warm layer=${if (layerOff) "off" else "on"} dormant=${engine.isDormant()} ")
         append("last=$lastPkg sbH=${world.statusBarH.toInt()} tilt=${engine.tiltHeld}\n")
         append("status: " + world.statusAnchors.joinToString { "${it.kind}@${it.rect.centerX().toInt()},${it.rect.centerY().toInt()} w${it.rect.width().toInt()}" } + "\n")
         append("icons: ${world.appIcons.size} " + world.appIcons.take(6).joinToString { it.pkg ?: it.id } + "\n")
@@ -598,7 +598,7 @@ class Stage(
                 // empty full-screen layer off the screen, so the phone isn't laying a see-through window
                 // over whatever you're using on every frame. It's back the moment anyone comes out again.
                 val off = dormant && world.hideAll
-                if (off != layerOff) { layerOff = off; view.visibility = if (off) View.GONE else View.VISIBLE }
+                if (off != layerOff) { layerOff = off; Diag.layer = if (off) "off" else "on"; view.visibility = if (off) View.GONE else View.VISIBLE }
                 frameNo++
                 if (solo || frameNo % 3 == 0L) syncPads()
                 saveT += dt
