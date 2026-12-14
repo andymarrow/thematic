@@ -46,7 +46,8 @@ class CollectUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val dir = File("screenshots").apply { mkdirs() }
     private lateinit var server: FakeHttp
-    private val calls = ArrayList<String>()
+    /** Written by the pretend server's thread, read by the test's: keep it thread-safe. */
+    private val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     private fun owned(id: Long, kind: String, form: Int = 1, gold: Boolean = false, serial: Int = 40) = JSONObject()
         .put("id", id).put("kind", kind).put("tier", Wilds.wild(kind)!!.tier.ordinal).put("gold", gold).put("form", form)
@@ -158,7 +159,7 @@ class CollectUiTest {
     private fun until(what: String, ms: Long = 8000, ok: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (!ok()) {
-            assertTrue("waited for $what; calls: $calls", System.currentTimeMillis() < end)
+            if (System.currentTimeMillis() >= end) throw AssertionError("waited for $what; calls: $calls")
             Thread.sleep(15); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(32)
         }
     }
