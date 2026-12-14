@@ -13,19 +13,34 @@ import kotlin.math.sin
 
 /** Little hand-held items, drawn in character units around (cx, cy). */
 object PropPainter {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    /**
+     * Pens and scratch shapes. Each thread gets its own: the screen draws on the main thread while still
+     * pictures (faces, memories, share cards) are drawn in the background, and two threads changing one
+     * shape at once crash the whole app inside Android's drawing code.
+     */
+    private class Kit {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        }
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val r = RectF()
+        val src = Rect()
+        val p = Path()
     }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-    private val bmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val r = RectF()
-    private val src = Rect()
-    private val p = Path()
+    private val kits = object : ThreadLocal<Kit>() { override fun initialValue() = Kit() }
+    private val fill: Paint get() = kits.get()!!.fill
+    private val line: Paint get() = kits.get()!!.line
+    private val text: Paint get() = kits.get()!!.text
+    private val bmp: Paint get() = kits.get()!!.bmp
+    private val r: RectF get() = kits.get()!!.r
+    private val src: Rect get() = kits.get()!!.src
+    private val p: Path get() = kits.get()!!.p
 
-    var typeface: Typeface? = null
+    @Volatile var typeface: Typeface? = null
 
     fun draw(
         c: Canvas, prop: Prop, cx: Float, cy: Float, s: Float, tint: Int, icon: Bitmap?, label: String?,

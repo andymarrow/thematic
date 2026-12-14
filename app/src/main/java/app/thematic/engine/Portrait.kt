@@ -83,7 +83,8 @@ object Portrait {
         typeface: Typeface? = null,
         beside: Together? = null,
         dressed: Boolean = true,
-    ): Bitmap {
+    ): Bitmap = synchronized(this) {
+        // one at a time: pictures are drawn on background threads, and the pens below are shared
         val e = Engine(World(), noApps)
         e.dressUp = dressed
         typeface?.let { e.setTypeface(it) }
@@ -119,6 +120,6 @@ object Portrait {
             Together.CHAT -> bubble(c, cx + s * 0.62f, floor - s * 0.98f, s * 0.5f)
             else -> {}
         }
-        return b
+        b
     }
 }
