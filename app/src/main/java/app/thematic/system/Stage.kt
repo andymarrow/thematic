@@ -101,6 +101,9 @@ class Stage(
     private var sbMissingSince = 0L
     private var emptyIconScans = 0
     private var drewEmpty = false
+    /** The full-screen layer is taken off the screen while nobody's out (see the frame loop). */
+    var layerOff = false
+        private set
     // per-kind memory of the status bar: one odd read never moves or hides anyone
     private val statusMemo = LinkedHashMap<AnchorKind, Anchor>()
     private val statusPending = HashMap<AnchorKind, Anchor>()
@@ -133,7 +136,15 @@ class Stage(
         applySettings(Store.settings.value)
         scope.launch { Store.settings.collectLatest { applySettings(it) } }
         // our own app is in front: known from its lifecycle, never guessed from window events
-        scope.launch { Store.appInFront.collect { front -> if (front != ownApp) { ownApp = front; Diag.log("own app ${if (front) "opened" else "closed"}"); updateHidden() } } }
+        scope.launch {
+            Store.appInFront.collect { front ->
+                if (front != ownApp) {
+                    ownApp = front; Diag.log("own app ${if (front) "opened" else "closed"}"); updateHidden()
+                    // nothing was read while the app was open: look at the screen again now
+                    if (!front) requestScan?.invoke()
+                }
+            }
+        }
         engine.note = { Diag.log(it); Diag.count(it.substringBefore(' ')) }
         Care.init(ctx)
         engine.onCare = ::onCare
@@ -178,6 +189,8 @@ class Stage(
 
     /** Tests drive frames by hand instead of through Choreographer. */
     var manualFrames = false
+    /** How many times a touch pad window has been moved (each move costs the system a window relayout). */
+    var padMoves = 0L
     /** Overridable for tests (Robolectric has no launcher apps). */
     var isLaunchable: (String) -> Boolean = { apps.isLaunchable(it) }
     var isHome: (String) -> Boolean = { it in apps.homePackages }
@@ -581,6 +594,11 @@ class Stage(
             Diag.guard("frame") {
                 engine.step(dt)
                 if (!dormant || !drewEmpty) { view.invalidate(); drewEmpty = dormant }
+                // Everyone tucked away (inside Floofs, in an app they hide in, on the lock screen): take the
+                // empty full-screen layer off the screen, so the phone isn't laying a see-through window
+                // over whatever you're using on every frame. It's back the moment anyone comes out again.
+                val off = dormant && world.hideAll
+                if (off != layerOff) { layerOff = off; view.visibility = if (off) View.GONE else View.VISIBLE }
                 frameNo++
                 if (solo || frameNo % 3 == 0L) syncPads()
                 saveT += dt
@@ -688,6 +706,7 @@ class Stage(
             val slack = if (solo) 1 else (3f * world.dp).toInt().coerceAtLeast(2)
             if (abs(lp.x - x) > slack || abs(lp.y - y) > slack || abs(lp.width - w) > slack || abs(lp.height - h) > slack) {
                 lp.x = x; lp.y = y; lp.width = w; lp.height = h
+                padMoves++
                 try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {}
             }
         }

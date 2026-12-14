@@ -28,6 +28,9 @@ class ThematicAccessibilityService : AccessibilityService() {
     private var scanQueued = false
     private var homePkgs: Set<String> = emptySet()
     private var lastHomeScroll = 0L
+    /** How many times the screen has been read (tests check none happen while Floofs is open). */
+    var scans = 0
+        private set
     // a real debounce: read the home screen once the page has stopped moving
     private val settleScan = Runnable { scan() }
 
@@ -59,6 +62,12 @@ class ThematicAccessibilityService : AccessibilityService() {
     private fun handle(e: AccessibilityEvent?) {
         e ?: return
         val s = stage ?: return
+        // While Floofs itself is open the squad is hidden, so there's nothing to look at: reading the screen
+        // here would only hold up the app's own drawing (this runs on the same thread). Leaving the app
+        // asks for a fresh look straight away (see Stage). Which app comes up next still counts: leaving
+        // Floofs for another app announces that app a moment before Floofs is gone.
+        if (Store.appInFront.value && e.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED &&
+            e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         // window add/remove events usually carry no package: the shade opening is one of them
         if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && e.packageName == null) { scheduleScan(40); return }
         val pkg = e.packageName?.toString() ?: return
@@ -103,7 +112,7 @@ class ThematicAccessibilityService : AccessibilityService() {
     }
 
     private fun scheduleScan(delay: Long) {
-        if (scanQueued) return
+        if (scanQueued || Store.appInFront.value) return
         scanQueued = true
         val since = SystemClock.uptimeMillis() - lastScan
         val wait = maxOf(delay, (if (delay == 0L) 160L else 280L) - since).coerceAtLeast(0L)
@@ -113,8 +122,10 @@ class ThematicAccessibilityService : AccessibilityService() {
     private fun scan() {
         val s = stage ?: return
         val sc = scanner ?: return
+        if (Store.appInFront.value) return
         if (SystemClock.uptimeMillis() - lastHomeScroll < 380) { scheduleScan(420); return }
         lastScan = SystemClock.uptimeMillis()
+        scans++
         val w = s.world
         val res = try {
             sc.scan(this, w.width.toInt(), w.height.toInt(), s.profile.statusBarPx, w.dp)
