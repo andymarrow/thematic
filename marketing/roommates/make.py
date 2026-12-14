@@ -118,13 +118,37 @@ def ease(x):
     return x * x * (3 - 2 * x)
 
 
+# the whole app screen, never cropped: the recording sits in a plain phone on cream paper
+SCR_H = 1500
+SCR_W = round(SCR_H * SW / SH)            # 675
+SCR_X = 470 - SCR_W // 2                  # centred left of the platform's right-hand buttons
+SCR_Y = 310
+BEZ = 16
+
+
+def _stage():
+    rng = np.random.default_rng(7)
+    paper = np.full((H, W, 3), (246, 238, 226), np.float32) + rng.normal(0, 3, (H, W, 1))
+    bg = Image.fromarray(paper.clip(0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(bg)
+    d.rounded_rectangle((SCR_X - BEZ, SCR_Y - BEZ, SCR_X + SCR_W + BEZ, SCR_Y + SCR_H + BEZ), radius=74, fill=(23, 19, 31))
+    d.rounded_rectangle((SCR_X + SCR_W + BEZ - 2, SCR_Y + 260, SCR_X + SCR_W + BEZ + 6, SCR_Y + 400), radius=4, fill=(23, 19, 31))
+    mask = Image.new("L", (SCR_W, SCR_H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, SCR_W - 1, SCR_H - 1), radius=60, fill=255)
+    return bg, mask
+
+
+STAGE, SCREEN_MASK = None, None
+
+
 def shoot(frame, c0, c1, k):
-    cx, cy, w = [a + (b - a) * ease(k) for a, b in zip(c0, c1)]
-    h = w * 16 / 9
-    cx = min(max(cx, w / 2), SW - w / 2); cy = min(max(cy, h / 2), SH - h / 2)
-    im = Image.fromarray(frame).crop((int(cx - w / 2), int(cy - h / 2), int(cx + w / 2), int(cy + h / 2)))
-    im = im.resize((W, H), Image.LANCZOS)
-    return im.filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2))
+    global STAGE, SCREEN_MASK
+    if STAGE is None:
+        STAGE, SCREEN_MASK = _stage()
+    im = Image.fromarray(frame).resize((SCR_W, SCR_H), Image.LANCZOS).filter(ImageFilter.UnsharpMask(radius=1.5, percent=50, threshold=2))
+    out = STAGE.copy()
+    out.paste(im, (SCR_X, SCR_Y), SCREEN_MASK)
+    return out
 
 
 def pill(d, text, font, cy, k, fill=CREAM):
@@ -190,10 +214,10 @@ def main():
         for s, e, text in captions:
             k = max(0.0, min(1.0, (tt - s - 0.05) / 0.14, (e - tt - 0.02) / 0.1))
             if k > 0:
-                pill(d, text, cap, 300, k)
+                pill(d, text, cap, 215, k)
         if tt >= end_at:
-            pill(d, "Floofs", big, 300, max(0, min(1, (tt - end_at - 0.15) / 0.14)), fill=GOLD)
-            pill(d, "coming soon to Android", small, 430, max(0, min(1, (tt - end_at - 0.45) / 0.14)))
+            pill(d, "Floofs", big, 760, max(0, min(1, (tt - end_at - 0.15) / 0.14)), fill=GOLD)
+            pill(d, "coming soon to Android", small, 890, max(0, min(1, (tt - end_at - 0.45) / 0.14)))
         img.alpha_composite(lay)
         img.convert("RGB").save(path(i))
     frames = range(total)
