@@ -77,7 +77,6 @@ fun SquadScreen(onBrowse: () -> Unit) {
         item {
             Column(Modifier.padding(top = 18.dp)) {
                 Text(hd("My squad"), style = Type.hero, color = Ink.ink)
-                Text("Who lives where, how big they are and what they're allowed to do.", style = Type.body, color = Ink.soft)
                 SpacerH(16.dp)
             }
         }
@@ -120,7 +119,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
                 }
             }
             SpacerH(22.dp)
-            SectionTitle("The gang", sub = "Up to 6 friends")
+            SectionTitle("The gang", sub = "Up to ${Store.SQUAD_MAX} friends")
             SpacerH(10.dp)
             if (settings.atHome == app.thematic.engine.AtHome.FREE) {
                 FreeRoamNote()
@@ -135,7 +134,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
             SpacerH(10.dp)
         }
         item {
-            if (settings.squad.size < 6) {
+            if (settings.squad.size < Store.SQUAD_MAX) {
                 Box(
                     Modifier.fillMaxWidth().height(64.dp).clip(Shapes.r(22)).border(2.dp, Ink.faint, Shapes.r(22)).squishy { picking = true },
                     contentAlignment = Alignment.Center,
@@ -177,7 +176,10 @@ private fun SquadStrip(settings: Settings) {
         if (Ink.dark) 0xFF141A2A.toInt() else 0xFFB8C6FF.toInt(),
     )
     rig.mock.strip = true
-    androidx.compose.runtime.SideEffect { rig.engine.config = rig.engine.config.copy(scale = settings.scale, homeApps = settings.engineConfig().homeApps) }
+    androidx.compose.runtime.SideEffect {
+        rig.engine.config = rig.engine.config.copy(scale = settings.scale, homeApps = settings.engineConfig().homeApps)
+        rig.engine.setSizes(settings.squad.associate { it.memberId to it.size })
+    }
     Column(Modifier.fillMaxWidth().background(Ink.cream).padding(bottom = 10.dp).testTag("squad-strip")) {
         Box(
             Modifier.fillMaxWidth().height(200.dp).themedEdge(Shapes.r(30), emphasis = true).clip(Shapes.r(30))
@@ -264,6 +266,9 @@ private fun SlotCard(m: Member, slot: SquadSlot, squad: List<SquadSlot>) {
     val pack = Packs.packOf(m.id) ?: Packs.all.first()
     val engine = rememberPinnedEngine("slot-${m.id}", listOf(m), 46f)
     var open by remember { mutableStateOf(false) }
+    var sizing by remember { mutableStateOf(false) }
+    // follows the slider while it moves; saved when the finger lifts
+    var live by remember(slot.size) { mutableStateOf(slot.size) }
     // after picking, the chooser folds away: keep this card in view instead of the list jumping on
     val bring = remember { BringIntoViewRequester() }
     var folded by remember { mutableStateOf(0) }
@@ -304,6 +309,62 @@ private fun SlotCard(m: Member, slot: SquadSlot, squad: List<SquadSlot>) {
         }
         if (open) {
             SpotChooser(m, slot, squad, tint, apps) { closeNow -> if (closeNow) { open = false; folded++ } }
+        }
+        // how big this one is, next to the others
+        Row(
+            Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth().clip(Shapes.r(18))
+                .background(if (sizing) tint.copy(alpha = 0.22f) else Ink.cream).squishy { if (sizing) folded++; sizing = !sizing }.padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("size-${m.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Size", style = Type.small, color = Ink.soft)
+            SpacerW(10.dp)
+            Text(OwnSize.label(live), style = Type.h3, color = Ink.ink, modifier = Modifier.weight(1f), maxLines = 1)
+            Text(if (sizing) "Done" else "Change", style = Type.small, color = Ink.accentText)
+        }
+        if (sizing) {
+            // opened near the bottom of the screen: come up into view, slider and all
+            val show = remember { BringIntoViewRequester() }
+            // (with room to spare underneath: the tab bar floats over the bottom of the page)
+            androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(260); show.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 10f, 390f * density)) }
+            Box(Modifier.bringIntoViewRequester(show)) { SizeEditor(m, slot, squad, live, { live = it }) }
+        }
+    }
+}
+
+/**
+ * One character's size, shown where it counts: a little phone with the whole squad on it, to scale,
+ * that follows the slider as it moves. All the way up they fill most of the screen.
+ */
+@Composable
+private fun SizeEditor(m: Member, slot: SquadSlot, squad: List<SquadSlot>, live: Float, onLive: (Float) -> Unit) {
+    val settings by Store.settings.collectAsState()
+    val rig = rememberPreviewRig(
+        "size-${m.id}", squad.mapNotNull { s -> s.member?.let { it to s.spot } },
+        if (Ink.dark) 0xFF2A3350.toInt() else 0xFFFFD6E8.toInt(),
+        if (Ink.dark) 0xFF141A2A.toInt() else 0xFFB8C6FF.toInt(),
+    )
+    androidx.compose.runtime.SideEffect {
+        rig.engine.config = rig.engine.config.copy(scale = settings.scale, homeApps = settings.engineConfig().homeApps)
+        rig.engine.setSizes(squad.associate { it.memberId to if (it.memberId == m.id) live else it.size })
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        MiniPhone(rig, Modifier.testTag("size-phone"), width = 118.dp)
+        SpacerW(10.dp)
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            // the newest value, for when the finger lifts
+            val moved = remember { floatArrayOf(live) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Ink.soft))
+                FlatSlider(OwnSize.where(live), Modifier.weight(1f), name = "${m.name}'s size", onDone = { Store.setSize(m.id, moved[0]) }) { t -> val v = OwnSize.at(t); moved[0] = v; onLive(v) }
+                Box(Modifier.size(18.dp).clip(CircleShape).background(Ink.soft))
+            }
+            SpacerH(2.dp)
+            // always there, so nothing jumps when the size leaves the usual
+            Text(
+                "Reset", style = Type.small, color = if (live != 1f) Ink.accentText else Ink.faint,
+                modifier = Modifier.clip(Shapes.pill).squishy(enabled = live != 1f) { onLive(1f); Store.setSize(m.id, 1f) }.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
     }
 }
@@ -624,7 +685,7 @@ private fun MemberPicker(onDismiss: () -> Unit) {
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp)) {
             item {
                 Text(hd("Add a friend"), style = Type.h1, color = Ink.ink)
-                if (settings.squad.size >= 6) Text("Squad's full (6)", style = Type.small, color = Ink.accentText)
+                if (settings.squad.size >= Store.SQUAD_MAX) Text("Squad's full (${Store.SQUAD_MAX})", style = Type.small, color = Ink.accentText)
                 SpacerH(8.dp)
             }
             for (pack in Packs.all) {
@@ -633,8 +694,8 @@ private fun MemberPicker(onDismiss: () -> Unit) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(pack.members, key = { it.id }) { m ->
                             val inSquad = settings.squad.any { it.memberId == m.id }
-                            PickTile(m, pack.tint(), inSquad, full = settings.squad.size >= 6) {
-                                if (!inSquad && settings.squad.size < 6) {
+                            PickTile(m, pack.tint(), inSquad, full = settings.squad.size >= Store.SQUAD_MAX) {
+                                if (!inSquad && settings.squad.size < Store.SQUAD_MAX) {
                                     Store.update { s -> s.copy(squad = s.squad + SquadSlot(m.id, m.spot), live = true) }
                                     onDismiss()
                                 }

@@ -50,6 +50,8 @@ class Pet(var member: Member, val index: Int) {
     val id get() = member.id
     var look: Look = member.look
     var spot: Spot = member.spot
+    /** This character's own size on top of the size picked for everyone: 1 is the usual. */
+    var grow = 1f
 
     // position = point between the feet, in screen px
     var x = 0f

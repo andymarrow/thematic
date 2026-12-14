@@ -178,6 +178,25 @@ fun PhonePreview(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 270
     }
 }
 
+/** A small, plain phone with the real engine on it: everything is the size it would be on the real screen, to scale. */
+@Composable
+fun MiniPhone(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 150.dp) {
+    val body = RoundedCornerShape(width * 0.15f)
+    val screen = RoundedCornerShape(width * 0.12f)
+    Box(modifier.size(width, width * 2.16f).clip(body).background(Color(0xFF16141C)).padding(width * 0.03f)) {
+        EngineView(
+            rig.engine,
+            Modifier.fillMaxSize().clip(screen),
+            interactive = false,
+            onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
+            background = {
+                val e = rig.engine
+                drawIntoCanvas { rig.mock.draw(it.nativeCanvas, e.battery, e.charging, e.connected, e.night, e.airplane) }
+            },
+        )
+    }
+}
+
 private data class Sim(val emoji: String, val label: String, val run: suspend (PreviewRig) -> Unit)
 
 /** Buttons that pretend phone things happened, so you can see every reaction. */

@@ -1,6 +1,9 @@
 package app.thematic.ui
 
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -64,9 +67,18 @@ fun PackDetail(packId: String) {
     val nav = LocalNav.current
     val ctx = LocalContext.current
     val settings by Store.settings.collectAsState()
-    val wearing = settings.packId == pack.id && settings.squad.isNotEmpty()
+    // who comes along: everyone to begin with (or, for a pack you're wearing, the ones you kept)
+    var chosen by androidx.compose.runtime.saveable.rememberSaveable(pack.id) {
+        val out = Store.settings.value.squad.map { it.memberId }.filter { id -> pack.members.any { it.id == id } }
+        mutableStateOf(if (Store.settings.value.packId == pack.id && out.isNotEmpty()) out else pack.members.map { it.id })
+    }
+    val coming = pack.members.filter { it.id in chosen }
+    val out = settings.squad.map { it.memberId }
+    val wearing = settings.packId == pack.id && out.isNotEmpty() && out.toSet() == chosen.toSet()
+    // room for them next to whoever is out already, from other packs
+    val canAdd = !wearing && out.isNotEmpty() && coming.any { it.id !in out } && out.size < Store.SQUAD_MAX
     val rig = rememberPreviewRig(
-        "rig-${pack.id}", pack.members.map { it to it.spot },
+        "rig-${pack.id}", coming.map { it to it.spot },
         lerpColor(pack.color, 0xFFFFFFFF.toInt(), 0.55f), pack.color,
     )
     var confetti by remember { mutableStateOf<Long?>(null) }
@@ -75,7 +87,7 @@ fun PackDetail(packId: String) {
     androidx.compose.runtime.SideEffect { rig.engine.config = rig.engine.config.copy(scale = settings.scale) }
 
     Box(Modifier.fillMaxSize().background(Ink.cream)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 130.dp)) {
+        LazyColumn(Modifier.fillMaxSize().testTag("pack-page"), contentPadding = PaddingValues(bottom = 130.dp)) {
             item {
                 Box(Modifier.fillMaxWidth()) {
                     val header = Modifier.fillMaxWidth().height(330.dp)
@@ -139,13 +151,18 @@ fun PackDetail(packId: String) {
                 }
             }
             item {
-                SectionTitle("Meet the gang", Modifier.padding(horizontal = 18.dp).offset(y = (-24).dp))
+                SectionTitle("Meet the gang", Modifier.padding(horizontal = 18.dp).offset(y = (-24).dp), sub = "Tap the tick to choose who comes")
                 LazyRow(
-                    Modifier.offset(y = (-12).dp),
+                    Modifier.offset(y = (-12).dp).testTag("gang-row"),
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(pack.members, key = { _, m -> m.id }) { i, m -> MemberCard(pack, m, i) }
+                    itemsIndexed(pack.members, key = { _, m -> m.id }) { i, m ->
+                        MemberCard(pack, m, i, picked = m.id in chosen) {
+                            // at least one always comes
+                            chosen = if (m.id in chosen) (chosen - m.id).ifEmpty { chosen } else pack.members.map { it.id }.filter { it in chosen || it == m.id }
+                        }
+                    }
                 }
             }
             item {
@@ -191,20 +208,37 @@ fun PackDetail(packId: String) {
                 .navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 14.dp),
         ) {
-            ToyButton(
-                if (wearing) "Wearing it ✓  Tap to replay" else "Wear this pack",
-                Modifier.fillMaxWidth(),
-                color = if (wearing) Ink.strong else Ink.accent,
-                textColor = if (wearing) Ink.onStrong else Ink.onAccent,
-                leading = if (wearing) null else "✨",
-            ) {
-                Store.wearPack(pack.id)
+            fun moveIn() {
                 confetti = System.nanoTime()
                 rig.engine.pets.forEach { p -> rig.engine.confetti(p); p.setAct(app.thematic.engine.Act.CELEBRATE, 2f) }
                 co.launch {
                     delay(900)
                     startHost(ctx) { nav.navigate("setup") }
                 }
+            }
+            if (canAdd) {
+                Text(
+                    "＋ Add to my squad",
+                    style = Type.button, color = Ink.accentText, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(Shapes.pill).background(Ink.card).border(1.5.dp, Ink.line, Shapes.pill)
+                        .squishy { Store.addToSquad(coming.map { it.id }); moveIn() }.padding(vertical = 14.dp).testTag("add-to-squad"),
+                )
+                SpacerH(10.dp)
+            }
+            ToyButton(
+                when {
+                    wearing -> "Wearing it ✓  Tap to replay"
+                    coming.size == pack.members.size -> "Wear this pack"
+                    coming.size == 1 -> "Wear just ${coming[0].name}"
+                    else -> "Wear these ${coming.size}"
+                },
+                Modifier.fillMaxWidth().testTag("wear"),
+                color = if (wearing) Ink.strong else Ink.accent,
+                textColor = if (wearing) Ink.onStrong else Ink.onAccent,
+                leading = if (wearing) null else "✨",
+            ) {
+                Store.wearPack(pack.id, chosen.toSet())
+                moveIn()
             }
         }
         ConfettiBurst(confetti, Modifier.fillMaxSize())
@@ -228,15 +262,26 @@ fun lerpColor(a: Int, b: Int, t: Float): Int {
 }
 
 @Composable
-private fun MemberCard(pack: Pack, m: Member, i: Int) {
+private fun MemberCard(pack: Pack, m: Member, i: Int, picked: Boolean, onPick: () -> Unit) {
     val density = LocalDensity.current.density
     val engine = rememberPinnedEngine("member-${m.id}", listOf(m), 60f)
     Column(
-        Modifier.width(190.dp).themedEdge(Shapes.r(26)).clip(Shapes.r(26)).background(Ink.card).border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(26)),
+        Modifier.width(190.dp).graphicsLayer { alpha = if (picked) 1f else 0.55f }
+            .themedEdge(Shapes.r(26)).clip(Shapes.r(26)).background(Ink.card).border(if (Ink.hard) 0.dp else 1.5.dp, Ink.line, Shapes.r(26)),
     ) {
         Box(Modifier.fillMaxWidth().height(130.dp).background(pack.tint().copy(alpha = 0.32f))) {
             EngineView(engine, Modifier.fillMaxSize(), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 62f, sz.height - 16f * density) })
             Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) { Tag("${m.spot.emoji} ${m.spot.label}", if (Ink.dark) Ink.card else Color.White, Ink.ink) }
+            // comes along, or stays behind
+            Box(
+                Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp).clip(CircleShape)
+                    .background(if (picked) Ink.ink else if (Ink.dark) Ink.card else Color.White)
+                    .border(2.dp, Ink.ink, CircleShape)
+                    .squishy(onClick = onPick)
+                    .semantics { contentDescription = if (picked) "${m.name} is coming" else "${m.name} is staying" }
+                    .testTag("pick-${m.id}"),
+                contentAlignment = Alignment.Center,
+            ) { if (picked) Text("✓", style = Type.small, color = Ink.onInk) }
         }
         Column(Modifier.padding(14.dp)) {
             Text(hd(m.name), style = Type.h2, color = Ink.ink)

@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** One character in the user's squad and the spot it lives in. */
-data class SquadSlot(val memberId: String, val spot: Spot, val app: String? = null) {
+data class SquadSlot(val memberId: String, val spot: Spot, val app: String? = null, val size: Float = 1f) {
     val member: Member? get() = Packs.member(memberId)
 }
 
@@ -106,12 +106,7 @@ object Store {
 
     private fun load(): Settings = Settings(
         packId = sp.getString("pack", null),
-        squad = sp.getString("squad", "")!!.split('|').mapNotNull { s ->
-            // "member@SPOT" or "member@SPOT@app.package"
-            val parts = s.split('@'); if (parts.size < 2 || parts[0].isEmpty()) return@mapNotNull null
-            val spot = runCatching { Spot.valueOf(parts[1]) }.getOrNull() ?: return@mapNotNull null
-            SquadSlot(parts[0], spot, parts.getOrNull(2)?.takeIf { it.isNotBlank() }).takeIf { it.member != null }
-        },
+        squad = sp.getString("squad", "")!!.split('|').mapNotNull { slotOf(it)?.takeIf { s -> s.member != null } },
         live = sp.getBoolean("live", false),
         scale = sp.getFloat("scale2", 1f),
         inApps = runCatching { InApps.valueOf(sp.getString("inApps", null)!!) }.getOrDefault(InApps.HIDE),
@@ -150,7 +145,7 @@ object Store {
         if (n.outfits != was.outfits || n.seasonal != was.seasonal) Engine.dressVersion++
         sp.edit()
             .putString("pack", n.packId)
-            .putString("squad", n.squad.joinToString("|") { "${it.memberId}@${it.spot.name}" + (it.app?.let { a -> "@$a" } ?: "") })
+            .putString("squad", n.squad.joinToString("|") { slotText(it) })
             .putBoolean("live", n.live)
             .putFloat("scale2", n.scale)
             .putString("inApps", n.inApps.name)
@@ -189,9 +184,39 @@ object Store {
         s.copy(outfits = if (outfitId == null) s.outfits - memberId else s.outfits + (memberId to outfitId))
     }
 
-    fun wearPack(packId: String) {
+    /** Reads [slotText] back: "member@SPOT", "member@SPOT@app.package" or "member@SPOT@app.package@size" (the app may be empty). */
+    internal fun slotOf(text: String): SquadSlot? {
+        val parts = text.split('@'); if (parts.size < 2 || parts[0].isEmpty()) return null
+        val spot = runCatching { Spot.valueOf(parts[1]) }.getOrNull() ?: return null
+        val size = parts.getOrNull(3)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(Engine.MIN_GROW, Engine.MAX_GROW) ?: 1f
+        return SquadSlot(parts[0], spot, parts.getOrNull(2)?.takeIf { it.isNotBlank() }, size)
+    }
+
+    /** How a squad slot is written down: the old short forms stay as they were, the size is only added when it isn't the usual. */
+    internal fun slotText(s: SquadSlot): String = "${s.memberId}@${s.spot.name}" + when {
+        s.size != 1f -> "@${s.app ?: ""}@${s.size}"
+        s.app != null -> "@${s.app}"
+        else -> ""
+    }
+
+    /** The most characters that can be out at once. */
+    const val SQUAD_MAX = 8
+
+    /** Wear a pack: everyone in it, or only the ones picked. */
+    fun wearPack(packId: String, only: Set<String>? = null) {
         val pack = Packs.byId(packId) ?: return
-        update { it.copy(packId = packId, squad = pack.members.map { m -> SquadSlot(m.id, m.spot) }, live = true) }
+        val who = pack.members.filter { only == null || it.id in only }.ifEmpty { pack.members }
+        update { it.copy(packId = packId, squad = who.map { m -> SquadSlot(m.id, m.spot) }, live = true) }
+    }
+
+    /** Bring these along as well, next to whoever is out already (as many as there is room for). */
+    fun addToSquad(ids: List<String>) = update { s ->
+        val more = ids.filter { id -> s.squad.none { it.memberId == id } }.mapNotNull { Packs.member(it) }.take((SQUAD_MAX - s.squad.size).coerceAtLeast(0))
+        s.copy(squad = s.squad + more.map { SquadSlot(it.id, it.spot) }, live = true)
+    }
+
+    fun setSize(memberId: String, size: Float) = update { s ->
+        s.copy(squad = s.squad.map { if (it.memberId == memberId) it.copy(size = size.coerceIn(Engine.MIN_GROW, Engine.MAX_GROW)) else it })
     }
 
     fun bump(f: (Stats) -> Stats) {

@@ -224,6 +224,7 @@ class Stage(
         if (hub.nightEnabled != s.nightMode) { hub.nightEnabled = s.nightMode; hub.refreshNight() }
         if (squadChanged) {
             saveNeeds()
+            engine.setSizes(s.squad.associate { it.memberId to it.size })
             engine.setSquad(s.squad.mapNotNull { sl -> sl.member?.let { it to sl.spot } })
             restoreNeeds()
             syncPads()
@@ -696,8 +697,19 @@ class Stage(
             // never cover the status bar under a hanging character (keeps pull-down working); the backup
             // host sits under the status bar anyway, so there it can draw the paws on the bar
             if (!solo && pet.stance == app.thematic.engine.Perch.HANG && pet.mode == Mode.PERCH) top = kotlin.math.max(top, world.statusBarH)
-            val x = (b.left + ox).toInt(); val y = (top + oy).toInt()
-            val w = b.width().toInt().coerceAtLeast(24); val h = (b.bottom - top).toInt().coerceAtLeast(24)
+            var x = (b.left + ox).toInt(); var y = (top + oy).toInt()
+            var w = b.width().toInt().coerceAtLeast(24); var h = (b.bottom - top).toInt().coerceAtLeast(24)
+            // Someone made huge must not swallow every touch on the screen. Their middle still answers
+            // a poke; where the pad is also their picture (backup mode), touches go straight through.
+            val most = (120f * world.dp).toInt().coerceAtLeast(48)
+            if (!solo) {
+                if (w > most) { x += (w - most) / 2; w = most }
+                if (h > most) { y += (h - most) / 2; h = most }
+            } else {
+                val through = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                val want = if (w > most * 2 || h > most * 2) lp.flags or through else lp.flags and through.inv()
+                if (want != lp.flags) { lp.flags = want; if (added) try { wm.updateViewLayout(v, lp) } catch (_: Throwable) {} }
+            }
             if (!added) {
                 lp.x = x; lp.y = y; lp.width = w; lp.height = h
                 try { wm.addView(v, lp); added = true } catch (_: Throwable) {}

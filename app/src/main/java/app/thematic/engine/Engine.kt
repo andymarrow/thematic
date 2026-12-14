@@ -125,6 +125,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         members.forEachIndexed { i, (m, spot) ->
             val p = old[m.id] ?: Pet(m, i).also { it.mode = Mode.HIDDEN; it.vis = 0f; it.appearDelay = i * 0.09f }
             p.member = m; p.look = if (dressUp) dress(m) else m.look; p.spot = spot
+            p.grow = (grows[m.id] ?: 1f).coerceIn(MIN_GROW, MAX_GROW)
             pets.add(p)
         }
         lastPlan = -1
@@ -188,9 +189,37 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     // ------------------------------------------------------------------
 
     // Small by default: a charm on the status bar, a sticker on an app icon. Size presets scale these.
-    private fun hangSize() = 27f * dp * config.scale
+    private fun hangSize(p: Pet) = grown(p, 27f)
+    private fun sitSize(p: Pet) = grown(p, 30f)
+    private fun clingSize(p: Pet) = grown(p, 30f)
+    /** The size things shared between characters are made for (a ball, a pot, a table). */
     private fun sitSize() = 30f * dp * config.scale
-    private fun clingSize() = 30f * dp * config.scale
+    /** Two together stand as far apart, and use things as big, as the bigger of them needs. */
+    private fun sitSize(a: Pet, b: Pet) = max(sitSize(a), sitSize(b))
+
+    /**
+     * [base] dp at the size picked for everyone, times this character's own size. However big someone
+     * is made, they stay a little narrower than the screen and shorter than most of it, so there is
+     * always somewhere for them to stand.
+     */
+    private fun grown(p: Pet, base: Float): Float {
+        val usual = base * dp * config.scale
+        if (p.grow == 1f) return usual
+        val s = usual * p.grow
+        if (p.grow < 1f || world.width <= 0f || world.height <= 0f) return s
+        val most = min(world.width * 0.8f / renderer.bodyWidth(p.look.species), world.height * 0.62f / renderer.bodyHeight(p.look.species))
+        return min(s, max(usual, most))
+    }
+
+    private var grows: Map<String, Float> = emptyMap()
+
+    /** Each character's own size, by id, on top of the size picked for everyone (1 = the usual). */
+    fun setSizes(sizes: Map<String, Float>) {
+        if (sizes == grows) return
+        grows = sizes
+        for (p in pets) p.grow = (sizes[p.id] ?: 1f).coerceIn(MIN_GROW, MAX_GROW)
+        lastPlan = -1
+    }
     private fun tinySize(p: Pet): Float {
         val h = renderer.bodyHeight(p.look.species)
         val s = config.scale.coerceIn(0.7f, 1.3f)
@@ -238,7 +267,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (inApp && config.inApps == InApps.STATUS_BAR && (p.spot == Spot.APPS || p.spot == Spot.ROAM)) continue
             if (p === keyboardPet && world.keyboardTop != null) {
                 p.perch = Perch.SIT
-                p.homeSize = sitSize() * 0.85f
+                p.homeSize = sitSize(p) * 0.85f
                 p.homeX = world.width - 44f * dp
                 p.homeY = world.keyboardTop!! + 4f * dp
                 p.homeSurf = Surf.KEYS; p.homeId = null
@@ -292,13 +321,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val ic = world.appIcons.firstOrNull { it.id == r.id }
                 if (ic == null || ic.id in usedIcons) { p.roam = null; return }
                 usedIcons += ic.id
-                p.perch = Perch.SIT; p.homeSize = sitSize()
+                p.perch = Perch.SIT; p.homeSize = sitSize(p)
                 p.homeX = ic.rect.centerX(); p.homeY = ic.rect.top + 5f * dp
                 p.homeSurf = Surf.ICON; p.homeId = ic.id
             }
             Surf.FLOOR -> {
-                p.perch = Perch.SIT; p.homeSize = sitSize()
-                p.homeX = r.x.coerceIn(halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp); p.homeY = world.floorY()
+                p.perch = Perch.SIT; p.homeSize = sitSize(p)
+                p.homeX = r.x.within(halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp); p.homeY = world.floorY()
                 p.homeSurf = Surf.FLOOR; p.homeId = null
             }
             Surf.CEIL -> setHang(p, r.x, world.ceilY(), 16f * dp)
@@ -331,11 +360,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
      * Home is where the feet are when hanging still; the grip is [Engine.hangLen] above that.
      */
     private fun setHang(p: Pet, gx: Float, gy: Float, gripW: Float) {
-        val size = hangSize()
+        val size = hangSize(p)
         p.homeSize = size
         p.perch = Perch.HANG
         p.gripHalf = (gripW / size * 0.42f).coerceIn(0.13f, 0.24f)
-        p.homeX = gx.coerceIn(halfW(p, size) + 3f * dp, world.width - halfW(p, size) - 3f * dp)
+        p.homeX = gx.within(halfW(p, size) + 3f * dp, world.width - halfW(p, size) - 3f * dp)
         p.homeY = gy + hangLen(p, size)
         p.homeSurf = Surf.CEIL; p.homeId = null
         p.homeValid = true
@@ -376,7 +405,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             val cx = when {
                 lo >= refR -> lo
                 hi <= refL -> hi
-                else -> ((refL + refR) / 2f).coerceIn(lo, hi)
+                else -> ((refL + refR) / 2f).within(lo, hi)
             }
             val d = when { cx >= refR -> cx - refR; cx <= refL -> refL - cx; else -> 0f }
             if (d < bestD) { bestD = d; best = cx }
@@ -421,7 +450,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun planIcon(p: Pet, used: HashSet<String>) {
-        val size = sitSize()
+        val size = sitSize(p)
         val shown = world.appIcons.filter { !covered(it) }
         if (shown.isEmpty()) { p.iconId?.let { used.remove(it) }; p.iconId = null; planFloor(p); return }
         p.homeSize = size
@@ -472,7 +501,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun planFloor(p: Pet) {
-        p.homeSize = sitSize()
+        p.homeSize = sitSize(p)
         p.perch = Perch.SIT
         if (p.mode != Mode.WALK && !(p.homeX > 0f && p.homeY >= world.floorY() - 1f && p.homeX < world.width)) {
             p.homeX = world.width * (0.15f + 0.7f * ((p.index * 0.37f + 0.2f) % 1f))
@@ -484,7 +513,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun planCling(p: Pet, side: Int) {
-        val size = clingSize()
+        val size = clingSize(p)
         p.homeSize = size
         p.perch = Perch.CLING
         p.clingSide = side
@@ -672,8 +701,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         pins != null -> p.homeSize
         p.mode == Mode.MANTLE -> p.targetSize
         p.surface == Surf.STRIP -> tinySize(p)
-        p.surface == Surf.CEIL || p.surface == Surf.WALL -> hangSize()
-        else -> sitSize()
+        p.surface == Surf.CEIL || p.surface == Surf.WALL -> hangSize(p)
+        else -> sitSize(p)
     }
 
     /** Quietly fade in at home: no puffs, no sparkles, no pop. */
@@ -729,7 +758,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Perch.SIT -> {
                 // tilt the phone and sitters slide around
                 if (abs(gx) > 0.42f && p.spot == Spot.ROAM && world.onHomeScreen && p.roam == null) {
-                    p.homeX = (p.homeX + gx * 260f * dp * dt).coerceIn(halfW(p), world.width - halfW(p))
+                    p.homeX = (p.homeX + gx * 260f * dp * dt).within(halfW(p), world.width - halfW(p))
                     p.facing = sign(gx)
                     if (p.act == Act.IDLE) p.setAct(Act.SURPRISED, 0.8f)
                 } else if (tiltHeld && p.homeSurf == Surf.ICON && p.recover <= 0f) {
@@ -903,7 +932,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun ledges(p: Pet): List<Ledge> {
-        val hw = halfW(p, sitSize())
+        val hw = halfW(p, sitSize(p))
         val out = ArrayList<Ledge>()
         val kt = world.keyboardTop
         if (kt != null) out += Ledge(Surf.KEYS, null, kt + 4f * dp, hw + 2f * dp, world.width - hw - 2f * dp)
@@ -918,7 +947,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     private fun limits(p: Pet) = Nav.Limits(
         dp = dp, width = world.width, ceilY = world.ceilY(),
-        reach = (renderer.hangLength(p.look) + 0.05f) * sitSize(), edge = halfW(p, hangSize()) + 4f * dp,
+        reach = (renderer.hangLength(p.look) + 0.05f) * sitSize(p), edge = halfW(p, hangSize(p)) + 4f * dp,
     )
 
     /** Decide and start the next leg of the trip, from wherever we are now. */
@@ -1122,7 +1151,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Jump straight up for the status bar and catch it at the top of the jump. */
     private fun leapTo(p: Pet, x: Float) {
-        val ty = world.ceilY() + hangLen(p, hangSize())
+        val ty = world.ceilY() + hangLen(p, hangSize(p))
         jumpTo(p, x, ty, spin = false, pre = 0.2f)
         p.leapGrab = true
         p.jDur = (0.28f + (p.y - ty) / (1100f * dp)).coerceIn(0.28f, 0.55f)
@@ -1162,7 +1191,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (p.leapGrab) {
                 p.leapGrab = false
                 p.surface = Surf.CEIL; p.surfId = null
-                p.size = hangSize()
+                p.size = hangSize(p)
                 holdBar(p, p.x, world.ceilY())
                 p.swing = 0f; p.swingV = (p.jx1 - p.jx0).sign * 1.6f
                 p.kick(1.2f)
@@ -1181,7 +1210,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun startClimb(p: Pet, side: Int) {
         p.mode = Mode.CLIMB; p.modeT = 0f
         p.climbSide = side; p.surface = Surf.WALL; p.surfId = null
-        p.size = hangSize()
+        p.size = hangSize(p)
         val wx = wallX(p, side)
         val L = hangLen(p)
         // one paw high, one at the shoulder; the first reach starts at once
@@ -1308,7 +1337,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.mode = Mode.MANTLE; p.modeT = 0f; p.mantleDir = dir
         p.mantleX = p.x
         p.mantleY0 = p.y
-        p.mantleY1 = if (dir > 0) world.statusBarH - 1f * dp else world.ceilY() + hangLen(p, hangSize())
+        p.mantleY1 = if (dir > 0) world.statusBarH - 1f * dp else world.ceilY() + hangLen(p, hangSize(p))
         if (dir < 0) holdBar(p, p.x, world.ceilY())
         p.kick(if (dir > 0) -1.2f else 1f)
     }
@@ -1322,7 +1351,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val e = if (up) t * t * (3f - 2f * t) else 1f - (1f - t) * (1f - t)
         p.x += (p.mantleX - p.x) * min(1f, dt * 10f)
         p.y = p.mantleY0 + (p.mantleY1 - p.mantleY0) * e - (if (up) sin(t * PI.toFloat()) * 4f * dp else 0f)
-        p.targetSize = if (up == (t > 0.55f)) tinySize(p) else hangSize()
+        p.targetSize = if (up == (t > 0.55f)) tinySize(p) else hangSize(p)
         p.swing += (0f - p.swing) * min(1f, dt * 8f)
         val ceil = world.ceilY()
         if (up) { if (t < 0.72f) holdBar(p, p.mantleX, ceil) else freePaws(p) } else holdBar(p, p.mantleX, ceil)
@@ -1358,7 +1387,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** Where the balloon is headed: home as it is now, since home can move while they're up there. */
     private fun floatTarget(p: Pet) {
         p.floatX = p.homeX
-        p.floatY = if (p.homeSurf == Surf.CEIL || p.homeSurf == Surf.STRIP) world.ceilY() + hangLen(p, hangSize()) else p.homeY
+        p.floatY = if (p.homeSurf == Surf.CEIL || p.homeSurf == Surf.STRIP) world.ceilY() + hangLen(p, hangSize(p)) else p.homeY
     }
 
     private fun stepFloat(p: Pet, dt: Float) {
@@ -2002,7 +2031,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (pins != null) return false
         val tie = tieOf(a.id, b.id)
         val kind = want ?: Social.pick(a.member.personality, b.member.personality, bondOf(a.id, b.id), tie = tie)
-        val s = sitSize()
+        val s = sitSize(a, b)
         val gap = s * when (kind) {
             Together.FOOTBALL -> 1.9f
             Together.COOK, Together.COFFEE -> 0.95f
@@ -2013,7 +2042,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val hw = max(halfW(a, s), halfW(b, s))
         val lo = gap + hw + 8f * dp; val hi = world.width - gap - hw - 8f * dp
         if (hi <= lo) return false
-        val mid = ((a.x + b.x) / 2f).coerceIn(lo, hi)
+        val mid = ((a.x + b.x) / 2f).within(lo, hi)
         val (l, r) = if (a.x <= b.x) a to b else b to a
         val m = Meet(l, r, kind, mid, gap)
         m.forced = forced
@@ -2082,7 +2111,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     private fun beginMeet(m: Meet) {
         face(m)
-        val a = m.a; val b = m.b; val s = sitSize()
+        val a = m.a; val b = m.b; val s = sitSize(a, b)
         when (m.kind) {
             Together.FOOTBALL -> {
                 m.holder = 0; m.ball = 0; m.kicks = 0; m.scoreA = 0; m.scoreB = 0
@@ -2107,7 +2136,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Move a friend along the floor during a meet-up (the planner re-reads the roam goal twice a second). */
     private fun meetMove(p: Pet, x: Float) {
-        val cx = x.coerceIn(halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp)
+        val cx = x.within(halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp)
         p.homeX = cx
         p.roam?.let { r -> if (r.surf == Surf.FLOOR) p.roam = r.copy(x = cx) }
     }
@@ -2123,7 +2152,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun playMeet(m: Meet, dt: Float) {
-        val a = m.a; val b = m.b; val s = sitSize()
+        val a = m.a; val b = m.b; val s = sitSize(a, b)
         val an = a.member.name; val bn = b.member.name
         when (m.kind) {
             Together.FOOTBALL -> playFootball(m, dt)
@@ -2232,7 +2261,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val speed = (if (runner.member.personality == Personality.ENERGETIC) 1.6f else 1.25f) * s
                 val lo = halfW(runner) + 6f * dp; val hi = world.width - halfW(runner) - 6f * dp
                 meetMove(runner, runner.homeX + m.runDir * speed * dt)
-                if (runner.homeX < lo || runner.homeX > hi) { meetMove(runner, runner.homeX.coerceIn(lo, hi)); m.runDir = -m.runDir }
+                if (runner.homeX < lo || runner.homeX > hi) { meetMove(runner, runner.homeX.within(lo, hi)); m.runDir = -m.runDir }
                 runner.facing = m.runDir
                 // the new "it" counts a beat before giving chase: right after a tag they stand on the
                 // same spot, and a faster chaser would keep passing the runner, both spinning round
@@ -2331,7 +2360,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     private fun playFootball(m: Meet, dt: Float) {
-        val a = m.a; val b = m.b; val s = sitSize()
+        val a = m.a; val b = m.b; val s = sitSize(a, b)
         val floor = world.floorY(); val r = ballR()
         val holder = if (m.holder == 0) a else b
         val receiver = m.other(holder)
@@ -2400,7 +2429,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     /** After a goal the ball rolls back to whoever kicks off next. */
     private fun rollBall(m: Meet, dt: Float) {
         val holder = if (m.holder == 0) m.a else m.b
-        val tx = holder.x + holder.facing * 0.36f * sitSize()
+        val tx = holder.x + holder.facing * 0.36f * sitSize(m.a, m.b)
         val k = min(1f, dt * 2.2f)
         val dx = (tx - m.bx) * k
         m.bx += dx; m.spin += dx / ballR(); m.by = world.floorY() - ballR()
@@ -2409,7 +2438,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun drawMeet(c: Canvas) {
         val m = meet ?: return
         if (m.phase == 0) return
-        val s = sitSize(); val floor = world.floorY()
+        val s = sitSize(m.a, m.b); val floor = world.floorY()
         when (m.kind) {
             Together.FOOTBALL -> togetherPaint.ball(c, m.bx, m.by, ballR(), m.spin, floor)
             Together.COOK -> togetherPaint.pot(c, m.cx, floor, s, time, spoon = m.step == 0, soup = if (m.step == 2 || (m.phase == 2 && !m.good)) 0xFFE0523A.toInt() else 0xFFF0A040.toInt())
@@ -2529,7 +2558,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 // a stroll: somewhere along the same ledge, not across the whole screen
                 p.spot == Spot.ROAM && world.onHomeScreen && go && r < 0.3f -> {
                     val reach = 0.18f * world.width + Random.nextFloat() * 0.22f * world.width
-                    p.walkTo = (p.x + (if (Random.nextBoolean()) reach else -reach)).coerceIn(halfW(p), world.width - halfW(p))
+                    p.walkTo = (p.x + (if (Random.nextBoolean()) reach else -reach)).within(halfW(p), world.width - halfW(p))
                     p.walkSpeed = (if (pers == Personality.ENERGETIC) 95f else 60f) * dp
                     p.mode = Mode.WALK; p.modeT = 0f
                     // and once there, a proper sit: the walk doesn't eat into it (no pacing to and fro)
@@ -3791,7 +3820,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             b.icon = p.actIcon; b.text = p.actText; b.tint = p.actTint
             b.life = p.actT; b.max = if (p.actDur > 0f) p.actDur else 3f
             val bs = max(20f * dp, p.size * 0.62f)
-            val bx = (p.headX() + p.size * 0.55f * (if (p.x > world.width * 0.7f) -1f else 1f)).coerceIn(bs, world.width - bs)
+            val bx = (p.headX() + p.size * 0.55f * (if (p.x > world.width * 0.7f) -1f else 1f)).within(bs, world.width - bs)
             var by = p.headY() - bs * 0.35f
             if (p.stance == Perch.HANG && p.mode == Mode.PERCH) by = p.y + bs * 1.2f
             if (p.stance == Perch.NAP || (p.stance == Perch.SIT && p.y < world.statusBarH * 1.6f)) by = world.statusBarH + bs * 1.3f
@@ -3852,6 +3881,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val alive = java.util.WeakHashMap<Engine, Boolean>()
         fun aliveCount() = synchronized(alive) { alive.size }
 
+        /** How small and how big one character can be made next to the others. */
+        const val MIN_GROW = 0.5f
+        const val MAX_GROW = 10f
         val DEFAULT_FAVORITES = listOf(
             "com.instagram.android", "com.anthropic.claude", "com.facebook.katana", "com.whatsapp",
             "com.zhiliaoapp.musically", "com.google.android.youtube", "com.spotify.music", "com.google.android.gm",
@@ -3870,6 +3902,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
  * one neighbour at a time didn't, and a character squeezed between two others went back and forth
  * between them several times a second.
  */
+/** Kept between two edges; when someone is too big for the room there is (the edges cross), the middle of it. */
+internal fun Float.within(lo: Float, hi: Float): Float = if (lo > hi) (lo + hi) / 2f else coerceIn(lo, hi)
+
 internal fun roomOnFloor(x: Float, at: FloatArray, need: FloatArray, n: Int, lo: Float, hi: Float): Float {
     fun clash(c: Float): Boolean {
         for (i in 0 until n) if (abs(at[i] - c) < need[i] * 0.85f) return true
