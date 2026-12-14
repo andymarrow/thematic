@@ -54,6 +54,30 @@ class StaleWatch(private val need: Int = 3) {
 }
 
 /**
+ * Tells when drawing has turned slow and stays slow: frames are counted five seconds at a time, and
+ * a stretch is bad when half of them took far too long. [add] answers 1 at the first bad stretch
+ * (worth a look at what the app is busy with) and 2 after four in a row (worth a repair).
+ */
+class SlowWatch(private val spanNs: Long = 5_000_000_000L, private val need: Int = 4) {
+    private var start = Long.MIN_VALUE
+    private var frames = 0
+    private var slow = 0
+    private var bad = 0
+    fun add(nowNs: Long, tookNs: Long): Int {
+        if (start == Long.MIN_VALUE) start = nowNs
+        frames++
+        if (tookNs > 50_000_000L) slow++
+        if (nowNs - start < spanNs) return 0
+        val isBad = frames >= 8 && slow * 2 >= frames
+        start = nowNs; frames = 0; slow = 0
+        if (!isBad) { bad = 0; return 0 }
+        bad++
+        return when (bad) { 1 -> 1; need -> { bad = 0; 2 }; else -> 0 }
+    }
+    fun clear() { start = Long.MIN_VALUE; frames = 0; slow = 0; bad = 0 }
+}
+
+/**
  * Looks after the app while it's open. It notices two things going wrong, the app being held up and
  * the screen no longer showing new frames, writes down what it saw (kept for the next report), and
  * repairs the screen the way leaving the app and coming back does.
@@ -78,6 +102,11 @@ object Health {
     private val stale = StaleWatch()
     private var beats = 0
 
+    // slow stretches
+    private val slowly = SlowWatch()
+    @Volatile private var sampling = 0
+    private val busy = HashMap<String, Int>()
+
     // repairs
     private var lastFix = 0L
     private var fixes = 0
@@ -101,7 +130,7 @@ object Health {
         thread = t
         val h = Handler(t.looper)
         side = h
-        waiting = 0L; where = null; stalls.clear(); stale.clear(); beats = 0
+        waiting = 0L; where = null; stalls.clear(); stale.clear(); slowly.clear(); sampling = 0; beats = 0
         h.post(ping)
         h.postDelayed(vitals, 60_000)
         main.postDelayed(beat, 4_000)
@@ -132,6 +161,15 @@ object Health {
             if (w == 0L) { waiting = now; main.post { landed(now) } }
             // still not through after a good half second: look at what the app is busy with, once
             else if (now - w >= 600 && where == null) where = busyWith()
+            // drawing has turned slow: note what the app is doing, a couple of dozen times, and keep the tally
+            if (sampling > 0) {
+                val at = busyAt()
+                busy[at] = (busy[at] ?: 0) + 1
+                if (--sampling == 0) {
+                    Diag.keep("slow frames, busy in: " + busy.entries.sortedByDescending { it.value }.take(4).joinToString(" | ") { "${it.key} x${it.value}" } + " · ${vitalsLine()}")
+                    busy.clear()
+                }
+            }
             h.postDelayed(this, 250)
         }
     }
@@ -143,6 +181,15 @@ object Health {
         (st.take(8) + ours).joinToString(" < ") {
             it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber
         }
+    } catch (_: Exception) { "?" }
+
+    // one line: where it is right now, and the nearest place that is this app's own
+    private fun busyAt(): String = try {
+        val st = Looper.getMainLooper().thread.stackTrace
+        fun name(e: StackTraceElement) = e.className.substringAfterLast('.') + "." + e.methodName + ":" + e.lineNumber
+        val top = st.firstOrNull()?.let(::name) ?: "?"
+        val ours = st.firstOrNull { it.className.startsWith("app.thematic") }?.let(::name)
+        if (ours == null || ours == top) top else "$top < $ours"
     } catch (_: Exception) { "?" }
 
     private fun landed(sent: Long) {
@@ -235,6 +282,10 @@ object Health {
 
     private fun frame(m: FrameMetrics, drops: Int) {
         val total = m.getMetric(FrameMetrics.TOTAL_DURATION)
+        when (slowly.add(SystemClock.elapsedRealtimeNanos(), total)) {
+            1 -> if (sampling == 0) sampling = 24
+            2 -> trouble("drawing stayed slow")
+        }
         frames++; dropped += drops
         if (total > 50_000_000L) slow++
         if (total > worstNs) worstNs = total

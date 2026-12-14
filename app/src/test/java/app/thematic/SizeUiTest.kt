@@ -77,7 +77,7 @@ class SizeUiTest {
         val who = Packs.byId("midnight")!!.members[0]
         rule.onAllNodesWithContentDescription("Squad").onFirst().performClick()
         advance(1500)
-        rule.onNodeWithTag("size-${who.id}", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("size-${who.id}", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick) { it() }
         advance(1500)
         rule.onNodeWithTag("size-phone", useUnmergedTree = true).assertExists()
         shot("size-usual")
@@ -92,7 +92,7 @@ class SizeUiTest {
         shot("size-big")
         // the others kept theirs
         assertTrue(Store.settings.value.squad.filter { it.memberId != who.id }.all { it.size == 1f })
-        rule.onAllNodesWithText("Reset").onFirst().performClick()
+        rule.onAllNodesWithText("Reset").onFirst().performSemanticsAction(SemanticsActions.OnClick) { it() }
         advance(800)
         assertEquals(1f, Store.settings.value.squad.first { it.memberId == who.id }.size, 0f)
     }

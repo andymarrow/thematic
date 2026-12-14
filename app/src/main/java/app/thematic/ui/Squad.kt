@@ -188,6 +188,8 @@ private fun SquadStrip(settings: Settings) {
             EngineView(
                 rig.engine,
                 Modifier.fillMaxSize().clip(Shapes.r(26)),
+                // on a page that scrolls, a moving finger scrolls it, wherever it starts; stay on someone a moment to pick them up
+                holdToPick = true,
                 maxFps = 60,
                 onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
                 background = {
@@ -299,7 +301,8 @@ private fun SlotCard(m: Member, slot: SquadSlot, squad: List<SquadSlot>) {
         // where they live: one big, obvious button that opens every choice
         Row(
             Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth().clip(Shapes.r(18))
-                .background(if (open) tint.copy(alpha = 0.22f) else Ink.cream).squishy { if (open) folded++; open = !open }.padding(horizontal = 14.dp, vertical = 12.dp),
+                .background(if (open) tint.copy(alpha = 0.22f) else Ink.cream).squishy { if (open) folded++; open = !open }.padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("lives-${m.id}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Lives on", style = Type.small, color = Ink.soft)

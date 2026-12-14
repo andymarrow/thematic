@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -130,7 +131,7 @@ class SquadSpotsTest {
         advance(800)
         // Tofu's card (the third): the top ones are tucked under the live preview
         val first = Store.settings.value.squad[2]
-        rule.onAllNodesWithText("Change")[2].performClick()
+        rule.onNodeWithTag("lives-${first.memberId}", useUnmergedTree = true).performClick()
         advance(1200)
         shot("squad-21-where")
         tap("App icons")

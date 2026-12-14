@@ -1,6 +1,7 @@
 package app.thematic
 
 import app.thematic.core.Diag
+import app.thematic.core.SlowWatch
 import app.thematic.core.StaleWatch
 import app.thematic.core.StallWindow
 import app.thematic.ui.PreviewClock
@@ -55,6 +56,29 @@ class HealthTest {
         // some screens might not hand the colour back faithfully: then the watch never fires at all
         val s = StaleWatch()
         repeat(200) { assertFalse(s.seen(31)) }
+    }
+
+    @Test fun slowDrawingIsLookedAtThenRepairedOnlyIfItLasts() {
+        val w = SlowWatch()
+        var t = 0L
+        fun run(seconds: Int, tookMs: Long): List<Int> {
+            val out = ArrayList<Int>()
+            repeat(seconds * 10) { t += 100_000_000L; val r = w.add(t, tookMs * 1_000_000L); if (r != 0) out += r }
+            return out
+        }
+        // quick frames, for as long as you like: nothing
+        assertTrue(run(120, 9).isEmpty())
+        // one bad stretch: a look, no repair
+        assertEquals(listOf(1), run(6, 120))
+        assertTrue(run(30, 9).isEmpty())
+        // bad for twenty seconds on end: a look, then a repair
+        assertEquals(listOf(1, 2), run(21, 120))
+    }
+
+    @Test fun aFewSlowFramesAmongQuickOnesAreNothing() {
+        val w = SlowWatch()
+        var t = 0L
+        repeat(3000) { i -> t += 33_000_000L; assertEquals(0, w.add(t, if (i % 5 == 0) 90_000_000L else 8_000_000L)) }
     }
 
     @Test fun keptLinesSurviveAndTheFileStaysSmall() {
