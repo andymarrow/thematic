@@ -1,0 +1,64 @@
+# Builds Floofs signed with the release key: the .aab for Google Play and the .apk for the website.
+# Run it from the Actions tab (Release → Run workflow), or push a tag like v0.9.0 to also publish
+# both files as a GitHub release. Needs four repository secrets; see RELEASING.md.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android 16 platform
+        run: sdkmanager "platforms;android-36"
+
+      - name: Key and settings
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FLOOFS_KEYSTORE_BASE64 }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::The FLOOFS_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/floofs-release.jks"
+          echo "FLOOFS_KEYSTORE=$RUNNER_TEMP/floofs-release.jks" >> "$GITHUB_ENV"
+          printf 'supabase.url=%s\nsupabase.anonKey=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > local.properties
+
+      - name: Build
+        env:
+          FLOOFS_KEYSTORE_PASSWORD: ${{ secrets.FLOOFS_KEYSTORE_PASSWORD }}
+        run: ./gradlew :app:bundleRelease :app:assembleRelease --no-daemon
+
+      - name: Name the files
+        run: |
+          v=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
+          cp app/build/outputs/bundle/release/app-release.aab "Floofs-$v.aab"
+          cp app/build/outputs/apk/release/app-release.apk "Floofs-$v.apk"
+          rm -f "$RUNNER_TEMP/floofs-release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: floofs
+          path: |
+            Floofs-*.aab
+            Floofs-*.apk
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" Floofs-*.aab Floofs-*.apk --title "Floofs ${GITHUB_REF_NAME#v}" --notes "Floofs-*.aab goes to Google Play; Floofs-*.apk goes on the website."

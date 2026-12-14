@@ -16,16 +16,25 @@ val localProps = Properties().apply {
 fun setting(name: String): String =
     (localProps.getProperty(name) ?: providers.gradleProperty(name).orNull ?: "").trim().replace("\"", "")
 
+// The release key: FLOOFS_KEYSTORE and FLOOFS_KEYSTORE_PASSWORD in the environment (what the
+// release workflow sets), or release.keystore and release.password in local.properties.
+val releaseKey: File? = (System.getenv("FLOOFS_KEYSTORE") ?: setting("release.keystore")).trim()
+    .takeIf { it.isNotEmpty() }
+    ?.let { File(it).takeIf { f -> f.isAbsolute } ?: rootProject.file(it) }
+    ?.takeIf { it.exists() }
+val releasePassword: String = System.getenv("FLOOFS_KEYSTORE_PASSWORD") ?: setting("release.password")
+val releaseAlias: String = System.getenv("FLOOFS_KEY_ALIAS") ?: setting("release.alias").ifEmpty { "floofs" }
+
 android {
     namespace = "app.thematic"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.thematic"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 19
-        versionName = "0.8.5"
+        targetSdk = 36
+        versionCode = 20
+        versionName = "0.9.0"
         vectorDrawables { useSupportLibrary = true }
         buildConfigField("String", "SUPABASE_URL", "\"${setting("supabase.url")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${setting("supabase.anonKey")}\"")
@@ -33,12 +42,19 @@ android {
 
     signingConfigs {
         // Test builds are signed with the shared debug key in the repo so every
-        // build can be installed over the previous one. Use a real key for release.
+        // build can be installed over the previous one. Never for anything people install.
         getByName("debug") {
             storeFile = rootProject.file("keystore/debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        // The release key is never in the repository (see RELEASING.md).
+        if (releaseKey != null) create("release") {
+            storeFile = releaseKey
+            storePassword = releasePassword
+            keyAlias = releaseAlias
+            keyPassword = releasePassword
         }
     }
 
@@ -47,7 +63,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKey != null) signingConfigs.getByName("release") else null
         }
         debug {
             signingConfig = signingConfigs.getByName("debug")
@@ -116,4 +132,13 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.44.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.44.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// A release that people install is never signed with the debug key, and never left unsigned.
+tasks.matching { it.name == "packageRelease" || it.name == "signReleaseBundle" }.configureEach {
+    doFirst {
+        if (releaseKey == null || releasePassword.isEmpty()) {
+            throw GradleException("No release key: set FLOOFS_KEYSTORE and FLOOFS_KEYSTORE_PASSWORD (see RELEASING.md).")
+        }
+    }
 }

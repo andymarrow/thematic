@@ -291,10 +291,10 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
                 }
                 SpacerH(6.dp)
                 StepRow("2", "Accessibility → Downloaded apps → Floofs → turn it on", "Open Accessibility") {
-                    go(app.thematic.system.KeepOn.settingsIntent(ctx))
+                    A11yConsent.open(ctx)
                 }
             } else {
-                StepRow("→", "Accessibility → Floofs → turn it on", "Open Accessibility") { go(app.thematic.system.KeepOn.settingsIntent(ctx)) }
+                StepRow("→", "Accessibility → Floofs → turn it on", "Open Accessibility") { A11yConsent.open(ctx) }
             }
         }
         PermCard(

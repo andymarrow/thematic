@@ -555,7 +555,7 @@ internal fun SwitchedOffCard() {
         }
         SpacerH(12.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ToyButton("Turn it back on", Modifier.weight(1f), leading = "↩") { go(KeepOn.settingsIntent(ctx)) }
+            ToyButton("Turn it back on", Modifier.weight(1f), leading = "↩") { A11yConsent.open(ctx) }
             SpacerW(10.dp)
             Box(Modifier.clip(Shapes.pill).squishy { KeepOn.forget() }.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text("I did it", style = Type.small, color = Ink.soft)

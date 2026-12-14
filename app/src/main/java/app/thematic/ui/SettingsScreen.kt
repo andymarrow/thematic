@@ -164,7 +164,7 @@ private fun PermissionsCard() {
     fun go(i: Intent) = try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {}
     Card {
         PermRow("🔑", "Accessibility", if (st.a11y) "Full mode: real icons, above the status bar" else "Needed to sit on your real battery, clock & icons", st.a11y) {
-            go(KeepOn.settingsIntent(ctx))
+            A11yConsent.open(ctx)
         }
         PermRow("🎈", "Display over other apps", "Backup mode when Accessibility is off", st.overlay) {
             go(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
