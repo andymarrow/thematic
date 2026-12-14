@@ -179,6 +179,47 @@ export const SUPABASE_URL = 'https://abcdefghijklmnop.supabase.co'
 export const SUPABASE_KEY = 'sb_publishable_xxxxxxxxxxxxxxxx'
 ```
 
+## Wishes, your inbox and the $4.99 pass
+
+One more file, [`extras.sql`](extras.sql). Run it after `collect.sql` and `battle.sql`, the same way as in Part 2.
+It adds the "Tell us" form, your inbox, and the record of who has unlocked everything.
+
+**Make yourself the admin.** In the SQL Editor run this once, with the email you signed in to Floofs with:
+
+```sql
+insert into private.admins select id from auth.users where email = 'you@example.com' on conflict do nothing;
+```
+
+Open Floofs, then **Settings**: an **Inbox** row appears. Every wish and message lands there. You can also give
+someone the pass for free by their @name.
+
+**Taking payments with Polar.**
+
+1. At [polar.sh](https://polar.sh) create an organization, then **Catalog → New Product**: name `Floofs`,
+   **One-time purchase**, fixed price **$4.99**.
+2. **Catalog → Checkout Links → New**: pick the product. Success URL:
+   `https://floofs-world.miheretab.space/thanks.html?checkout_id={CHECKOUT_ID}`. Copy the link it gives you.
+3. Make up a long random text (40 letters or more). This is the **hook key**. In the SQL Editor run:
+
+   ```sql
+   select private.set_hook_key('the long random text');
+   ```
+
+4. **Settings → Webhooks → Add Endpoint**: URL `https://floofs-world.miheretab.space/api/polar`, format **Raw**,
+   events **order.paid** and **order.refunded**. Copy its **secret**.
+5. In Vercel, on the website project, **Settings → Environment Variables**:
+   - `POLAR_WEBHOOK_SECRET`: the secret from step 4
+   - `FLOOFS_HOOK_KEY`: the same long random text as step 3
+   - `POLAR_PRODUCT_ID` (optional): the product's ID, so only this product unlocks Floofs
+
+   Then **Redeploy**.
+6. In the website repository open `app.json`, paste the checkout link from step 2 into `"checkout"` and set
+   `"selling": true`. Until then nothing in the app is locked.
+
+Never put the webhook secret or the hook key in a file in either repository.
+
+Try it first on [sandbox.polar.sh](https://sandbox.polar.sh) (a separate account) with the card `4242 4242 4242 4242`.
+
 ## Instagram and Facebook
 
 - **Instagram sign-in isn't possible.** Meta shut down the Instagram login for apps
