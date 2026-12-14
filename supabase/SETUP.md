@@ -67,7 +67,7 @@ Open a new tab.
    - **Finish**: tick that you agree to the Google API Services: User Data Policy. **Continue**, then **Create**.
 2. Left menu **Branding**. Under **Authorized domains** press **Add domain** and type your project's domain,
    for example `abcdefghijklmnop.supabase.co` (no `https://`, no slash at the end). Press **Save** at the bottom.
-   Don't upload a logo yet: a logo makes Google review the app first, which takes days.
+   A logo makes Google check the brand first, so add it later (4e).
 3. Left menu **Data Access**. Press **Add or remove scopes**, tick `.../auth/userinfo.email`,
    `.../auth/userinfo.profile` and `openid`, press **Update**, then **Save**.
 
@@ -87,9 +87,25 @@ Open a new tab.
 
 1. Left menu **Audience**, press **Publish app** and confirm. The status changes from Testing to In production.
    Floofs only asks for a name and an email, so Google doesn't need to review it.
-2. Google's sign-in page will say "to continue to abcdefghijklmnop.supabase.co". That's normal. To show
-   "Floofs" and a logo there instead, Google has to check the brand (it needs the website online with a
-   privacy page); do that later.
+2. Google's sign-in page will say "to continue to abcdefghijklmnop.supabase.co". That's normal, and sign-in works.
+
+### 4e. Show "Floofs" and the logo on Google's page (optional)
+
+Google only shows the name and logo after it checks the brand, which takes a few days. Sign-in keeps working meanwhile.
+
+1. Make sure the website is online with `privacy.html` and `terms.html`.
+2. In [Google Search Console](https://search.google.com/search-console), add the domain `miheretab.space`
+   (choose **Domain**), copy the TXT record it gives you into your domain's DNS settings, and press **Verify**.
+   Use the same Google account that owns the Cloud project.
+3. **Branding** in Google Auth Platform:
+   - **App logo**: the app icon as a 120×120 PNG (`assets/img/icon.svg` in the website, without the rounded corners).
+   - **Application home page**: `https://floofs-world.miheretab.space/`
+   - **Application privacy policy link**: `https://floofs-world.miheretab.space/privacy.html`
+   - **Application terms of service link**: `https://floofs-world.miheretab.space/terms.html`
+   - **Authorized domains**: `miheretab.space` and your `abcdefghijklmnop.supabase.co`
+   - **Developer contact information**: your email.
+   Press **Save**.
+4. **Verification Center** in the left menu: press **Verify branding** (or **Prepare for verification**) and submit.
 
 ## Part 5. Switch Google on in Supabase
 
