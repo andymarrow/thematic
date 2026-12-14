@@ -304,7 +304,9 @@ class InsightsTest {
         rule.onNodeWithTag("insights-list").performScrollToIndex(0)
         advance(600)
         tap("span-7")
-        settle { seen.any { it.startsWith("/rest/v1/rpc/insights_overview") && it.contains("\"span\":7") } }
+        // wait for the answer, not just the question
+        settle { has("vs the week before") }
+        assertTrue(seen.any { it.startsWith("/rest/v1/rpc/insights_overview") && it.contains("\"span\":7") })
         assertTrue(has("vs the week before"))
     }
 
