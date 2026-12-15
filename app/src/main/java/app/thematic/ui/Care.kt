@@ -92,6 +92,8 @@ fun CareScreen(onBrowse: () -> Unit) {
         }
     }
 
+    if (wideMac) { MacCare(members, states, goals, engines, progress, stats, onBrowse); return }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
         item {
             Row(Modifier.statusBarsPadding().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -182,6 +184,75 @@ private fun greeting(): String {
         in 12..17 -> "Afternoon check-in time."
         in 18..22 -> "Evening! Tuck them in happy."
         else -> "Up late? They are too."
+    }
+}
+
+/** Care on a Mac's wide window: the streak, today's goals and the totals on the left; the squad on the right. */
+@Composable
+private fun MacCare(
+    members: List<Member>, states: Map<String, CareState>, goals: List<Goal>, engines: List<Pair<Member, Engine>>,
+    progress: app.thematic.core.Progress, stats: app.thematic.core.Stats, onBrowse: () -> Unit,
+) {
+    val nav = LocalNav.current
+    WidePage("Care", greeting(), actions = {
+        XpChip(states.values.sumOf { it.xp })
+        Spacer(Modifier.width(8.dp))
+        StreakChip()
+    }) {
+        if (members.isEmpty()) { ToyButton("Find your first squad", Modifier.width(360.dp), leading = "🎨", onClick = onBrowse); return@WidePage }
+        val urgent = members.mapNotNull { m -> states[m.id]?.let { s -> s.mostUrgent()?.takeIf { it != Need.FIT || s.weight >= 40f }?.let { Triple(m, s, it) } } }
+            .minByOrNull { (_, s, n) -> if (n == Need.FIT) 50f else s.value(n) }
+        if (urgent != null) {
+            val (m, s, n) = urgent
+            Nudge(m, s, n) { nav.navigate("care/${m.id}?mode=${n.name}") }
+            SpacerH(20.dp)
+        }
+        WideRow {
+            WideCol(1f) {
+                StreakCard(progress)
+                if (goals.isNotEmpty()) GoalsCard(goals, progress.goalProgress, progress.goalDone)
+                Column {
+                    SectionTitle("Together so far")
+                    SpacerH(10.dp)
+                    val days = ((System.currentTimeMillis() - stats.since) / 86_400_000L).toInt() + 1
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Stat("🤗", max(stats.pets, states.values.sumOf { it.count("pats") }), "pats", Ink.peach, Modifier.weight(1f))
+                        Stat("🍓", states.values.sumOf { it.count("feeds") }, "snacks", Ink.sun, Modifier.weight(1f))
+                        Stat("🧼", states.values.sumOf { it.count("washes") }, "baths", Ink.sky, Modifier.weight(1f))
+                    }
+                    SpacerH(10.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Stat("💌", stats.notifications, "deliveries", Ink.mint, Modifier.weight(1f))
+                        Stat("🏆", progress.best, "best streak", Ink.lilac, Modifier.weight(1f))
+                        Stat("📅", days, if (days == 1) "day" else "days", Ink.accent.copy(alpha = 0.5f), Modifier.weight(1f))
+                    }
+                }
+            }
+            WideCol(1.35f) {
+                Column {
+                    SectionTitle("Your squad", sub = "Click a friend to look after them")
+                    SpacerH(12.dp)
+                    for (row in engines.chunked(3)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { (m, e) -> FriendTile(m, e, states[m.id] ?: CareState(), Modifier.weight(1f)) { nav.navigate("care/${m.id}") } }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                        SpacerH(12.dp)
+                    }
+                }
+                val hungry = members.filter { (states[it.id]?.food ?: 100f) < 45f }
+                if (hungry.isNotEmpty()) ToyButton(
+                    if (hungry.size == members.size) "Snack time for everyone" else "Snack for the hungry ones",
+                    Modifier.fillMaxWidth(), color = Ink.sun, textColor = Ink.onSun, leading = "🍓",
+                ) {
+                    hungry.forEach { m ->
+                        val sn = Snack.menu(m.look.species).first()
+                        Care.feed(m, sn)
+                        engines.firstOrNull { it.first.id == m.id }?.second?.let { e -> e.pets.firstOrNull()?.let { p -> e.serve(p, sn.prop) } }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1,5 +1,8 @@
 package app.thematic.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -87,6 +90,103 @@ fun PackDetail(packId: String) {
     val co = rememberCoroutineScope()
     // the preview phone shows exactly the size they'll be on your real phone
     androidx.compose.runtime.SideEffect { rig.engine.config = rig.engine.config.copy(scale = settings.scale) }
+
+    // the buttons: wear the pack, or add them to whoever is out already
+    val ctas: @Composable () -> Unit = {
+        fun moveIn() {
+            confetti = System.nanoTime()
+            rig.engine.pets.forEach { p -> rig.engine.confetti(p); p.setAct(app.thematic.engine.Act.CELEBRATE, 2f) }
+            co.launch {
+                delay(900)
+                startHost(ctx) { nav.navigate("setup") }
+            }
+        }
+        if (canAdd) {
+            Text(
+                "＋ Add to my squad",
+                style = Type.button, color = Ink.accentText, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(Shapes.pill).background(Ink.card).border(1.5.dp, Ink.line, Shapes.pill)
+                    .squishy {
+                        if (Unlock.need(open && out.size < app.thematic.net.Pass.friendsMax)) { Store.addToSquad(coming.map { it.id }); moveIn() }
+                    }.padding(vertical = 14.dp).testTag("add-to-squad"),
+            )
+            SpacerH(10.dp)
+        }
+        ToyButton(
+            when {
+                wearing -> "Wearing it ✓  Tap to replay"
+                !open -> "Unlock this pack"
+                coming.size == pack.members.size -> "Wear this pack"
+                coming.size == 1 -> "Wear just ${coming[0].name}"
+                else -> "Wear these ${coming.size}"
+            },
+            Modifier.fillMaxWidth().testTag("wear"),
+            color = if (wearing) Ink.strong else Ink.accent,
+            textColor = if (wearing) Ink.onStrong else Ink.onAccent,
+            leading = if (wearing || !open) null else "✨",
+        ) {
+            if (wearing || Unlock.need(open && coming.size <= maxOf(app.thematic.net.Pass.friendsMax, 1))) {
+                Store.wearPack(pack.id, chosen.toSet())
+                moveIn()
+            }
+        }
+    }
+
+    if (wideMac) {
+        Box(Modifier.fillMaxSize().background(Ink.cream)) {
+            Row(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 24.dp).testTag("pack-page"), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                // the pack's box, and its friends live on a Mac as big as the column
+                Column(Modifier.weight(1.4f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    MacPackHead(pack)
+                    SpacerH(18.dp)
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) { MacScreenPreview(rig, Modifier, maxWidth, interactive = true) }
+                    SpacerH(10.dp)
+                    Text("Try it! Click, double-click, drag and throw them.", style = Type.small, color = Ink.soft)
+                }
+                // who comes, how big, what they do; the buttons stay in view at the bottom
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                        Column {
+                            SectionTitle("Meet the gang", sub = "Click the tick to choose who comes")
+                            SpacerH(12.dp)
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                pack.members.forEachIndexed { i, m ->
+                                    MemberCard(pack, m, i, picked = m.id in chosen) {
+                                        chosen = if (m.id in chosen) (chosen - m.id).ifEmpty { chosen } else pack.members.map { it.id }.filter { it in chosen || it == m.id }
+                                    }
+                                }
+                            }
+                        }
+                        Column {
+                            SectionTitle("How big?", sub = "Live in the preview, and on your Mac")
+                            SpacerH(10.dp)
+                            SizePicker(settings.scale) { v -> Store.update { it.copy(scale = v) } }
+                        }
+                        Column {
+                            SectionTitle("Make something happen", sub = "Every reaction they do on your Mac")
+                            SpacerH(12.dp)
+                            EventSimulator(rig)
+                        }
+                        Column {
+                            SectionTitle("Moves", sub = "Switch off anything you don't want them doing")
+                            SpacerH(10.dp)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                itemsIndexed(MOVES, key = { _, mv -> mv.act.name }) { i, mv ->
+                                    MoveCard(pack, pack.members[i % pack.members.size], mv, enabled = mv.act !in settings.disabled) { on ->
+                                        Store.update { st -> st.copy(disabled = if (on) st.disabled - mv.act else st.disabled + mv.act) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SpacerH(16.dp)
+                    ctas()
+                }
+            }
+            ConfettiBurst(confetti, Modifier.fillMaxSize())
+        }
+        return
+    }
 
     Box(Modifier.fillMaxSize().background(Ink.cream)) {
         LazyColumn(Modifier.fillMaxSize().testTag("pack-page"), contentPadding = PaddingValues(bottom = 130.dp)) {
@@ -209,46 +309,45 @@ fun PackDetail(packId: String) {
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Ink.cream.copy(alpha = 0f), Ink.cream, Ink.cream)))
                 .navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 14.dp),
-        ) {
-            fun moveIn() {
-                confetti = System.nanoTime()
-                rig.engine.pets.forEach { p -> rig.engine.confetti(p); p.setAct(app.thematic.engine.Act.CELEBRATE, 2f) }
-                co.launch {
-                    delay(900)
-                    startHost(ctx) { nav.navigate("setup") }
+        ) { ctas() }
+        ConfettiBurst(confetti, Modifier.fillMaxSize())
+    }
+}
+
+/** The pack's box on a Mac: its colour and pattern, number, name and the way back. */
+@Composable
+private fun MacPackHead(pack: Pack) {
+    val nav = LocalNav.current
+    val mat = materialOf(Themes.current)
+    val density = LocalDensity.current.density
+    val pattern = remember(Themes.current, pack.id) { boxColors(mat, Color(pack.color), density, pack.isNew).pattern }
+    val no = Packs.all.indexOf(pack) + 1
+    Box(Modifier.fillMaxWidth().themedEdge(Shapes.r(30)).clip(Shapes.r(30)).background(pack.bg()).drawBehind { pattern?.let { drawRect(it) } }) {
+        Text(
+            "%02d".format(no), maxLines = 1,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 22.dp).clearAndSetSemantics {},
+            style = androidx.compose.ui.text.TextStyle(fontFamily = Anton, fontSize = 110.sp, lineHeight = 110.sp, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(2f * density)),
+            color = pack.fg().copy(alpha = 0.14f),
+        )
+        Row(Modifier.padding(22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).themedEdge(if (Themes.current.pillRound) CircleShape else Shapes.pill).clip(if (Themes.current.pillRound) CircleShape else Shapes.pill)
+                    .background(if (Ink.dark) Ink.card else Color.White.copy(alpha = 0.85f)).squishy { nav.popBackStack() },
+                contentAlignment = Alignment.Center,
+            ) { Text("←", style = Type.h2, color = Ink.ink) }
+            SpacerW(18.dp)
+            Column {
+                val tagBg = if (Ink.dark) Color(pack.color).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.9f)
+                val tagFg = if (Ink.dark) Ink.ink else Ink.onPack
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StyleLabel(pack, mat)
+                    Tag("NO.%02d · ${pack.members.size} FRIENDS".format(no), tagBg, tagFg)
                 }
-            }
-            if (canAdd) {
-                Text(
-                    "＋ Add to my squad",
-                    style = Type.button, color = Ink.accentText, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clip(Shapes.pill).background(Ink.card).border(1.5.dp, Ink.line, Shapes.pill)
-                        .squishy {
-                            if (Unlock.need(open && out.size < app.thematic.net.Pass.friendsMax)) { Store.addToSquad(coming.map { it.id }); moveIn() }
-                        }.padding(vertical = 14.dp).testTag("add-to-squad"),
-                )
-                SpacerH(10.dp)
-            }
-            ToyButton(
-                when {
-                    wearing -> "Wearing it ✓  Tap to replay"
-                    !open -> "Unlock this pack"
-                    coming.size == pack.members.size -> "Wear this pack"
-                    coming.size == 1 -> "Wear just ${coming[0].name}"
-                    else -> "Wear these ${coming.size}"
-                },
-                Modifier.fillMaxWidth().testTag("wear"),
-                color = if (wearing) Ink.strong else Ink.accent,
-                textColor = if (wearing) Ink.onStrong else Ink.onAccent,
-                leading = if (wearing || !open) null else "✨",
-            ) {
-                if (wearing || Unlock.need(open && coming.size <= maxOf(app.thematic.net.Pass.friendsMax, 1))) {
-                    Store.wearPack(pack.id, chosen.toSet())
-                    moveIn()
-                }
+                SpacerH(6.dp)
+                Text(hd(pack.name), style = Type.hero, color = pack.fg())
+                Text(pack.tagline, style = Type.body, color = Ink.readable(pack.fg().copy(alpha = 0.8f), pack.bg(), 3.2f))
             }
         }
-        ConfettiBurst(confetti, Modifier.fillMaxSize())
     }
 }
 

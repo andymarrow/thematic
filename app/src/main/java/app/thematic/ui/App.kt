@@ -286,13 +286,17 @@ private fun SideBar(items: List<Tabs.Item>, selId: String, onSelect: (String) ->
     }
 }
 
+/** Pages that lay themselves out across a Mac's wide window (see Wide.kt). */
+private val MAC_WIDE = setOf("tab-packs", "tab-squad", "tab-care", "tab-settings", "pack")
+
 /** A whole screen, named so the stress tests can find it and check it's solid and in place. */
 @Composable
 private fun Page(name: String, full: Boolean = false, content: @Composable () -> Unit) {
     // solid: a page sliding over another never shows the one underneath through it
     Box(Modifier.fillMaxSize().background(Ink.cream).testTag(name), contentAlignment = Alignment.TopCenter) {
-        // on a wide window a page sits in a calm column; on a phone it's the whole screen, as before
-        if (full || !LocalWide.current) content()
+        // on a wide window a page sits in a calm column; on a phone it's the whole screen, as before;
+        // on a Mac the pages with a wide layout of their own (Wide.kt) get the whole width
+        if (full || !LocalWide.current || (IS_MAC && name in MAC_WIDE)) content()
         else Box(Modifier.widthIn(max = COLUMN).fillMaxHeight()) { content() }
     }
 }

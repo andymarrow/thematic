@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -71,6 +75,12 @@ fun SquadScreen(onBrowse: () -> Unit) {
     var perms by remember { mutableStateOf(permState(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { perms = permState(ctx) }
     var picking by remember { mutableStateOf(false) }
+
+    if (wideMac) {
+        MacSquad(settings, running, mode, perms.a11y, onBrowse) { if (Unlock.need(settings.squad.size < app.thematic.net.Pass.friendsMax)) picking = true }
+        if (picking) MemberPicker(onDismiss = { picking = false })
+        return
+    }
 
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding().testTag("squad-page"), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
         item {
@@ -164,6 +174,96 @@ fun SquadScreen(onBrowse: () -> Unit) {
         }
     }
     if (picking) MemberPicker(onDismiss = { picking = false })
+}
+
+/**
+ * My squad on a Mac's wide window: the whole desk, live and big, on the left (it stays put); the gang on the
+ * right, scrolling on its own.
+ */
+@Composable
+private fun MacSquad(settings: Settings, running: Boolean, mode: String?, a11y: Boolean, onBrowse: () -> Unit, onAdd: () -> Unit) {
+    val ctx = LocalContext.current
+    val nav = LocalNav.current
+    WidePage("My squad", scroll = false, actions = {
+        Row(
+            Modifier.width(420.dp).themedEdge(Shapes.r(22), emphasis = settings.live).clip(Shapes.r(22))
+                .background(if (settings.live) Ink.strong else Ink.card).border(2.dp, if (settings.live) Ink.strong else Ink.line, Shapes.r(22))
+                .togglesWith(settings.live) { on -> flipLive(ctx, on) { nav.navigate("setup") } }.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(if (settings.live) "Out on your Mac" else "Hiding in the app", style = Type.h3, color = if (settings.live) Ink.onStrong else Ink.ink)
+                Text(
+                    when {
+                        !settings.live -> "Flip the switch to let them out"
+                        mode == "accessibility" -> "On your Dock, menu bar and windows"
+                        mode == "overlay" -> "On your windows for now"
+                        else -> "Waiting for permission…"
+                    },
+                    style = Type.small, color = if (settings.live) Ink.onStrongAccent else Ink.soft,
+                )
+            }
+            Toggle(settings.live, Ink.mint, interactive = false) { on -> flipLive(ctx, on) { nav.navigate("setup") } }
+        }
+    }) {
+        if (!a11y) {
+            Row(
+                Modifier.fillMaxWidth().clip(Shapes.r(18)).background(Ink.accent.copy(alpha = 0.12f)).squishy { nav.navigate("setup") }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("🔑", style = Type.h3); SpacerW(10.dp)
+                Text("Turn on Accessibility so they can find your Dock, menu bar and clock", style = Type.body, color = Ink.ink, modifier = Modifier.weight(1f))
+                Text("→", style = Type.h3, color = Ink.accent)
+            }
+            SpacerH(18.dp)
+        }
+        if (settings.squad.isEmpty()) { EmptySquad(onBrowse); return@WidePage }
+        WideRow(Modifier.weight(1f)) {
+            WideCol(1.35f, Modifier.fillMaxHeight().verticalScroll(rememberScrollState())) {
+                MacDesk(settings)
+                TestCard(running)
+            }
+            WideCol(1f, Modifier.fillMaxHeight().verticalScroll(rememberScrollState())) {
+                Column {
+                    SectionTitle("The gang", sub = "Up to ${app.thematic.net.Pass.friendsMax} friends")
+                    SpacerH(12.dp)
+                    if (settings.atHome == app.thematic.engine.AtHome.FREE) { FreeRoamNote(); SpacerH(10.dp) }
+                    for (slot in settings.squad) {
+                        val m = slot.member ?: continue
+                        key(slot.memberId) { SlotCard(m, slot, settings.squad) }
+                        SpacerH(10.dp)
+                    }
+                    if (settings.squad.size < Store.SQUAD_MAX) {
+                        Box(
+                            Modifier.fillMaxWidth().height(60.dp).clip(Shapes.r(20)).border(2.dp, Ink.faint, Shapes.r(20))
+                                .squishy(onClick = onAdd).testTag("add-friend"),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("＋  Add a friend from any pack", style = Type.h3, color = Ink.soft) }
+                    }
+                }
+                SizeCard(settings)
+            }
+        }
+    }
+}
+
+/** The squad on a pretend Mac as wide as its column: menu bar, notch, windows and Dock. */
+@Composable
+private fun MacDesk(settings: Settings) {
+    val squad = settings.squad.mapNotNull { s -> s.member?.let { it to s.spot } }
+    val rig = rememberPreviewRig(
+        "squad-desk", squad,
+        if (Ink.dark) 0xFF2A3350.toInt() else 0xFFFFD6E8.toInt(),
+        if (Ink.dark) 0xFF141A2A.toInt() else 0xFFB8C6FF.toInt(),
+    )
+    androidx.compose.runtime.SideEffect {
+        rig.engine.config = rig.engine.config.copy(scale = settings.scale, homeApps = settings.engineConfig().homeApps)
+        rig.engine.setSizes(settings.squad.associate { it.memberId to it.size })
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().testTag("squad-strip")) {
+        MacScreenPreview(rig, Modifier, maxWidth, interactive = true)
+    }
 }
 
 /** The whole squad on a little live phone: change a spot below and watch them hop over. */

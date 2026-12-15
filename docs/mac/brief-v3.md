@@ -36,3 +36,17 @@ Contact sheets of everything looked at are kept with the session notes, not in t
 
 Flat: no gradients, glows, coloured shadows, floating or tilted things, no confetti. Little text. Every theme
 works (Sweet, Arcade, Street, Paper; Paper's hard outlines apply to the tabs). The phone is unchanged.
+
+## v3.1: use the width (after the owner tried the den)
+
+The owner: the pages still think vertically, you scroll a lot and everything feels squashed and small; think like a
+senior Mac designer and research the best Mac apps. Researched on Dribbble ("macos app", "mac app settings",
+"macos widgets bento", "desktop app dashboard playful", "game collection desktop app") and Pinterest
+("macos app ui design").
+
+| Reference | Principle taken | Where it is used |
+|---|---|---|
+| macOS widget boards and bento dashboards on Dribbble | Tiles of different sizes side by side fill the width; most of a page is in view at once. | Every wide page is columns of the phone's cards (`ui/Wide.kt`). |
+| Mac settings shots (System Settings-like panes, theme pickers as big picture tiles) | Switches in a narrow column, big visual pickers in a wide one. | Settings: switches, permissions, size, behaviour left; looks and outfits right. |
+| Finder, Mail and the game hub "Leaderboard / Customize" shot | List and detail side by side: the picture stays while the list scrolls. | My squad: a big live Mac on the left, the gang scrolling on the right. A pack: its box and live Mac left, gang, size, moves and buttons right. |
+| Game collection hubs | A grid as wide as the window. | Packs: four to a row, title and quiz side by side. Care: squad three to a row next to the streak and goals. |

@@ -49,8 +49,7 @@ import app.thematic.system.OverlayService
 fun SettingsScreen() {
     val s by Store.settings.collectAsState()
     val mode by Store.overlayMode.collectAsState()
-    val ctx = LocalContext.current
-    val nav = LocalNav.current
+    if (wideMac) { MacSettings(s, mode); return }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 130.dp)) {
         item {
             Column(Modifier.padding(top = 18.dp)) {
@@ -59,26 +58,7 @@ fun SettingsScreen() {
                 SpacerH(16.dp)
             }
             // the master switch, so it's never more than one tab away
-            Row(
-                Modifier.fillMaxWidth().themedEdge(Shapes.r(26), emphasis = s.live).clip(Shapes.r(26)).background(if (s.live) Ink.strong else Ink.card)
-                    .border(2.dp, if (s.live) Ink.strong else Ink.line, Shapes.r(26))
-                    .togglesWith(s.live) { on -> flipLive(ctx, on) { nav.navigate("setup") } }.padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (s.live) "Squad is out" else "Squad is resting", style = Type.h3, color = if (s.live) Ink.onStrong else Ink.ink)
-                    Text(
-                        when {
-                            !s.live -> onMac("Flip to let them onto your phone", "Flip to let them onto your Mac")
-                            mode == "accessibility" -> "Full mode"
-                            mode == "overlay" -> onMac("Backup mode · see Permissions below", "On your windows · see Permissions below")
-                            else -> "Waiting for permission…"
-                        },
-                        style = Type.small, color = if (s.live) Ink.onStrongAccent else Ink.soft,
-                    )
-                }
-                Toggle(s.live, Ink.mint, interactive = false) { on -> flipLive(ctx, on) { nav.navigate("setup") } }
-            }
+            LiveSwitch(s, mode)
             if (app.thematic.net.Pass.newer != null) { SpacerH(12.dp); UpdateRow() }
             if (app.thematic.net.Supa.ready) {
                 if (app.thematic.net.Pass.on || app.thematic.net.Pass.selling) { SpacerH(12.dp); PassCard() }
@@ -126,6 +106,58 @@ fun SettingsScreen() {
             DebugCard(mode)
             SpacerH(12.dp)
             AboutCard()
+        }
+    }
+}
+
+@Composable
+private fun LiveSwitch(s: Settings, mode: String?) {
+    val ctx = LocalContext.current
+    val nav = LocalNav.current
+    Row(
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(26), emphasis = s.live).clip(Shapes.r(26)).background(if (s.live) Ink.strong else Ink.card)
+            .border(2.dp, if (s.live) Ink.strong else Ink.line, Shapes.r(26))
+            .togglesWith(s.live) { on -> flipLive(ctx, on) { nav.navigate("setup") } }.padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(if (s.live) "Squad is out" else "Squad is resting", style = Type.h3, color = if (s.live) Ink.onStrong else Ink.ink)
+            Text(
+                when {
+                    !s.live -> onMac("Flip to let them onto your phone", "Flip to let them onto your Mac")
+                    mode == "accessibility" -> "Full mode"
+                    mode == "overlay" -> onMac("Backup mode · see Permissions below", "On your windows · see Permissions below")
+                    else -> "Waiting for permission…"
+                },
+                style = Type.small, color = if (s.live) Ink.onStrongAccent else Ink.soft,
+            )
+        }
+        Toggle(s.live, Ink.mint, interactive = false) { on -> flipLive(ctx, on) { nav.navigate("setup") } }
+    }
+}
+
+/** Settings on a Mac's wide window: switches and permissions on the left, the big visual pickers on the right. */
+@Composable
+private fun MacSettings(s: Settings, mode: String?) {
+    WidePage("Settings", "How the app looks, what your squad wears and how they behave.") {
+        WideRow {
+            WideCol(1f) {
+                LiveSwitch(s, mode)
+                PermissionsCard()
+                if (app.thematic.net.Pass.newer != null) UpdateRow()
+                if (app.thematic.net.Supa.ready) {
+                    if (app.thematic.net.Pass.on || app.thematic.net.Pass.selling) PassCard()
+                    WishRow()
+                }
+                if (app.thematic.net.Pass.admin) { InboxRow(); InsightsRow() }
+                SizeCard(s)
+                BehaviourCard(s)
+                if (app.thematic.net.Account.available) AccountCard()
+            }
+            WideCol(1.35f) {
+                LookCard(s)
+                WardrobeCard(s)
+            }
         }
     }
 }

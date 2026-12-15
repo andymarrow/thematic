@@ -110,15 +110,28 @@ fun Gallery() {
     // cards are simply there, so nothing ever bounces about under your thumb
     var introDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(1200); introDone = true }
+    // a Mac's wide window: four packs to a row, the title and the quiz side by side
+    val wide = wideMac
     LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Fixed(if (IS_MAC) 3 else 2),
+        columns = StaggeredGridCells.Fixed(if (wide) 4 else 2),
         state = grid,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 120.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = if (wide) PaddingValues(start = 36.dp, end = 36.dp, bottom = 40.dp) else PaddingValues(start = 14.dp, end = 14.dp, bottom = 120.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (wide) 18.dp else 12.dp),
         verticalItemSpacing = 8.dp,
     ) {
-        item(span = StaggeredGridItemSpan.FullLine) {
+        if (wide) item(span = StaggeredGridItemSpan.FullLine) {
+            Row(Modifier.padding(top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 28.dp)) {
+                    Text(hd("Who's moving into your Mac?"), style = Type.hero, color = Ink.ink)
+                    SpacerH(6.dp)
+                    Text("Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock.", style = Type.body, color = Ink.soft)
+                    if (settings.packId != null && settings.squad.isNotEmpty()) { SpacerH(12.dp); LiveCard(settings.packId!!) }
+                }
+                SoulBanner(Modifier.width(440.dp))
+            }
+        }
+        if (!wide) item(span = StaggeredGridItemSpan.FullLine) {
             Column(Modifier.statusBarsPadding().padding(top = 18.dp, start = 6.dp, end = 6.dp)) {
                 // the Mac's den already says floofs, in big letters, right above
                 if (!IS_MAC) {
