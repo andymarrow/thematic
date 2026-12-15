@@ -202,7 +202,7 @@ begin
   if give then
     if u is not null then
       insert into private.passes (id, source, ref) values (u, 'polar', left(bought, 80))
-      on conflict (id) do update set ended_at = null, ref = excluded.ref;
+      on conflict (id) do update set ended_at = null, source = 'polar', ref = excluded.ref;
       return jsonb_build_object('ok', true, 'how', 'given');
     elsif e is not null then
       insert into private.passes_waiting (email, ref) values (e, left(bought, 80))
