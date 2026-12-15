@@ -8,3 +8,9 @@ fun androidx.compose.ui.graphics.Canvas.asAndroid(): android.graphics.Canvas = a
 
 /** The phone's `arguments?.getString(key)` on a page's navigation arguments. */
 fun androidx.savedstate.SavedState.getString(key: String): String? = read { getStringOrNull(key) }
+
+/** This copy runs on a Mac. */
+const val IS_MAC = true
+
+/** The words for this device: the Mac's. */
+fun onMac(@Suppress("UNUSED_PARAMETER") phone: String, mac: String): String = mac

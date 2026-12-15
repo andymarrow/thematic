@@ -92,7 +92,7 @@ fun Onboarding(onDone: () -> Unit) {
         ) { p ->
             when (p) {
                 0 -> ThemePickerPage { page = 1 }
-                1 -> Welcome { page = 2 }
+                1 -> Welcome { page = if (IS_MAC) 3 else 2 }
                 2 -> DeviceScan { Store.update { it.copy(deviceScanned = true) }; page = 3 }
                 else -> Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     PermissionsPage(Modifier.weight(1f))
@@ -130,9 +130,9 @@ private fun Welcome(next: () -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 40.dp)) {
             Text("hi from", style = Type.h3, color = Ink.accentText)
-            Text(hd("your phone's new\ntiny roommates"), style = Type.hero, color = Ink.ink)
+            Text(hd(onMac("your phone's new\ntiny roommates", "your Mac's new\ntiny roommates")), style = Type.hero, color = Ink.ink)
             SpacerH(12.dp)
-            Text("Animated characters that hang off your battery, nap on the clock, carry your notifications and sit on your apps. They notice what you do, and they react.", style = Type.body, color = Ink.soft)
+            Text(onMac("Animated characters that hang off your battery, nap on the clock, carry your notifications and sit on your apps. They notice what you do, and they react.", "Animated characters that hang off your menu bar, nap by the clock, ride your windows and sit on your Dock. They notice what you do, and they react."), style = Type.body, color = Ink.soft)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             EngineView(
@@ -275,6 +275,23 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { st = permState(ctx) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { st = permState(ctx) }
     fun go(i: Intent) = try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {}
+    if (IS_MAC) {
+        // a Mac asks once: let them see where the Dock, the menu bar and the clock are
+        LaunchedEffect(st.a11y) { while (!st.a11y) { kotlinx.coroutines.delay(1500); st = permState(ctx) } }
+        Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            SpacerH(40.dp)
+            Text(hd("Let them find\ntheir way around"), style = Type.h1, color = Ink.ink)
+            SpacerH(18.dp)
+            PermCard(
+                "🔑", "Accessibility", "So they can sit on your Dock, hang off your menu bar and nap by the clock. Nothing is stored or sent anywhere.",
+                done = st.a11y, required = false,
+            ) {
+                StepRow("→", "Privacy & Security → Accessibility → Floofs → turn it on", "Allow") { A11yConsent.open(ctx) }
+            }
+            SpacerH(18.dp)
+        }
+        return
+    }
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
         SpacerH(40.dp)
         Text(hd("Let them out\nof the app"), style = Type.h1, color = Ink.ink)

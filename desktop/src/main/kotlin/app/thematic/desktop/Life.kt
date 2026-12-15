@@ -53,26 +53,48 @@ class Life(private val dpScale: Float = 1f) {
 
     /** Tucked away for a while (from the menu). */
     var hidden = false
-        set(v) {
-            if (field == v) return
-            field = v
-            world.hideAll = v || desk?.fullScreen == true
-            world.version++
-        }
+        set(v) { if (field != v) { field = v; refreshHidden() } }
+
+    /** Out on the desktop at all (the app's own on/off, shared with the phone's settings). */
+    var live = true
+        set(v) { if (field != v) { field = v; refreshHidden() } }
+
+    private fun refreshHidden() {
+        world.hideAll = hidden || !live || desk?.fullScreen == true
+        world.version++
+    }
 
     var size: Float = 1.5f
         set(v) { field = v; engine.config = engine.config.copy(scale = v) }
 
     fun setSquad(members: List<Member>) {
-        engine.setSquad(members.map { it to spotOnMac(it) })
+        engine.setSquad(members.map { it to spotOnMac(it.spot) })
+    }
+
+    private var applied: app.thematic.core.Settings? = null
+
+    /** The app's settings (the same ones the phone keeps): who is out, their sizes, what they may do. */
+    fun apply(s: app.thematic.core.Settings) {
+        val old = applied
+        applied = s
+        size = MAC_SCALE * s.scale
+        engine.config = s.engineConfig().copy(scale = size, inApps = InApps.FOLLOW, atHome = AtHome.SPOTS, roomy = true)
+        if (old == null || old.squad != s.squad || engine.pets.isEmpty()) {
+            for (p in engine.pets) app.thematic.core.Store.saveNeeds(p.id, p.hunger, p.energy, p.joy)
+            engine.setSizes(s.squad.associate { it.memberId to it.size })
+            engine.setSquad(s.squad.mapNotNull { sl -> sl.member?.let { it to spotOnMac(sl.spot) } })
+            for (p in engine.pets) { val n = app.thematic.core.Store.needs(p.id); p.hunger = n[0]; p.energy = n[1]; p.joy = n[2] }
+        }
+        live = s.live
+        world.version++
     }
 
     /**
      * Where someone lives on a Mac: the phone's battery, Wi-Fi, clock and camera friends keep their spots. Everyone
      * else roams: a big screen is for exploring (the Dock's icons are one of the places they visit).
      */
-    private fun spotOnMac(m: Member): Spot = when (m.spot) {
-        Spot.BATTERY, Spot.SIGNAL, Spot.CLOCK -> m.spot
+    private fun spotOnMac(spot: Spot): Spot = when (spot) {
+        Spot.BATTERY, Spot.SIGNAL, Spot.CLOCK -> spot
         Spot.CAMERA -> if (desk?.notch != null) Spot.CAMERA else Spot.ROAM
         Spot.APPS, Spot.NOTIFICATIONS, Spot.ROAM -> Spot.ROAM
     }
@@ -82,9 +104,9 @@ class Life(private val dpScale: Float = 1f) {
         val before = desk
         if (!DeskMap.sameLayout(before, d)) {
             DeskMap.apply(d, world, dpScale)
-            world.hideAll = d.fullScreen || hidden
+            world.hideAll = d.fullScreen || hidden || !live
             world.version++
-            if (before?.notch != d.notch) engine.pets.forEach { it.spot = spotOnMac(it.member) }
+            if (before?.notch != d.notch) applied?.let { s -> engine.pets.forEach { p -> s.squad.firstOrNull { it.memberId == p.id }?.let { p.spot = spotOnMac(it.spot) } } }
         }
         desk = d
         engine.setShelves(DeskMap.shelfAnchors(d), dt.coerceAtLeast(1f / 120f))
@@ -174,6 +196,8 @@ class Life(private val dpScale: Float = 1f) {
 
     companion object {
         const val CALM_STEP = 1f / 30f
+        /** The floofs on a Mac screen, compared with the phone's size for the same setting. */
+        const val MAC_SCALE = 1.5f
 
         private val macApps = mapOf(
             "safari" to AppCategory.BROWSER, "google chrome" to AppCategory.BROWSER, "firefox" to AppCategory.BROWSER,

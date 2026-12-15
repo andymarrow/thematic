@@ -33,6 +33,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -75,6 +80,11 @@ private val slide = tween<IntOffset>(SLIDE_MS, easing = FastOutSlowInEasing)
  * waits: tapping three things during a slide goes to the last of them.
  */
 @Stable
+/** A wide window (a computer or a big tablet): tabs move to a sidebar and pages sit in a calm column. */
+val LocalWide = staticCompositionLocalOf { false }
+private val WIDE = 760.dp
+private val COLUMN = 640.dp
+
 class Nav(val controller: NavHostController) {
     /** A page is sliding in or out right now. */
     internal var moving by mutableStateOf(false)
@@ -115,8 +125,10 @@ fun App() {
         else nav.navigate(r) { popUpTo("main"); launchSingleTop = true }
     }
     var sharing by remember { mutableStateOf<app.thematic.share.ShareCard?>(null) }
-    CompositionLocalProvider(LocalNav provides nav, LocalApps provides apps, LocalShare provides { sharing = it }) {
-      Box(Modifier.fillMaxSize()) {
+    var wide by remember { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    CompositionLocalProvider(LocalNav provides nav, LocalApps provides apps, LocalShare provides { sharing = it }, LocalWide provides wide) {
+      Box(Modifier.fillMaxSize().onSizeChanged { wide = with(density) { it.width.toDp() } >= WIDE }) {
         NavHost(
             controller, startDestination = start,
             modifier = Modifier.fillMaxSize().background(Ink.cream),
@@ -127,7 +139,7 @@ fun App() {
         ) {
             composable("onboard") { Page("onboard") { Onboarding(onDone = { nav.navigate("main") { popUpTo("onboard") { inclusive = true } } }) } }
             composable("setup") { Page("setup") { SetupScreen(onDone = { nav.popBackStack() }) } }
-            composable("main") { Page("main") { MainTabs() } }
+            composable("main") { Page("main", full = true) { MainTabs() } }
             composable("pack/{id}") { e -> Page("pack") { PackDetail(e.arguments?.getString("id") ?: "midnight") } }
             composable(
                 "care/{id}?mode={mode}",
@@ -199,30 +211,68 @@ private fun MainTabs() {
     // each tab keeps where you were in it (scroll position and so on) while you look at another
     val keep = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize()) {
-        // straight to the tab: no cross-fade that could ever be caught halfway
-        key(tab) {
-            keep.SaveableStateProvider(tab) {
-                Page("tab-$tab") {
-                    when (tab) {
-                        "packs" -> Gallery()
-                        "squad" -> SquadScreen(onBrowse = { tab = "packs" })
-                        "collect" -> CollectScreen()
-                        "world" -> WorldScreen()
-                        "care" -> CareScreen(onBrowse = { tab = "packs" })
-                        else -> SettingsScreen()
+        val screen: @Composable () -> Unit = {
+            // straight to the tab: no cross-fade that could ever be caught halfway
+            key(tab) {
+                keep.SaveableStateProvider(tab) {
+                    Page("tab-$tab", full = tab == "world") {
+                        when (tab) {
+                            "packs" -> Gallery()
+                            "squad" -> SquadScreen(onBrowse = { tab = "packs" })
+                            "collect" -> CollectScreen()
+                            "world" -> WorldScreen()
+                            "care" -> CareScreen(onBrowse = { tab = "packs" })
+                            else -> SettingsScreen()
+                        }
                     }
                 }
             }
         }
-        TabBar(tabs, tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
+        if (LocalWide.current) {
+            Row(Modifier.fillMaxSize()) {
+                SideBar(tabs, tab) { tab = it }
+                Box(Modifier.weight(1f).fillMaxHeight()) { screen() }
+            }
+        } else {
+            screen()
+            TabBar(tabs, tab, Modifier.align(Alignment.BottomCenter)) { tab = it }
+        }
+    }
+}
+
+/** The tabs on a wide window: a quiet column down the left, the open one on a soft pill. */
+@Composable
+private fun SideBar(items: List<Tabs.Item>, selId: String, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxHeight()) {
+        Column(Modifier.width(208.dp).fillMaxHeight().background(Ink.paper).padding(horizontal = 12.dp, vertical = 22.dp)) {
+            Text("Floofs", style = Type.h2, color = Ink.ink, modifier = Modifier.padding(start = 12.dp, bottom = 20.dp))
+            for ((id, label, emoji) in items) {
+                val on = id == selId
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp).clip(Shapes.pill).background(if (on) Ink.sun else Color.Transparent)
+                        .squishy { onSelect(id) }.semantics { contentDescription = label }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(emoji, style = Type.body)
+                    SpacerW(12.dp)
+                    Text(hd(label), style = Type.body, color = if (on) Ink.onSun else Ink.ink, maxLines = 1)
+                }
+                SpacerH(4.dp)
+            }
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.line))
     }
 }
 
 /** A whole screen, named so the stress tests can find it and check it's solid and in place. */
 @Composable
-private fun Page(name: String, content: @Composable () -> Unit) {
+private fun Page(name: String, full: Boolean = false, content: @Composable () -> Unit) {
     // solid: a page sliding over another never shows the one underneath through it
-    Box(Modifier.fillMaxSize().background(Ink.cream).testTag(name)) { content() }
+    Box(Modifier.fillMaxSize().background(Ink.cream).testTag(name), contentAlignment = Alignment.TopCenter) {
+        // on a wide window a page sits in a calm column; on a phone it's the whole screen, as before
+        if (full || !LocalWide.current) content()
+        else Box(Modifier.widthIn(max = COLUMN).fillMaxHeight()) { content() }
+    }
 }
 
 @Composable

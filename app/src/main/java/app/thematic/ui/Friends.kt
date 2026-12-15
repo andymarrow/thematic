@@ -118,8 +118,8 @@ fun PersonalityAndFriends(member: Member, tint: Color) {
         Text("Lately", style = Type.h3, color = Ink.ink)
         if (lines.isEmpty()) {
             Text(
-                if (s.atHome != AtHome.FREE) "Drop one onto a friend on your home screen and see what happens."
-                else "Nothing yet. Leave them roaming on your home screen and check back.",
+                if (s.atHome != AtHome.FREE) onMac("Drop one onto a friend on your home screen and see what happens.", "Drop one onto a friend on your desktop and see what happens.")
+                else onMac("Nothing yet. Leave them roaming on your home screen and check back.", "Nothing yet. Leave them out on your desktop and check back."),
                 style = Type.small, color = Ink.soft, modifier = Modifier.padding(top = 4.dp),
             )
         }

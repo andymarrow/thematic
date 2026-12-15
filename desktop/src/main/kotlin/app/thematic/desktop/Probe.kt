@@ -3,9 +3,6 @@ package app.thematic.desktop
 import java.awt.GraphicsConfiguration
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
 
 /** One display as AWT sees it: where it is (points), its menu bar and Dock insets, and pixels per point. */
 data class Display(val box: Box, val top: Float, val bottom: Float, val left: Float, val right: Float, val scale: Float) {
@@ -85,40 +82,6 @@ class Probe {
                 else -> BarItem.OTHER
             }
             MenuItem(kind, w.box)
-        }
-    }
-}
-
-/** The person's choices, kept in ~/Library/Application Support/Floofs. */
-class Prefs(private val file: File = defaultFile()) {
-    var squad: List<String> = emptyList()
-    var size: Float = 1.5f
-    var welcomed: Boolean = false
-    var hiddenUntil: Long = 0L
-
-    init { load() }
-
-    private fun load() {
-        val j = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return
-        squad = j.optJSONArray("squad")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-        size = j.optDouble("size", 1.5).toFloat()
-        welcomed = j.optBoolean("welcomed", false)
-        hiddenUntil = j.optLong("hiddenUntil", 0L)
-    }
-
-    fun save() {
-        runCatching {
-            file.parentFile.mkdirs()
-            file.writeText(JSONObject().put("squad", JSONArray(squad)).put("size", size.toDouble()).put("welcomed", welcomed)
-                .put("hiddenUntil", hiddenUntil).toString(2))
-        }.onFailure { Log.w("prefs: $it") }
-    }
-
-    companion object {
-        fun defaultFile(): File {
-            val home = System.getProperty("user.home")
-            val dir = if (isMac) File(home, "Library/Application Support/Floofs") else File(home, ".floofs")
-            return File(dir, "settings.json")
         }
     }
 }

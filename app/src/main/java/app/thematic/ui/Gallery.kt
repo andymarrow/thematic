@@ -126,9 +126,9 @@ fun Gallery() {
                     Tag("beta", Ink.sun)
                 }
                 SpacerH(6.dp)
-                Text(hd("Who's moving into\nyour phone?"), style = Type.hero, color = Ink.ink)
+                Text(hd(onMac("Who's moving into\nyour phone?", "Who's moving into\nyour Mac?")), style = Type.hero, color = Ink.ink)
                 SpacerH(8.dp)
-                Text("Pick a pack. They'll hang off your battery, nap on the clock, deliver your notifications and sit on your apps.", style = Type.body, color = Ink.soft)
+                Text(onMac("Pick a pack. They'll hang off your battery, nap on the clock, deliver your notifications and sit on your apps.", "Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock."), style = Type.body, color = Ink.soft)
                 SpacerH(14.dp)
                 if (settings.packId != null && settings.squad.isNotEmpty()) LiveCard(settings.packId!!)
                 SoulBanner(Modifier.padding(bottom = 6.dp))
@@ -175,7 +175,7 @@ private fun LiveCard(packId: String) {
         Box(Modifier.graphicsLayer { alpha = if (running) pulse.value else 1f }) { Dot(if (running) Ink.mint else Ink.peach, 10.dp) }
         SpacerW(10.dp)
         Column(Modifier.weight(1f)) {
-            Text(if (running) "Live on your phone" else "Not running yet", style = Type.tiny, color = if (running) Ink.mint else Ink.peach)
+            Text(if (running) onMac("Live on your phone", "Out on your Mac") else "Not running yet", style = Type.tiny, color = if (running) Ink.mint else Ink.peach)
             Text(pack.name, style = Type.h3, color = Ink.onStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text("→", style = Type.h2, color = Ink.onStrongAccent)

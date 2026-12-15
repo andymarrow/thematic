@@ -236,6 +236,8 @@ object Intents {
 
     fun open(intent: Intent) {
         if (intent.action == Intent.ACTION_SEND) { onShare?.invoke(intent); return }
+        // the app's "turn on Accessibility" buttons: macOS's own prompt and its Privacy & Security page
+        if (intent.action == "floofs.mac.accessibility") { app.thematic.desktop.MacScreen.askForAccess(); return }
         val u = intent.data?.toString() ?: return
         if (!(u.startsWith("http://") || u.startsWith("https://") || u.startsWith("mailto:"))) return
         runCatching {

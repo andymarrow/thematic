@@ -92,18 +92,18 @@ fun SquadScreen(onBrowse: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (settings.live) "Out on your phone" else "Hiding in the app", style = Type.h3, color = if (settings.live) Ink.onStrong else Ink.ink)
+                    Text(if (settings.live) onMac("Out on your phone", "Out on your Mac") else "Hiding in the app", style = Type.h3, color = if (settings.live) Ink.onStrong else Ink.ink)
                     val sub = when {
                         !settings.live -> "Flip the switch to let them out"
-                        mode == "accessibility" -> "Full mode · sitting on real icons"
-                        mode == "overlay" -> "Backup mode · turn on Accessibility for the full magic"
+                        mode == "accessibility" -> onMac("Full mode · sitting on real icons", "On your Dock, menu bar and windows")
+                        mode == "overlay" -> onMac("Backup mode · turn on Accessibility for the full magic", "On your windows · turn on Accessibility for the Dock and menu bar")
                         else -> "Waiting for permission…"
                     }
                     Text(sub, style = Type.small, color = if (settings.live) Ink.onStrongAccent else Ink.soft)
                 }
                 Toggle(settings.live, Ink.mint, interactive = false) { on -> flipLive(ctx, on) { nav.navigate("setup") } }
             }
-            if (!perms.a11y && settings.a11yWanted) {
+            if (!perms.a11y && settings.a11yWanted && !IS_MAC) {
                 SpacerH(10.dp)
                 SwitchedOffCard()
             } else if (!perms.a11y) {
@@ -113,7 +113,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("🔑", style = Type.h3); SpacerW(10.dp)
-                    Text("Turn on Accessibility so they can find your battery, clock & app icons", style = Type.small, color = Ink.ink, modifier = Modifier.weight(1f))
+                    Text(onMac("Turn on Accessibility so they can find your battery, clock & app icons", "Turn on Accessibility so they can find your Dock, menu bar and clock"), style = Type.small, color = Ink.ink, modifier = Modifier.weight(1f))
                     Text("→", style = Type.h3, color = Ink.accent)
                 }
             }
@@ -209,7 +209,7 @@ internal fun DebugCard(mode: String?) {
     var copied by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
         Text("Something look off?", style = Type.h3, color = Ink.ink)
-        Text("Copy a short report of what the characters saw on your phone and paste it to us. It stays on your phone until you paste it.", style = Type.small, color = Ink.soft)
+        Text(onMac("Copy a short report of what the characters saw on your phone and paste it to us. It stays on your phone until you paste it.", "Copy a short report of what the characters saw on your Mac and paste it to us. It stays on your Mac until you paste it."), style = Type.small, color = Ink.soft)
         SpacerH(12.dp)
         Chip(if (copied) "✓ Copied" else "📋 Copy report", copied, color = Ink.accent) {
             val p = DeviceProfile.get(ctx)
@@ -521,12 +521,14 @@ internal fun LookCard(s: Settings) {
 @Composable
 internal fun BehaviourCard(s: Settings) {
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
-        ToggleRow("📱", "Sit on my app icons", s.onAppIcons) { v -> Store.update { it.copy(onAppIcons = v) } }
-        ToggleRow("💌", "React to notifications", s.reactNotifications) { v -> Store.update { it.copy(reactNotifications = v) } }
-        ToggleRow("📳", "Shake to scatter them", s.shakeToScatter) { v -> Store.update { it.copy(shakeToScatter = v) } }
-        ToggleRow("🎢", "Tilt physics", s.tiltPhysics) { v -> Store.update { it.copy(tiltPhysics = v) } }
+        if (!IS_MAC) {
+            ToggleRow("📱", "Sit on my app icons", s.onAppIcons) { v -> Store.update { it.copy(onAppIcons = v) } }
+            ToggleRow("💌", "React to notifications", s.reactNotifications) { v -> Store.update { it.copy(reactNotifications = v) } }
+            ToggleRow("📳", "Shake to scatter them", s.shakeToScatter) { v -> Store.update { it.copy(shakeToScatter = v) } }
+            ToggleRow("🎢", "Tilt physics", s.tiltPhysics) { v -> Store.update { it.copy(tiltPhysics = v) } }
+        }
         ToggleRow("🌙", "Sleepy at night", s.nightMode) { v -> Store.update { it.copy(nightMode = v) } }
-        ToggleRow("⏳", "Doomscroll nudges", s.doomscrollNudge) { v -> Store.update { it.copy(doomscrollNudge = v) } }
+        if (!IS_MAC) ToggleRow("⏳", "Doomscroll nudges", s.doomscrollNudge) { v -> Store.update { it.copy(doomscrollNudge = v) } }
         ToggleRow("🔋", "Battery saver (calmer animations)", s.batterySaver) { v -> Store.update { it.copy(batterySaver = v) } }
     }
 }
@@ -614,7 +616,7 @@ private fun TestCard(running: Boolean) {
         Text(
             when {
                 nudge -> "Flip the switch at the top first."
-                running && live.live -> "Plays on your home screen."
+                running && live.live -> onMac("Plays on your home screen.", "Plays on your desktop.")
                 else -> "Let them out first."
             },
             style = Type.small, color = if (nudge) Ink.accent else Ink.soft,

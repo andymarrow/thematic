@@ -30,6 +30,7 @@ sourceSets {
         )
         kotlin.srcDir(layout.buildDirectory.dir("generated/buildconfig"))
         resources.srcDir(rootProject.file("app/src/main/res/font"))
+        resources.srcDir("icon")
     }
 }
 
@@ -73,11 +74,14 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation("org.jetbrains.androidx.navigation:navigation-compose:2.9.0-rc01")
-    implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
+    implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.3")
+    implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.9.3")
     implementation("org.json:json:20250517")
     implementation("net.java.dev.jna:jna:5.15.0")
     implementation("net.java.dev.jna:jna-platform:5.15.0")
     testImplementation(kotlin("test"))
+    @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
+    testImplementation(compose.uiTest)
     testImplementation("junit:junit:4.13.2")
 }
 
@@ -95,7 +99,22 @@ compose.desktop {
                 iconFile.set(project.file("icon/Floofs.icns"))
                 bundleID = "app.thematic.mac"
                 appCategory = "public.app-category.entertainment"
-                infoPlist { extraKeysRawXml = "  <key>LSUIElement</key>\n  <true/>\n" }
+                // floofs://auth and floofs://unlocked bring the browser back to the app after signing in or paying
+                infoPlist {
+                    extraKeysRawXml = """
+                        |  <key>CFBundleURLTypes</key>
+                        |  <array>
+                        |    <dict>
+                        |      <key>CFBundleURLName</key>
+                        |      <string>app.thematic.mac</string>
+                        |      <key>CFBundleURLSchemes</key>
+                        |      <array><string>floofs</string></array>
+                        |    </dict>
+                        |  </array>
+                        |  <key>NSHighResolutionCapable</key>
+                        |  <true/>
+                    """.trimMargin() + "\n"
+                }
             }
         }
     }

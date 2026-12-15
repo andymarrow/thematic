@@ -135,19 +135,19 @@ fun PackDetail(packId: String) {
                 Column(Modifier.fillMaxWidth().offset(y = (-70).dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     PhonePreview(rig)
                     SpacerH(14.dp)
-                    Text("Try it! Tap, double-tap, drag & fling them.\nTilt or shake your real phone too.", style = Type.small, color = Ink.soft, textAlign = TextAlign.Center)
+                    Text(onMac("Try it! Tap, double-tap, drag & fling them.\nTilt or shake your real phone too.", "Try it! Tap, double-tap, drag & fling them."), style = Type.small, color = Ink.soft, textAlign = TextAlign.Center)
                 }
             }
             item {
                 Column(Modifier.padding(horizontal = 18.dp).offset(y = (-56).dp)) {
-                    SectionTitle("How big?", sub = "Live in the preview above, and on your phone")
+                    SectionTitle("How big?", sub = onMac("Live in the preview above, and on your phone", "Live in the preview above, and on your Mac"))
                     SpacerH(10.dp)
                     SizePicker(settings.scale) { v -> Store.update { it.copy(scale = v) } }
                 }
             }
             item {
                 Column(Modifier.padding(horizontal = 18.dp).offset(y = (-50).dp)) {
-                    SectionTitle("Make something happen", sub = "Every reaction they do on your real phone")
+                    SectionTitle("Make something happen", sub = onMac("Every reaction they do on your real phone", "Every reaction they do on your Mac"))
                     SpacerH(12.dp)
                     EventSimulator(rig)
                 }
@@ -256,7 +256,7 @@ fun PackDetail(packId: String) {
 fun startHost(ctx: Context, needSetup: () -> Unit) {
     when {
         ThematicAccessibilityService.instance != null || ThematicAccessibilityService.isEnabled(ctx) ->
-            Toast.makeText(ctx, "They're moving in! Go to your home screen to see them 🐾", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, onMac("They're moving in! Go to your home screen to see them 🐾", "They're moving in! Look at your desktop 🐾"), Toast.LENGTH_LONG).show()
         android.provider.Settings.canDrawOverlays(ctx) -> { OverlayService.start(ctx); Toast.makeText(ctx, "They're on your screen 🐾", Toast.LENGTH_SHORT).show() }
         else -> needSetup()
     }

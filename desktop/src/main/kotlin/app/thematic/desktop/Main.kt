@@ -1,19 +1,28 @@
 package app.thematic.desktop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -28,14 +37,27 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import app.thematic.character.Member
-import app.thematic.character.Packs
+import app.thematic.core.Store
+import app.thematic.net.Account
+import app.thematic.net.Pass
+import app.thematic.net.SignIn
+import app.thematic.net.Supa
+import app.thematic.system.Bridge
+import app.thematic.system.Stage
+import app.thematic.ui.App
+import app.thematic.ui.ThematicTheme
+import app.thematic.ui.Themes
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
+import java.awt.Desktop
 import java.awt.MouseInfo
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.hypot
@@ -43,46 +65,71 @@ import kotlin.math.hypot
 private const val OVERLAY = "Floofs overlay"
 
 fun main() {
-    // a menu bar app: no Dock icon, and a menu bar icon that follows light and dark
-    System.setProperty("apple.awt.UIElement", "true")
     System.setProperty("apple.awt.enableTemplateImages", "true")
+    System.setProperty("apple.awt.application.name", "Floofs")
     Log.w("start macOS ${System.getProperty("os.version")} java ${System.getProperty("java.version")}")
     Thread.setDefaultUncaughtExceptionHandler { _, e -> Log.w("crash: ${e.stackTraceToString().take(4000)}") }
+    Floofs.start()
     application { FloofsApp() }
 }
 
 /** Everything the app holds while it runs. */
-class Floofs {
-    val prefs = Prefs()
-    val display = Display.main()
-    val life = Life()
+object Floofs {
+    val display by lazy { Display.main() }
+    val life by lazy { Life() }
     private val probe = Probe()
     private val latest = AtomicReference<Desk?>(null)
     private var applied: Desk? = null
     private var sinceUpdate = 0f
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** The Floofs window is open (the floofs on the desktop stay either way). */
+    val windowOpen = MutableStateFlow(true)
     var dragging = false
-    var settingsOpen = false
     private var through = true
+    private var hiddenUntil = 0L
 
-    init {
+    /** The phone's start-up, on the Mac: settings, account, pass, look; and the links back from the browser. */
+    fun start() {
+        val ctx = MacContext
+        Store.init(ctx)
+        Account.init(ctx)
+        runCatching { app.thematic.core.Diag.attach(ctx.filesDir, "mac-" + app.thematic.BuildConfig.VERSION_NAME) }
+        Store.serviceRunning.value = true
+        // "accessibility" when macOS lets them see the Dock and menu bar, "overlay" (still out, on the windows) otherwise
+        scope.launch { while (true) { Store.overlayMode.value = if (MacScreen.trusted()) "accessibility" else "overlay"; delay(2000) } }
+        Themes.current = Themes.of(Store.settings.value.theme)
+        scope.launch { Store.settings.collect { s -> val t = Themes.of(s.theme); if (t !== Themes.current) Themes.current = t } }
+        scope.launch { runCatching { Pass.look(); Pass.refreshIfStale(); app.thematic.net.Insights.opened() } }
+        if (isMac) runCatching {
+            val d = Desktop.getDesktop()
+            if (d.isSupported(Desktop.Action.APP_OPEN_URI)) d.setOpenURIHandler { e -> link(e.uri.toString()) }
+            if (d.isSupported(Desktop.Action.APP_EVENT_REOPENED)) d.addAppEventListener(object : java.awt.desktop.AppReopenedListener {
+                override fun appReopened(e: java.awt.desktop.AppReopenedEvent?) { windowOpen.value = true }
+            })
+        }.onFailure { Log.w("desktop events: $it") }
         Log.w("display ${display.box} scale ${display.scale} menu bar ${display.top} dock ${display.bottom}")
-        life.size = prefs.size
-        life.setSquad(squadMembers())
-        life.hidden = prefs.hiddenUntil > System.currentTimeMillis()
     }
 
-    fun squadMembers(): List<Member> {
-        val picked = prefs.squad.mapNotNull { Packs.member(it) }.filter { FreeOnMac.allows(it) }
-        return picked.ifEmpty { Life.starterSquad() }
+    /** floofs://auth (back from signing in) and floofs://unlocked (back from paying), as on the phone. */
+    fun link(s: String) {
+        Log.w("link ${s.substringBefore('?')}")
+        val uri = android.net.Uri.parse(s)
+        windowOpen.value = true
+        if (Supa.isReturn(uri)) {
+            if (!app.thematic.ui.Unlock.showing) Store.openRoute.value = "tab:collect"
+            scope.launch { runCatching { SignIn.finish(uri) }.onFailure { Log.w("sign in: $it") } }
+        }
+        if (Pass.isReturn(uri)) {
+            scope.launch { for (i in 0 until 6) { if (runCatching { Pass.refresh() }.getOrDefault(false)) break; delay(4000) } }
+            if (Store.settings.value.onboarded) app.thematic.ui.Unlock.show()
+        }
     }
 
-    fun setSquad(ids: List<String>) {
-        prefs.squad = ids; prefs.save()
-        life.setSquad(squadMembers())
+    fun tuck(hide: Boolean) {
+        hiddenUntil = if (hide) System.currentTimeMillis() + 3_600_000L else 0L
+        life.hidden = hide
     }
-
-    fun setSize(s: Float) { prefs.size = s; prefs.save(); life.size = s }
 
     /** What Floofs sees and what everyone is doing, for when something looks wrong on a real Mac. */
     fun report(): String = buildString {
@@ -90,13 +137,14 @@ class Floofs {
         appendLine("macOS ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), java ${System.getProperty("java.version")}")
         appendLine("display ${display.box} scale ${display.scale} insets top ${display.top} bottom ${display.bottom}")
         appendLine("can see the Dock and menu bar: ${MacScreen.trusted()}")
+        appendLine("signed in: ${Supa.session.value != null}, pass: ${Pass.has}")
         applied?.let { d ->
             appendLine("menu bar ${d.menuBar}, notch ${d.notch}, dock ${d.dock} with ${d.dockIcons.size} icons")
             appendLine("menu bar items: " + d.barItems.joinToString { "${it.kind}@${it.box.l.toInt()}-${it.box.r.toInt()}" })
             appendLine("windows: " + d.windows.take(8).joinToString { "${it.app} ${it.box.l.toInt()},${it.box.t.toInt()} ${it.box.w.toInt()}x${it.box.h.toInt()}" })
             appendLine("shelves: ${DeskMap.shelves(d).size}, front ${d.frontApp}, full screen ${d.fullScreen}, battery ${d.battery} ${if (d.charging) "charging" else ""}")
         }
-        appendLine("hidden ${life.hidden}, size ${life.size}")
+        appendLine("out ${life.live}, tucked ${life.hidden}, size ${life.size}")
         for (p in life.engine.pets) appendLine("${p.member.name}/${p.spot}: ${p.mode} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} -> ${p.homeSurf} ${p.act}")
         appendLine("--- log")
         runCatching { java.io.File(System.getProperty("user.home"), "Library/Logs/Floofs.log").readLines().takeLast(40).forEach { appendLine(it) } }
@@ -108,13 +156,7 @@ class Floofs {
         }.onFailure { Log.w("report: $it") }
     }
 
-    fun hideForAnHour(hide: Boolean) {
-        prefs.hiddenUntil = if (hide) System.currentTimeMillis() + 3_600_000L else 0L
-        prefs.save()
-        life.hidden = hide
-    }
-
-    /** Runs on a background thread: a fresh look at the screen, ten times a second. */
+    /** A fresh look at the screen, ten times a second, on a background thread. */
     suspend fun probeLoop() = withContext(Dispatchers.IO) {
         while (isActive) {
             runCatching { latest.set(probe.read(display)) }.onFailure { Log.w("probe: $it") }
@@ -122,12 +164,14 @@ class Floofs {
         }
     }
 
-    /** One frame: take in the latest look at the screen and the pointer, step the floofs. Returns the wait (s). */
+    /** One frame on the desktop: the latest look at the screen, the pointer, the app's requests. Returns the wait (s). */
     fun tick(dt: Float): Float {
         sinceUpdate += dt
         val d = latest.get()
         if (d != null && d !== applied) { life.update(d, sinceUpdate); applied = d; sinceUpdate = 0f }
-        if (life.hidden && prefs.hiddenUntil in 1..System.currentTimeMillis()) hideForAnHour(false)
+        if (life.hidden && hiddenUntil in 1..System.currentTimeMillis()) tuck(false)
+        // "Get together", "Snack" and the rest from the Squad page play on the floofs out here
+        Bridge.stage?.let { st -> Bridge.nextPoke()?.let { runCatching { it(st) } } }
         MouseInfo.getPointerInfo()?.location?.let { m ->
             val x = (m.x - display.box.l) * display.scale
             val y = (m.y - display.box.t) * display.scale
@@ -139,47 +183,76 @@ class Floofs {
     }
 }
 
-/** On the Mac, for now, the phone's free set: its free packs and up to four friends at once. */
-object FreeOnMac {
-    val packs = setOf("midnight", "catcafe", "goodboys", "pond", "bits", "garage")
-    const val FRIENDS = 4
-    fun allows(m: Member) = Packs.all.any { it.id in packs && it.members.any { x -> x.id == m.id } }
-    fun members(): List<Member> = Packs.all.filter { it.id in packs }.flatMap { it.members }
-}
-
 @Composable
 fun ApplicationScope.FloofsApp() {
-    val app = remember { Floofs().also { Log.w("floofs ready: ${it.life.engine.pets.size} friends") } }
-    var settings by remember { mutableStateOf(!app.prefs.welcomed) }
-    var hidden by remember { mutableStateOf(app.life.hidden) }
+    val settings by Store.settings.collectAsState()
+    val open by Floofs.windowOpen.collectAsState()
+    var tucked by remember { mutableStateOf(false) }
+    var atLogin by remember { mutableStateOf(LoginItem.on()) }
 
-    Overlay(app)
+    LaunchedEffect(settings) { Floofs.life.apply(settings) }
+    LaunchedEffect(Unit) { Bridge.stage = Stage(Floofs.life.engine) }
+
+    Overlay()
 
     Tray(
         icon = remember { BitmapPainter(pawIcon()) },
         tooltip = "Floofs",
         menu = {
-            Item("Call them over", onClick = { app.life.callThemOver() })
-            Item("Snack time", onClick = { app.life.feedAll() })
-            Item(if (hidden) "Bring them back" else "Hide for an hour", onClick = { hidden = !hidden; app.hideForAnHour(hidden) })
+            Item("Open Floofs", onClick = { Floofs.windowOpen.value = true })
             Separator()
-            Item("Settings…", onClick = { settings = true })
-            Item("Copy report", onClick = { app.copyReport() })
+            Item("Call them over", onClick = { Floofs.life.callThemOver() })
+            Item("Snack time", onClick = { Bridge.feedAll() })
+            Item(if (tucked) "Bring them back" else "Hide for an hour", onClick = { tucked = !tucked; Floofs.tuck(tucked) })
+            Separator()
+            CheckboxItem("Open when I log in", atLogin, onCheckedChange = { atLogin = it; LoginItem.set(it) })
+            Item("Copy report", onClick = { Floofs.copyReport() })
             Separator()
             Item("Quit Floofs", onClick = ::exitApplication)
         },
     )
 
-    app.settingsOpen = settings
-    if (settings) SettingsWindow(app, onClose = {
-        settings = false
-        if (!app.prefs.welcomed) { app.prefs.welcomed = true; app.prefs.save() }
-    })
+    if (open) AppWindow(onClose = { Floofs.windowOpen.value = false })
 }
 
+/** The Floofs app itself, in a Mac window. */
 @Composable
-private fun Overlay(app: Floofs) {
-    val d = app.display
+private fun AppWindow(onClose: () -> Unit) {
+    val d = Floofs.display
+    val w = minOf(1180f, d.box.w - 120f)
+    val h = minOf(820f, d.box.h - d.top - d.bottom - 60f)
+    val state = rememberWindowState(
+        position = WindowPosition((d.box.l + (d.box.w - w) / 2f).dp, (d.box.t + d.top + (d.box.h - d.top - d.bottom - h) / 2f).dp),
+        size = DpSize(w.dp, h.dp),
+    )
+    Window(onCloseRequest = onClose, title = "Floofs", state = state, icon = remember { BitmapPainter(appIcon()) }) {
+        LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(420, 560); AppKit.activate(); window.toFront() }
+        MacHost {
+            ThematicTheme {
+                Box(Modifier.fillMaxSize()) {
+                    App()
+                    Notice(Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+    }
+}
+
+/** The phone's short messages ("They're on your screen"), shown at the bottom of the window. */
+@Composable
+private fun Notice(modifier: Modifier) {
+    val text by android.widget.Toast.now.collectAsState()
+    LaunchedEffect(text) { if (text != null) { delay(2600); android.widget.Toast.now.value = null } }
+    val t = text ?: return
+    Box(modifier.padding(bottom = 96.dp).clip(RoundedCornerShape(50)).background(Color(0xE6221B2E)).padding(horizontal = 18.dp, vertical = 10.dp)) {
+        Text(t, color = Color.White)
+    }
+}
+
+/** The see-through layer over the whole display where the floofs live. Clicks pass through except on a floof. */
+@Composable
+private fun Overlay() {
+    val d = Floofs.display
     val state = rememberWindowState(position = WindowPosition(d.box.l.dp, d.box.t.dp), size = DpSize(d.box.w.dp, d.box.h.dp))
     Window(
         onCloseRequest = {}, title = OVERLAY, state = state, undecorated = true, transparent = true,
@@ -191,7 +264,7 @@ private fun Overlay(app: Floofs) {
             delay(200)
             AppKit.makeOverlay(window.windowHandle, OVERLAY)
         }
-        LaunchedEffect(Unit) { app.probeLoop() }
+        LaunchedEffect(Unit) { Floofs.probeLoop() }
         LaunchedEffect(Unit) {
             var last = System.nanoTime()
             var levelT = 0f
@@ -199,7 +272,7 @@ private fun Overlay(app: Floofs) {
                 val now = System.nanoTime()
                 val dt = ((now - last) / 1e9f).coerceIn(0f, 0.25f)
                 last = now
-                val wait = runCatching { app.tick(dt) }.onFailure { Log.w("tick: ${it.stackTraceToString().take(2000)}") }.getOrDefault(0.1f)
+                val wait = runCatching { Floofs.tick(dt) }.onFailure { Log.w("tick: ${it.stackTraceToString().take(2000)}") }.getOrDefault(0.1f)
                 frame++
                 levelT += dt
                 if (levelT > 5f) { levelT = 0f; AppKit.keepOnTop(OVERLAY) }
@@ -211,7 +284,8 @@ private fun Overlay(app: Floofs) {
                 var lastTap = 0L
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    val pet = app.life.petAt(down.position.x, down.position.y) ?: return@awaitEachGesture
+                    val life = Floofs.life
+                    val pet = life.petAt(down.position.x, down.position.y) ?: return@awaitEachGesture
                     val vt = VelocityTracker()
                     vt.addPosition(down.uptimeMillis, down.position)
                     var dragging = false
@@ -221,28 +295,28 @@ private fun Overlay(app: Floofs) {
                         val ch = ev.changes.firstOrNull() ?: break
                         vt.addPosition(ch.uptimeMillis, ch.position)
                         at = ch.position
-                        if (!dragging && hypot(at.x - down.position.x, at.y - down.position.y) > 10f * app.life.world.dp) {
-                            dragging = true; app.dragging = true
-                            app.life.pickUp(pet, at.x, at.y)
+                        if (!dragging && hypot(at.x - down.position.x, at.y - down.position.y) > 10f * life.world.dp) {
+                            dragging = true; Floofs.dragging = true
+                            life.pickUp(pet, at.x, at.y)
                         }
-                        if (dragging) app.life.dragTo(pet, at.x, at.y)
+                        if (dragging) life.dragTo(pet, at.x, at.y)
                         ch.consume()
                         if (!ch.pressed) break
                     }
                     if (dragging) {
                         val v = vt.calculateVelocity()
-                        app.life.release(pet, v.x, v.y)
-                        dragging = false; app.dragging = false
+                        life.release(pet, v.x, v.y)
+                        Floofs.dragging = false
                     } else if (at != Offset.Unspecified) {
                         val now = System.currentTimeMillis()
-                        if (now - lastTap < 320) { app.life.doubleTap(pet); lastTap = 0L } else { app.life.tap(pet); lastTap = now }
+                        if (now - lastTap < 320) { life.doubleTap(pet); lastTap = 0L } else { life.tap(pet); lastTap = now }
                     }
-                    if (!app.settingsOpen) AppKit.giveBack()
+                    if (!Floofs.windowOpen.value) AppKit.giveBack()
                 }
             },
         ) {
             frame // redraw on every step
-            drawIntoCanvas { c -> app.life.draw(android.graphics.Canvas(c.nativeCanvas, size.width.toInt(), size.height.toInt())) }
+            drawIntoCanvas { c -> Floofs.life.draw(android.graphics.Canvas(c.nativeCanvas, size.width.toInt(), size.height.toInt())) }
         }
     }
 }
@@ -259,3 +333,9 @@ private fun pawIcon(): androidx.compose.ui.graphics.ImageBitmap {
     c.drawOval(org.jetbrains.skia.Rect.makeLTRB(31f, 12f, 39f, 22f), p)
     return s.makeImageSnapshot().toComposeImageBitmap()
 }
+
+/** The app icon (from the Mac app's icon file), for the window. */
+private fun appIcon(): androidx.compose.ui.graphics.ImageBitmap =
+    runCatching {
+        Floofs::class.java.getResourceAsStream("/Floofs.png")!!.use { org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap() }
+    }.getOrElse { pawIcon() }
