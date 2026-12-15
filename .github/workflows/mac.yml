@@ -1,5 +1,6 @@
-# Builds Floofs for Mac on one of GitHub's Macs (Apple silicon) and keeps the disk image as the run's
-# "Floofs-mac" artifact. Runs on every push that touches the Mac app or the animals, or from the Actions tab.
+# Builds Floofs for Mac on GitHub's Macs, one for Apple silicon and one for Intel (which Apple silicon Macs
+# also run, through Rosetta), and keeps each disk image as an artifact of the run. Runs on every push that
+# touches the Mac app or the animals, or from the Actions tab.
 name: Mac
 
 on:
@@ -13,9 +14,22 @@ on:
       - "app/src/main/java/app/thematic/battle/**"
       - ".github/workflows/mac.yml"
 
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   dmg:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            chip: apple-silicon
+          - runner: macos-15-intel
+            chip: intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     env:
       FLOOFS_MAC_ONLY: "1"
     steps:
@@ -39,18 +53,18 @@ jobs:
           mkdir -p dmg
           cp -R "$APP" dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname Floofs -srcfolder dmg -ov -format UDZO Floofs-mac.dmg
-          ls -la Floofs-mac.dmg
+          hdiutil create -volname Floofs -srcfolder dmg -ov -format UDZO Floofs-mac-${{ matrix.chip }}.dmg
+          ls -la Floofs-mac-${{ matrix.chip }}.dmg
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Floofs-mac
-          path: Floofs-mac.dmg
+          name: Floofs-mac-${{ matrix.chip }}
+          path: Floofs-mac-${{ matrix.chip }}.dmg
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-screens
+          name: mac-screens-${{ matrix.chip }}
           path: desktop/build/screens
           retention-days: 7
