@@ -89,6 +89,7 @@ class MockPhone(val apps: List<MockApp>, private val iconSource: Engine.AppInfoS
 
     /** Lay everything out for a canvas of w×h pixels. */
     fun layout(w: Float, h: Float, phoneDpWide: Float = 340f) {
+        if (macMockLayout(world, w, h, strip)) return
         val dp = w / phoneDpWide
         world.width = w; world.height = h; world.dp = dp
         world.statusBarH = 30f * dp
@@ -204,6 +205,7 @@ class MockPhone(val apps: List<MockApp>, private val iconSource: Engine.AppInfoS
     }
 
     fun draw(c: Canvas, battery: Int, charging: Boolean, connected: Boolean, night: Boolean, airplane: Boolean) {
+        if (macMockDraw(c, world, battery, charging, night, strip, typeface, wallTop)) return
         val w = world.width; val h = world.height; val dp = world.dp
         prepWall(w, h, night)
         // wallpaper or app

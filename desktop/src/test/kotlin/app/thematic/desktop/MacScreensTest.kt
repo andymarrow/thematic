@@ -74,4 +74,16 @@ class MacScreensTest {
             if (tapLabel(tab)) shot("1${i + 1}-${tab.lowercase()}")
         }
     }
+
+    @Test
+    fun packPage() = runDesktopComposeUiTest(1180, 820) {
+        Store.init(MacContext)
+        Store.update { s -> s.copy(onboarded = true, themePicked = true) }
+        mainClock.autoAdvance = false
+        setContent { MacHost { ThematicTheme { App() } } }
+        mainClock.advanceTimeBy(800)
+        val opened = tapText("Cat Caf")
+        println("pack page opened: $opened")
+        shot("16-pack")
+    }
 }

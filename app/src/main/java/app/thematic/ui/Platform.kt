@@ -10,3 +10,16 @@ const val IS_MAC = false
 
 /** The words for this device: the phone's here, the Mac's in the Mac app. */
 fun onMac(phone: String, @Suppress("UNUSED_PARAMETER") mac: String): String = phone
+
+/** The Mac lays out its own pretend desktop in the previews (the phone uses Mock.kt's home screen). */
+fun macMockLayout(world: app.thematic.engine.World, w: Float, h: Float, strip: Boolean): Boolean = false
+
+/** The Mac paints its own pretend desktop in the previews. */
+fun macMockDraw(
+    c: android.graphics.Canvas, world: app.thematic.engine.World, battery: Int, charging: Boolean, night: Boolean,
+    strip: Boolean, typeface: android.graphics.Typeface?, wall: Int,
+): Boolean = false
+
+/** The Mac's preview frame (a laptop screen); never shown on the phone. */
+@androidx.compose.runtime.Composable
+fun MacScreenPreview(rig: PreviewRig, modifier: androidx.compose.ui.Modifier, width: androidx.compose.ui.unit.Dp, interactive: Boolean) {}

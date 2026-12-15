@@ -63,6 +63,7 @@ fun rememberPreviewRig(key: Any, squad: List<Pair<Member, Spot>>, wallTop: Int, 
         val mock = MockPhone(MOCK_APPS, apps)
         mock.typeface = ResourcesCompat.getFont(ctx, R.font.fredoka_semibold)
         val e = Engine(mock.world, apps)
+        if (IS_MAC) e.config = e.config.copy(roomy = true)
         // app-icon buddies pick from the grid, not the dock: on the pack page the dock sits under the big button
         e.config = e.config.copy(favorites = MOCK_APPS.drop(4).take(8).map { it.pkg })
         PreviewRig(mock, e)
@@ -105,6 +106,7 @@ fun TiltIntoEngine(engine: Engine) {
  */
 @Composable
 fun PhonePreview(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 270.dp) {
+    if (IS_MAC) { MacScreenPreview(rig, modifier, width * 2.1f, interactive = true); return }
     val h = width * 2.16f
     val outerR = width * 0.17f
     val bezel = width * 0.027f
@@ -180,6 +182,7 @@ fun PhonePreview(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 270
 /** A small, plain phone with the real engine on it: everything is the size it would be on the real screen, to scale. */
 @Composable
 fun MiniPhone(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 150.dp) {
+    if (IS_MAC) { MacScreenPreview(rig, modifier, width * 2.1f, interactive = false); return }
     val body = RoundedCornerShape(width * 0.15f)
     val screen = RoundedCornerShape(width * 0.12f)
     Box(modifier.size(width, width * 2.16f).clip(body).background(Color(0xFF16141C)).padding(width * 0.03f)) {
