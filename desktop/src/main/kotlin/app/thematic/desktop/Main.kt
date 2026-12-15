@@ -31,6 +31,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
@@ -63,6 +66,9 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.hypot
 
 private const val OVERLAY = "Floofs overlay"
+
+/** How much bigger the app's screens are drawn on a Mac than on a phone. */
+private const val UI_ZOOM = 1.1f
 
 fun main() {
     System.setProperty("apple.awt.enableTemplateImages", "true")
@@ -219,19 +225,23 @@ fun ApplicationScope.FloofsApp() {
 @Composable
 private fun AppWindow(onClose: () -> Unit) {
     val d = Floofs.display
-    val w = minOf(1180f, d.box.w - 120f)
-    val h = minOf(820f, d.box.h - d.top - d.bottom - 60f)
+    val w = minOf(1300f, d.box.w - 100f)
+    val h = minOf(900f, d.box.h - d.top - d.bottom - 40f)
     val state = rememberWindowState(
         position = WindowPosition((d.box.l + (d.box.w - w) / 2f).dp, (d.box.t + d.top + (d.box.h - d.top - d.bottom - h) / 2f).dp),
         size = DpSize(w.dp, h.dp),
     )
     Window(onCloseRequest = onClose, title = "Floofs", state = state, icon = remember { BitmapPainter(appIcon()) }) {
         LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(420, 560); AppKit.activate(); window.toFront() }
-        MacHost {
-            ThematicTheme {
-                Box(Modifier.fillMaxSize()) {
-                    App()
-                    Notice(Modifier.align(Alignment.BottomCenter))
+        // a Mac screen is seen from further away than a phone: everything a little bigger
+        val base = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(base.density * UI_ZOOM, base.fontScale)) {
+            MacHost {
+                ThematicTheme {
+                    Box(Modifier.fillMaxSize()) {
+                        App()
+                        Notice(Modifier.align(Alignment.BottomCenter))
+                    }
                 }
             }
         }
@@ -261,8 +271,16 @@ private fun Overlay() {
         var frame by remember { mutableLongStateOf(0L) }
         LaunchedEffect(Unit) {
             Log.w("overlay window shown")
-            delay(200)
-            AppKit.makeOverlay(window.windowHandle, OVERLAY)
+            if (!isMac) return@LaunchedEffect
+            // until AppKit lets clicks through it, this window would sit over every other one and catch them all
+            repeat(20) {
+                delay(250)
+                AppKit.makeOverlay(OVERLAY)
+                delay(150)
+                if (AppKit.ready(OVERLAY)) return@LaunchedEffect
+            }
+            Log.w("overlay: not found, hidden so it can't catch clicks")
+            window.isVisible = false
         }
         LaunchedEffect(Unit) { Floofs.probeLoop() }
         LaunchedEffect(Unit) {

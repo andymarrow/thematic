@@ -277,31 +277,36 @@ object AppKit {
 
     private fun utf8(nsString: Pointer?): String? = nsString?.let { ptr(it, "UTF8String")?.getString(0) }
 
+    private fun className(o: Pointer): String =
+        runCatching { objc.getFunction("object_getClassName").invokeString(arrayOf(o), false) }.getOrNull() ?: "?"
+
     /**
-     * The NSWindow with this title, from the app's own window list. (Only real windows are ever messaged: the handle
-     * Compose gives isn't always an Objective-C object, and messaging anything else would crash the app.)
+     * The NSWindow with this title, from the app's own window list; failing that, the app's one borderless Java
+     * window. (Only real windows are ever messaged: the handle Compose gives isn't always an Objective-C object, and
+     * messaging anything else would crash the app.)
      */
-    @Suppress("UNUSED_PARAMETER")
-    private fun nsWindow(handle: Long, title: String): Pointer? {
+    private fun nsWindow(title: String): Pointer? {
         val app = ptr(cls("NSApplication"), "sharedApplication") ?: return null
         val wins = ptr(app, "windows") ?: return null
-        val n = long(wins, "count")
-        for (i in 0 until n) {
-            val w = ptr(wins, "objectAtIndex:", i) ?: continue
-            if (utf8(ptr(w, "title")) == title) return w
-        }
-        return null
+        val all = (0 until long(wins, "count")).mapNotNull { ptr(wins, "objectAtIndex:", it) }
+        all.firstOrNull { utf8(ptr(it, "title")) == title }?.let { return it }
+        Log.w("windows: " + all.joinToString { "${className(it)} '${utf8(ptr(it, "title"))}' style=${long(it, "styleMask")}" })
+        return all.firstOrNull { className(it).startsWith("AWTWindow") && (long(it, "styleMask") and 1L) == 0L }
     }
 
-    private val windows = HashMap<String, Pointer>()
+    private val windows = java.util.concurrent.ConcurrentHashMap<String, Pointer>()
+
+    /** Whether the window with this title has been found and set up. */
+    fun ready(title: String) = windows.containsKey(title)
 
     /**
      * Turn a borderless see-through window into the floofs' layer: above the menu bar and the Dock (but under
      * menus), on every Space and next to full-screen apps, never in the window cycle, no shadow, clicks pass through.
      */
-    fun makeOverlay(handle: Long, title: String) = onMain {
+    fun makeOverlay(title: String) = onMain {
+        if (windows.containsKey(title)) return@onMain
         Log.w("overlay: setting up")
-        val w = nsWindow(handle, title) ?: run { Log.w("overlay: no NSWindow for '$title'"); return@onMain }
+        val w = nsWindow(title) ?: run { Log.w("overlay: no NSWindow for '$title'"); return@onMain }
         windows[title] = w
         void(w, "setLevel:", 26L)
         // canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary

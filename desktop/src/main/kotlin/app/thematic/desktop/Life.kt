@@ -197,7 +197,7 @@ class Life(private val dpScale: Float = 1f) {
     companion object {
         const val CALM_STEP = 1f / 30f
         /** The floofs on a Mac screen, compared with the phone's size for the same setting. */
-        const val MAC_SCALE = 1.5f
+        const val MAC_SCALE = 2f
 
         private val macApps = mapOf(
             "safari" to AppCategory.BROWSER, "google chrome" to AppCategory.BROWSER, "firefox" to AppCategory.BROWSER,
