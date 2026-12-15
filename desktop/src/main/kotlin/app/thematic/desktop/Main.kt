@@ -31,6 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
@@ -281,6 +282,9 @@ private fun Overlay() {
         resizable = false, focusable = false, alwaysOnTop = true,
     ) {
         var frame by remember { mutableLongStateOf(0L) }
+        // where this window really is against the display, in pixels: if macOS keeps it somewhere else (below the
+        // menu bar, say), the floofs are drawn and caught where they really are on screen, not shifted with it
+        val shift = remember { FloatArray(2) }
         LaunchedEffect(Unit) {
             Log.w("overlay window shown")
             if (!isMac) return@LaunchedEffect
@@ -291,8 +295,12 @@ private fun Overlay() {
                 AppKit.makeOverlay(OVERLAY, handle)
                 delay(100)
                 if (AppKit.ready(OVERLAY)) {
+                    state.position = WindowPosition(d.box.l.dp, d.box.t.dp)
                     state.size = DpSize(d.box.w.dp, d.box.h.dp)
-                    Log.w("overlay covers the screen")
+                    delay(300)
+                    coverDisplay()
+                    delay(300)
+                    Log.w("overlay covers the screen at ${window.x},${window.y} ${window.width}x${window.height} (display ${d.box.l},${d.box.t} ${d.box.w}x${d.box.h})")
                     return@LaunchedEffect
                 }
             }
@@ -309,7 +317,8 @@ private fun Overlay() {
                 val wait = runCatching { Floofs.tick(dt) }.onFailure { Log.w("tick: ${it.stackTraceToString().take(2000)}") }.getOrDefault(0.1f)
                 frame++
                 levelT += dt
-                if (levelT > 5f) { levelT = 0f; AppKit.keepOnTop(OVERLAY) }
+                if (levelT > 5f) { levelT = 0f; AppKit.keepOnTop(OVERLAY); if (AppKit.ready(OVERLAY)) coverDisplay() }
+                if (AppKit.ready(OVERLAY)) { shift[0] = (window.x - d.box.l) * d.scale; shift[1] = (window.y - d.box.t) * d.scale }
                 if (wait <= 1f / 45f) withFrameNanos { } else delay((wait * 1000f).toLong())
             }
         }
@@ -319,17 +328,18 @@ private fun Overlay() {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val life = Floofs.life
-                    val pet = life.petAt(down.position.x, down.position.y) ?: return@awaitEachGesture
+                    val sx = shift[0]; val sy = shift[1]
+                    val pet = life.petAt(down.position.x + sx, down.position.y + sy) ?: return@awaitEachGesture
                     val vt = VelocityTracker()
                     vt.addPosition(down.uptimeMillis, down.position)
                     var dragging = false
-                    var at = down.position
+                    var at = down.position + Offset(sx, sy)
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull() ?: break
                         vt.addPosition(ch.uptimeMillis, ch.position)
-                        at = ch.position
-                        if (!dragging && hypot(at.x - down.position.x, at.y - down.position.y) > 10f * life.world.dp) {
+                        at = ch.position + Offset(sx, sy)
+                        if (!dragging && hypot(at.x - down.position.x - sx, at.y - down.position.y - sy) > 10f * life.world.dp) {
                             dragging = true; Floofs.dragging = true
                             life.pickUp(pet, at.x, at.y)
                         }
@@ -350,9 +360,19 @@ private fun Overlay() {
             },
         ) {
             frame // redraw on every step
-            drawIntoCanvas { c -> Floofs.life.draw(android.graphics.Canvas(c.nativeCanvas, size.width.toInt(), size.height.toInt())) }
+            translate(-shift[0], -shift[1]) {
+                drawIntoCanvas { c -> Floofs.life.draw(android.graphics.Canvas(c.nativeCanvas, size.width.toInt(), size.height.toInt())) }
+            }
         }
     }
+}
+
+/** The floofs' layer over the whole display, menu bar included, wherever macOS put it first. */
+private fun coverDisplay() {
+    val d = Floofs.display
+    val main = runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds }.getOrNull()
+    val mainH = main?.height?.toFloat() ?: d.box.h
+    AppKit.cover(OVERLAY, d.box.l, d.box.t, d.box.w, d.box.h, mainH)
 }
 
 /** The menu bar icon: a paw, black on clear (macOS tints it for light and dark menu bars). */

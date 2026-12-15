@@ -338,6 +338,8 @@ object AppKit {
         void(w, "setCollectionBehavior:", (1L shl 0) or (1L shl 4) or (1L shl 6) or (1L shl 8))
         void(w, "setHasShadow:", false)
         void(w, "setIgnoresMouseEvents:", true)
+        // found it: no name from now on, so it never turns up in Spotlight or the Window menu as "Floofs overlay"
+        runCatching { ptr(cls("NSString"), "string")?.let { void(w, "setTitle:", it) }; void(w, "setExcludedFromWindowsMenu:", true) }
         Log.w("overlay ready")
     }
 
@@ -358,4 +360,20 @@ object AppKit {
 
     /** Keep the overlay's level: AppKit can lower it again when windows are reordered. */
     fun keepOnTop(title: String) = onMain { windows[title]?.let { void(it, "setLevel:", 26L) } }
+
+    /** An AppKit rectangle (points, origin at the bottom left of the main display). */
+    @Structure.FieldOrder("x", "y", "w", "h")
+    class NSRect(@JvmField var x: Double = 0.0, @JvmField var y: Double = 0.0, @JvmField var w: Double = 0.0, @JvmField var h: Double = 0.0) :
+        Structure(), Structure.ByValue
+
+    /**
+     * Put the window over the whole display, menu bar included. macOS moves a new window down below the menu bar
+     * when it first appears; once the window sits above the menu bar it may go back up. [l], [t], [w], [h]: the
+     * display in Java's points (origin at the top left of the main display).
+     */
+    fun cover(title: String, l: Float, t: Float, w: Float, h: Float, mainH: Float) = onMain {
+        val win = windows[title] ?: return@onMain
+        val r = NSRect(l.toDouble(), (mainH - t - h).toDouble(), w.toDouble(), h.toDouble())
+        send.invokeVoid(arrayOf(win, sel("setFrame:display:"), r, true))
+    }
 }
