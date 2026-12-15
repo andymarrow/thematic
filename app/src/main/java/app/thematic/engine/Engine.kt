@@ -2584,6 +2584,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         return moving < (if (shown <= 3) 3 else 2)
     }
 
+    /** The ledge a sitter is on, when it's long enough for a stroll (an app icon isn't). */
+    private fun strollRoom(p: Pet): Ledge? =
+        ledges(p).firstOrNull { it.same(p.surface, p.surfId) && abs(it.y - p.y) < 8f * dp && it.r - it.l > 60f * dp }
+
     private fun allowed(a: Act) = a !in config.disabled
 
     private fun moodAct(p: Pet): Act {
@@ -2656,10 +2660,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     val cat = AppCategory.of(ic?.pkg)
                     p.setAct(Act.PLAY, 3.5f, cat.prop, ic?.pkg?.let { apps.icon(it) }, tint = cat.tint)
                 }
-                // a stroll: somewhere along the same ledge, not across the whole screen
-                p.spot == Spot.ROAM && world.onHomeScreen && go && r < 0.3f -> {
+                // a stroll: somewhere along the same ledge (the floor, a window's top), never off its end
+                p.spot == Spot.ROAM && world.onHomeScreen && go && r < 0.3f && strollRoom(p) != null -> {
+                    val on = strollRoom(p)!!
                     val reach = 0.18f * world.width + Random.nextFloat() * 0.22f * world.width
-                    p.walkTo = (p.x + (if (Random.nextBoolean()) reach else -reach)).within(halfW(p), world.width - halfW(p))
+                    p.walkTo = (p.x + (if (Random.nextBoolean()) reach else -reach)).within(on.l, on.r)
                     p.walkSpeed = (if (pers == Personality.ENERGETIC) 95f else 60f) * dp
                     p.mode = Mode.WALK; p.modeT = 0f
                     // and once there, a proper sit: the walk doesn't eat into it (no pacing to and fro)
