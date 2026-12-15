@@ -61,7 +61,8 @@ jobs:
           mkdir -p dmg
           cp -R "$APP" dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname Floofs -srcfolder dmg -ov -format UDZO Floofs-mac-${{ matrix.chip }}.dmg
+          # hdiutil on GitHub's Macs now and then says "Resource busy": try again
+          for i in 1 2 3 4; do hdiutil create -volname Floofs -srcfolder dmg -ov -format UDZO Floofs-mac-${{ matrix.chip }}.dmg && break; sleep $((i * 5)); done
           ls -la Floofs-mac-${{ matrix.chip }}.dmg
 
       - uses: actions/upload-artifact@v4
@@ -110,7 +111,7 @@ jobs:
           codesign --verify --deep --verbose=2 "$OUT"
           codesign -d -r- "$OUT"
           mkdir -p dmg-arm && cp -R "$OUT" dmg-arm/ && ln -s /Applications dmg-arm/Applications
-          hdiutil create -volname Floofs -srcfolder dmg-arm -ov -format UDZO Floofs-mac-apple-silicon.dmg
+          for i in 1 2 3 4; do hdiutil create -volname Floofs -srcfolder dmg-arm -ov -format UDZO Floofs-mac-apple-silicon.dmg && break; sleep $((i * 5)); done
           ls -la Floofs-mac-apple-silicon.dmg
 
       - uses: actions/upload-artifact@v4
