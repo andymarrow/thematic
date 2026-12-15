@@ -1,17 +1,19 @@
 # Builds Floofs for Mac on GitHub's Macs, one for Apple silicon and one for Intel (which Apple silicon Macs
 # also run, through Rosetta), and keeps each disk image as an artifact of the run. Runs on every push that
-# touches the Mac app or the animals, or from the Actions tab.
+# touches the Mac app or the phone code it is built from, or from the Actions tab.
 name: Mac
 
 on:
   workflow_dispatch:
   push:
     paths:
+      # the Mac app is built from its own code and the phone app's code and fonts
       - "desktop/**"
-      - "app/src/main/java/app/thematic/character/**"
-      - "app/src/main/java/app/thematic/engine/**"
-      - "app/src/main/java/app/thematic/world/**"
-      - "app/src/main/java/app/thematic/battle/**"
+      - "app/src/main/java/**"
+      - "app/src/main/res/font/**"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
+      - "gradle/**"
       - ".github/workflows/mac.yml"
 
 concurrency:
