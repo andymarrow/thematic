@@ -52,7 +52,10 @@ jobs:
         run: |
           APP=desktop/build/compose/binaries/main/app/Floofs.app
           codesign --force --deep --sign - "$APP"
+          # macOS remembers Accessibility by this rule: the app's identifier, the same for every build
+          codesign --force --sign - --requirements '=designated => identifier "app.thematic.mac"' "$APP"
           codesign --verify --deep --verbose=2 "$APP"
+          codesign -d -r- "$APP"
           mkdir -p dmg
           cp -R "$APP" dmg/
           ln -s /Applications dmg/Applications
@@ -101,7 +104,9 @@ jobs:
           if grep -v 'arm64' machos.txt; then echo "Intel-only files left"; exit 1; fi
           lipo -archs "$OUT/Contents/MacOS/Floofs"
           codesign --force --deep --sign - "$OUT"
+          codesign --force --sign - --requirements '=designated => identifier "app.thematic.mac"' "$OUT"
           codesign --verify --deep --verbose=2 "$OUT"
+          codesign -d -r- "$OUT"
           mkdir -p dmg-arm && cp -R "$OUT" dmg-arm/ && ln -s /Applications dmg-arm/Applications
           hdiutil create -volname Floofs -srcfolder dmg-arm -ov -format UDZO Floofs-mac-apple-silicon.dmg
           ls -la Floofs-mac-apple-silicon.dmg

@@ -88,6 +88,12 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "app.thematic.desktop.MainKt"
+        // to find the AppKit window under a Java window (the floofs' see-through layer)
+        jvmArgs += listOf(
+            "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
+            "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED",
+            "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
+        )
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Floofs"

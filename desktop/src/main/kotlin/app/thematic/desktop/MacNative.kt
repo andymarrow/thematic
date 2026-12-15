@@ -270,9 +270,11 @@ object AppKit {
         }
     }
 
+    @Volatile private var ranOnMain = false
+
     fun onMain(job: () -> Unit) {
         if (!isMac) return
-        jobs.add(job)
+        jobs.add(if (ranOnMain) job else ({ if (!ranOnMain) { ranOnMain = true; Log.w("appkit: main thread reached") }; job() }))
         runCatching { dispatch.dispatch_async_f(mainQueue, null, drain) }.onFailure { Log.w("dispatch: $it") }
     }
 
@@ -286,14 +288,36 @@ object AppKit {
      * window. (Only real windows are ever messaged: the handle Compose gives isn't always an Objective-C object, and
      * messaging anything else would crash the app.)
      */
-    private fun nsWindow(title: String): Pointer? {
-        val app = ptr(cls("NSApplication"), "sharedApplication") ?: return null
-        val wins = ptr(app, "windows") ?: return null
-        val all = (0 until long(wins, "count")).mapNotNull { ptr(wins, "objectAtIndex:", it) }
-        all.firstOrNull { utf8(ptr(it, "title")) == title }?.let { return it }
-        Log.w("windows: " + all.joinToString { "${className(it)} '${utf8(ptr(it, "title"))}' style=${long(it, "styleMask")}" })
-        return all.firstOrNull { className(it).startsWith("AWTWindow") && (long(it, "styleMask") and 1L) == 0L }
+    private fun nsWindow(title: String, awt: Long): Pointer? {
+        val app = ptr(cls("NSApplication"), "sharedApplication") ?: run { Log.w("windows: no NSApp"); return null }
+        val wins = ptr(app, "windows")
+        val all = if (wins == null) emptyList() else (0 until long(wins, "count")).mapNotNull { ptr(wins, "objectAtIndex:", it) }
+        all.firstOrNull { utf8(ptr(it, "title")) == title }?.let { Log.w("overlay: found by title"); return it }
+        Log.w("windows (${all.size}): " + all.joinToString { "${className(it)} '${utf8(ptr(it, "title"))}' style=${long(it, "styleMask")}" })
+        all.firstOrNull { className(it).startsWith("AWTWindow") && (long(it, "styleMask") and 1L) == 0L }?.let { Log.w("overlay: found by kind"); return it }
+        // straight from Java's own record of the window
+        if (awt != 0L) {
+            val o = Pointer(awt)
+            val name = className(o)
+            Log.w("overlay: Java's window is a $name")
+            if (name == "AWTWindow") return ptr(o, "nsWindow")
+            if (name.startsWith("AWTWindow") || name.contains("Window")) return o
+        }
+        return null
     }
+
+    /** The AppKit window under a Java window, from Java's own peer (0 when it can't be read). */
+    fun awtHandle(w: java.awt.Window): Long = runCatching {
+        val peer = java.awt.Component::class.java.getDeclaredField("peer").apply { isAccessible = true }.get(w) ?: return 0L
+        val pw = peer.javaClass.getMethod("getPlatformWindow").apply { isAccessible = true }.invoke(peer) ?: return 0L
+        var c: Class<*>? = pw.javaClass
+        while (c != null) {
+            val f = runCatching { c.getDeclaredField("ptr") }.getOrNull()
+            if (f != null) { f.isAccessible = true; return f.getLong(pw) }
+            c = c.superclass
+        }
+        0L
+    }.onFailure { Log.w("java window: $it") }.getOrDefault(0L)
 
     private val windows = java.util.concurrent.ConcurrentHashMap<String, Pointer>()
 
@@ -304,10 +328,10 @@ object AppKit {
      * Turn a borderless see-through window into the floofs' layer: above the menu bar and the Dock (but under
      * menus), on every Space and next to full-screen apps, never in the window cycle, no shadow, clicks pass through.
      */
-    fun makeOverlay(title: String) = onMain {
+    fun makeOverlay(title: String, awt: Long = 0L) = onMain {
         if (windows.containsKey(title)) return@onMain
         Log.w("overlay: setting up")
-        val w = nsWindow(title) ?: run { Log.w("overlay: no NSWindow for '$title'"); return@onMain }
+        val w = nsWindow(title, awt) ?: run { Log.w("overlay: no NSWindow for '$title'"); return@onMain }
         windows[title] = w
         void(w, "setLevel:", 26L)
         // canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary

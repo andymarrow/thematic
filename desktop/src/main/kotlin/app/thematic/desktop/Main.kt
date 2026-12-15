@@ -284,9 +284,11 @@ private fun Overlay() {
         LaunchedEffect(Unit) {
             Log.w("overlay window shown")
             if (!isMac) return@LaunchedEffect
+            val handle = AppKit.awtHandle(window)
+            Log.w("overlay: java handle ${if (handle != 0L) "read" else "missing"}")
             repeat(40) {
                 delay(150)
-                AppKit.makeOverlay(OVERLAY)
+                AppKit.makeOverlay(OVERLAY, handle)
                 delay(100)
                 if (AppKit.ready(OVERLAY)) {
                     state.size = DpSize(d.box.w.dp, d.box.h.dp)
