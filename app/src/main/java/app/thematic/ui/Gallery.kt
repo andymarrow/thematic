@@ -111,7 +111,7 @@ fun Gallery() {
     var introDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(1200); introDone = true }
     LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Fixed(2),
+        columns = StaggeredGridCells.Fixed(if (IS_MAC) 3 else 2),
         state = grid,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 120.dp),
@@ -120,12 +120,15 @@ fun Gallery() {
     ) {
         item(span = StaggeredGridItemSpan.FullLine) {
             Column(Modifier.statusBarsPadding().padding(top = 18.dp, start = 6.dp, end = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(hd("floofs"), style = Type.h2, color = Ink.accentText)
-                    SpacerW(8.dp)
-                    Tag("beta", Ink.sun)
+                // the Mac's den already says floofs, in big letters, right above
+                if (!IS_MAC) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(hd("floofs"), style = Type.h2, color = Ink.accentText)
+                        SpacerW(8.dp)
+                        Tag("beta", Ink.sun)
+                    }
+                    SpacerH(6.dp)
                 }
-                SpacerH(6.dp)
                 Text(hd(onMac("Who's moving into\nyour phone?", "Who's moving into\nyour Mac?")), style = Type.hero, color = Ink.ink)
                 SpacerH(8.dp)
                 Text(onMac("Pick a pack. They'll hang off your battery, nap on the clock, deliver your notifications and sit on your apps.", "Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock."), style = Type.body, color = Ink.soft)

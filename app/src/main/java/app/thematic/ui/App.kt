@@ -56,6 +56,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import app.thematic.core.InstalledApps
 import app.thematic.core.Store
 import app.thematic.net.Account
@@ -83,7 +84,8 @@ private val slide = tween<IntOffset>(SLIDE_MS, easing = FastOutSlowInEasing)
 /** A wide window (a computer or a big tablet): tabs move to a sidebar and pages sit in a calm column. */
 val LocalWide = staticCompositionLocalOf { false }
 private val WIDE = 760.dp
-private val COLUMN = 640.dp
+/** The pages' width on a wide window (wider on a Mac, where the den frames them). */
+private val COLUMN = if (IS_MAC) 800.dp else 640.dp
 
 class Nav(val controller: NavHostController) {
     /** A page is sliding in or out right now. */
@@ -129,6 +131,21 @@ fun App() {
     val density = androidx.compose.ui.platform.LocalDensity.current
     CompositionLocalProvider(LocalNav provides nav, LocalApps provides apps, LocalShare provides { sharing = it }, LocalWide provides wide) {
       Box(Modifier.fillMaxSize().onSizeChanged { wide = with(density) { it.width.toDp() } >= WIDE }) {
+        val entry by controller.currentBackStackEntryAsState()
+        val route = entry?.destination?.route
+        val denTabs = remember { Tabs.all.filter { it.id != "collect" || Account.available } }
+        val denTab = when {
+            route == null || route == "main" -> Tabs.shown.value
+            route.startsWith("pack") || route == "soul" -> "packs"
+            route.startsWith("care") -> "care"
+            route.startsWith("arena") || route in setOf("pals", "inbox") || route.startsWith("person") || route.startsWith("friend") -> "collect"
+            else -> "settings"
+        }
+        MacDen(
+            show = IS_MAC && wide && route != null && route != "onboard" && route != "setup",
+            items = denTabs, selId = denTab,
+            onSelect = { id -> Store.openTab.value = id; if (route != "main") nav.popBackStack("main", inclusive = false) },
+        ) {
         NavHost(
             controller, startDestination = start,
             modifier = Modifier.fillMaxSize().background(Ink.cream),
@@ -158,6 +175,7 @@ fun App() {
             composable("person/{id}") { e -> Page("person") { PersonScreen(e.arguments?.getString("id") ?: "") } }
             composable("wish") { Page("wish") { WishScreen() } }
             composable("friend/{h}") { e -> Page("friend") { FriendScreen(e.arguments?.getString("h") ?: "") } }
+        }
         }
         ShareSheet(sharing) { sharing = null }
         SheetHost()
@@ -210,6 +228,7 @@ private fun MainTabs() {
     val tabs = remember { Tabs.all.filter { it.id != "collect" || Account.available } }
     // each tab keeps where you were in it (scroll position and so on) while you look at another
     val keep = rememberSaveableStateHolder()
+    LaunchedEffect(tab) { Tabs.shown.value = tab }
     Box(Modifier.fillMaxSize()) {
         val screen: @Composable () -> Unit = {
             // straight to the tab: no cross-fade that could ever be caught halfway
@@ -228,7 +247,10 @@ private fun MainTabs() {
                 }
             }
         }
-        if (LocalWide.current) {
+        if (LocalWide.current && IS_MAC) {
+            // the Mac's den has the tabs, above the page
+            screen()
+        } else if (LocalWide.current) {
             Row(Modifier.fillMaxSize()) {
                 SideBar(tabs, tab) { tab = it }
                 Box(Modifier.weight(1f).fillMaxHeight()) { screen() }
@@ -314,6 +336,9 @@ private fun TabBar(items: List<Tabs.Item>, selId: String, modifier: Modifier, on
 /** The main tabs, by name: other screens ask for one with [Store.openTab]. */
 object Tabs {
     data class Item(val id: String, val label: String, val emoji: String)
+
+    /** The tab on show (the Mac's den draws the tabs outside the main screen). */
+    val shown = mutableStateOf("packs")
     val all = listOf(
         Item("packs", "Packs", "🎨"),
         Item("squad", "Squad", "🐾"),

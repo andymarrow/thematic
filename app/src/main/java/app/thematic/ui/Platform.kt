@@ -23,3 +23,11 @@ fun macMockDraw(
 /** The Mac's preview frame (a laptop screen); never shown on the phone. */
 @androidx.compose.runtime.Composable
 fun MacScreenPreview(rig: PreviewRig, modifier: androidx.compose.ui.Modifier, width: androidx.compose.ui.unit.Dp, interactive: Boolean) {}
+
+/** The Mac's den around the app's pages (squad strip and paper tabs); the phone shows the pages as they are. */
+@androidx.compose.runtime.Composable
+fun MacDen(
+    @Suppress("UNUSED_PARAMETER") show: Boolean, @Suppress("UNUSED_PARAMETER") items: List<Tabs.Item>,
+    @Suppress("UNUSED_PARAMETER") selId: String, @Suppress("UNUSED_PARAMETER") onSelect: (String) -> Unit,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) = content()

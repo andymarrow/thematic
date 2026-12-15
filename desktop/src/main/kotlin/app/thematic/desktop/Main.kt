@@ -232,7 +232,14 @@ private fun AppWindow(onClose: () -> Unit) {
         size = DpSize(w.dp, h.dp),
     )
     Window(onCloseRequest = onClose, title = "Floofs", state = state, icon = remember { BitmapPainter(appIcon()) }) {
-        LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(420, 560); AppKit.activate(); window.toFront() }
+        LaunchedEffect(Unit) {
+            // the den goes right up under the traffic lights: a see-through title bar, no title
+            window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+            window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+            window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+            window.minimumSize = java.awt.Dimension(860, 600)
+            AppKit.activate(); window.toFront()
+        }
         // a Mac screen is seen from further away than a phone: everything a little bigger
         val base = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(base.density * UI_ZOOM, base.fontScale)) {
