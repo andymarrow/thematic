@@ -202,22 +202,36 @@ object MacScreen {
         try {
             AppServices.lib.AXUIElementSetMessagingTimeout(app, 0.25f)
             val bar = attr(app, "AXExtrasMenuBar") ?: return emptyList()
+            val seen = StringBuilder()
             for (item in children(bar)) {
                 val id = (text(item, "AXIdentifier") ?: "").lowercase()
                 val desc = (text(item, "AXDescription") ?: "").lowercase()
+                val title = (text(item, "AXTitle") ?: "").lowercase()
                 val kind = when {
                     "battery" in id || "battery" in desc -> BarItem.BATTERY
                     "wifi" in id || "wi-fi" in desc || "wifi" in desc -> BarItem.WIFI
-                    "clock" in id -> BarItem.CLOCK
+                    // the clock goes by different names; it always shows a time
+                    "clock" in id || "clock" in desc || TIME.containsMatchIn(desc) || TIME.containsMatchIn(title) -> BarItem.CLOCK
                     else -> BarItem.OTHER
                 }
-                frame(item)?.let { out += MenuItem(kind, it) }
+                frame(item)?.let { out += MenuItem(kind, it); seen.append("$kind[$id|$desc] ") }
                 release(item)
             }
             release(bar)
+            // still no clock: it's the wide item furthest right, where macOS always puts it
+            if (out.none { it.kind == BarItem.CLOCK }) {
+                out.filter { it.kind == BarItem.OTHER && it.box.w >= 50f }.maxByOrNull { it.box.r }?.let { c ->
+                    out[out.indexOf(c)] = c.copy(kind = BarItem.CLOCK); seen.append("(clock = furthest right)")
+                }
+            }
+            val sig = seen.toString()
+            if (sig != lastBar) { lastBar = sig; Log.w("menu bar: $sig") }
         } catch (t: Throwable) { Log.w("menu bar: $t") } finally { release(app) }
         return out
     }
+
+    private val TIME = Regex("\\b\\d{1,2}[:.]\\d{2}\\b")
+    private var lastBar = ""
 
     private var lastBattery = 0L
     private var battery: Pair<Int, Boolean>? = null
