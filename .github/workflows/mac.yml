@@ -93,6 +93,8 @@ jobs:
           curl -fsSL -o skiko-arm.jar "https://repo1.maven.org/maven2/org/jetbrains/skiko/skiko-awt-runtime-macos-arm64/$SK/skiko-awt-runtime-macos-arm64-$SK.jar"
           unzip -o -q skiko-arm.jar 'libskiko-macos-arm64.dylib' 'libskiko-macos-arm64.dylib.sha256' -d "$OUT/Contents/app"
           rm -f "$OUT/Contents/app/libskiko-macos-x64.dylib" "$OUT/Contents/app/libskiko-macos-x64.dylib.sha256"
+          # jlink leaves the license files read-only, which stops `xattr -cr` from clearing them on the user's Mac
+          chmod -R u+w "$OUT"
           # nothing left that only runs on Intel
           find "$OUT" -type f \( -name '*.dylib' -o -perm -u+x \) -exec file {} + | grep 'Mach-O' > machos.txt
           cat machos.txt
