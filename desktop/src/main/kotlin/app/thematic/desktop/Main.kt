@@ -83,6 +83,30 @@ class Floofs {
 
     fun setSize(s: Float) { prefs.size = s; prefs.save(); life.size = s }
 
+    /** What Floofs sees and what everyone is doing, for when something looks wrong on a real Mac. */
+    fun report(): String = buildString {
+        appendLine("Floofs for Mac report")
+        appendLine("macOS ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), java ${System.getProperty("java.version")}")
+        appendLine("display ${display.box} scale ${display.scale} insets top ${display.top} bottom ${display.bottom}")
+        appendLine("can see the Dock and menu bar: ${MacScreen.trusted()}")
+        applied?.let { d ->
+            appendLine("menu bar ${d.menuBar}, notch ${d.notch}, dock ${d.dock} with ${d.dockIcons.size} icons")
+            appendLine("menu bar items: " + d.barItems.joinToString { "${it.kind}@${it.box.l.toInt()}-${it.box.r.toInt()}" })
+            appendLine("windows: " + d.windows.take(8).joinToString { "${it.app} ${it.box.l.toInt()},${it.box.t.toInt()} ${it.box.w.toInt()}x${it.box.h.toInt()}" })
+            appendLine("shelves: ${DeskMap.shelves(d).size}, front ${d.frontApp}, full screen ${d.fullScreen}, battery ${d.battery} ${if (d.charging) "charging" else ""}")
+        }
+        appendLine("hidden ${life.hidden}, size ${life.size}")
+        for (p in life.engine.pets) appendLine("${p.member.name}/${p.spot}: ${p.mode} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} -> ${p.homeSurf} ${p.act}")
+        appendLine("--- log")
+        runCatching { java.io.File(System.getProperty("user.home"), "Library/Logs/Floofs.log").readLines().takeLast(40).forEach { appendLine(it) } }
+    }
+
+    fun copyReport() {
+        runCatching {
+            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(report()), null)
+        }.onFailure { Log.w("report: $it") }
+    }
+
     fun hideForAnHour(hide: Boolean) {
         prefs.hiddenUntil = if (hide) System.currentTimeMillis() + 3_600_000L else 0L
         prefs.save()
@@ -139,6 +163,7 @@ fun ApplicationScope.FloofsApp() {
             Item(if (hidden) "Bring them back" else "Hide for an hour", onClick = { hidden = !hidden; app.hideForAnHour(hidden) })
             Separator()
             Item("Settings…", onClick = { settings = true })
+            Item("Copy report", onClick = { app.copyReport() })
             Separator()
             Item("Quit Floofs", onClick = ::exitApplication)
         },
