@@ -32,6 +32,9 @@ jobs:
     timeout-minutes: 40
     env:
       FLOOFS_MAC_ONLY: "1"
+      # sign-in, collecting and the pass talk to the same Supabase project as the phone (repository secrets)
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@v4
 
