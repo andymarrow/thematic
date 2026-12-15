@@ -65,6 +65,52 @@ jobs:
           path: Floofs-mac-${{ matrix.chip }}.dmg
           retention-days: 30
 
+      # GitHub's Apple-silicon Macs are often all busy. The Intel Mac also puts together an Apple-silicon copy of the
+      # same app: the same files, with the Apple-silicon Java, starter and drawing library swapped in.
+      - name: Apple-silicon copy made on the Intel Mac
+        if: matrix.chip == 'intel'
+        run: |
+          set -euo pipefail
+          SRC=desktop/build/compose/binaries/main/app/Floofs.app
+          OUT=arm/Floofs.app
+          rm -rf arm jp rt armjdk && mkdir -p arm armjdk && cp -R "$SRC" "$OUT"
+          # the same Java release, for Apple silicon
+          TV=$(sed -n 's/^IMPLEMENTOR_VERSION="Temurin-\(.*\)"/\1/p' "$JAVA_HOME/release")
+          curl -fsSL -o armjdk.tar.gz "https://api.adoptium.net/v3/binary/version/jdk-${TV/+/%2B}/mac/aarch64/jdk/hotspot/normal/eclipse"
+          tar -xzf armjdk.tar.gz -C armjdk
+          AJ=$(echo armjdk/*/Contents/Home)
+          MODS=$(sed -n 's/^MODULES="\(.*\)"/\1/p' "$SRC/Contents/runtime/Contents/Home/release" | tr ' ' ',')
+          "$JAVA_HOME/bin/jlink" --module-path "$AJ/jmods" --add-modules "$MODS" --output rt \
+            --strip-debug --no-header-files --no-man-pages --strip-native-commands
+          rm -rf "$OUT/Contents/runtime/Contents/Home" && cp -R rt "$OUT/Contents/runtime/Contents/Home"
+          cp rt/lib/libjli.dylib "$OUT/Contents/runtime/Contents/MacOS/libjli.dylib"
+          # the app's starter
+          "$JAVA_HOME/bin/jmod" extract --dir jp "$AJ/jmods/jdk.jpackage.jmod"
+          cp jp/classes/jdk/jpackage/internal/resources/jpackageapplauncher "$OUT/Contents/MacOS/Floofs"
+          chmod 755 "$OUT/Contents/MacOS/Floofs"
+          # the drawing library
+          SK=$(ls "$OUT/Contents/app" | sed -n 's/^skiko-awt-runtime-macos-x64-\([0-9.]*\)-.*\.jar$/\1/p')
+          curl -fsSL -o skiko-arm.jar "https://repo1.maven.org/maven2/org/jetbrains/skiko/skiko-awt-runtime-macos-arm64/$SK/skiko-awt-runtime-macos-arm64-$SK.jar"
+          unzip -o -q skiko-arm.jar 'libskiko-macos-arm64.dylib' 'libskiko-macos-arm64.dylib.sha256' -d "$OUT/Contents/app"
+          rm -f "$OUT/Contents/app/libskiko-macos-x64.dylib" "$OUT/Contents/app/libskiko-macos-x64.dylib.sha256"
+          # nothing left that only runs on Intel
+          find "$OUT" -type f \( -name '*.dylib' -o -perm -u+x \) -exec file {} + | grep 'Mach-O' > machos.txt
+          cat machos.txt
+          if grep -v 'arm64' machos.txt; then echo "Intel-only files left"; exit 1; fi
+          lipo -archs "$OUT/Contents/MacOS/Floofs"
+          codesign --force --deep --sign - "$OUT"
+          codesign --verify --deep --verbose=2 "$OUT"
+          mkdir -p dmg-arm && cp -R "$OUT" dmg-arm/ && ln -s /Applications dmg-arm/Applications
+          hdiutil create -volname Floofs -srcfolder dmg-arm -ov -format UDZO Floofs-mac-apple-silicon.dmg
+          ls -la Floofs-mac-apple-silicon.dmg
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.chip == 'intel'
+        with:
+          name: Floofs-mac-apple-silicon-made-on-intel
+          path: Floofs-mac-apple-silicon.dmg
+          retention-days: 30
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
