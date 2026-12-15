@@ -41,9 +41,11 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg)
             packageName = "Floofs"
             packageVersion = "1.0.0"
+            copyright = "Floofs"
             description = "Little animals that live on your Mac"
             vendor = "Floofs"
             macOS {
+                iconFile.set(project.file("icon/Floofs.icns"))
                 bundleID = "app.thematic.mac"
                 appCategory = "public.app-category.entertainment"
                 infoPlist { extraKeysRawXml = "  <key>LSUIElement</key>\n  <true/>\n" }

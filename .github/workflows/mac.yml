@@ -1,0 +1,56 @@
+# Builds Floofs for Mac on one of GitHub's Macs (Apple silicon) and keeps the disk image as the run's
+# "Floofs-mac" artifact. Runs on every push that touches the Mac app or the animals, or from the Actions tab.
+name: Mac
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "desktop/**"
+      - "app/src/main/java/app/thematic/character/**"
+      - "app/src/main/java/app/thematic/engine/**"
+      - "app/src/main/java/app/thematic/world/**"
+      - "app/src/main/java/app/thematic/battle/**"
+      - ".github/workflows/mac.yml"
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    env:
+      FLOOFS_MAC_ONLY: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test and build the app
+        run: ./gradlew :desktop:test :desktop:createDistributable --no-daemon
+
+      - name: Sign for this Mac only (no Apple account yet) and make the disk image
+        run: |
+          APP=desktop/build/compose/binaries/main/app/Floofs.app
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --verbose=2 "$APP"
+          mkdir -p dmg
+          cp -R "$APP" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Floofs -srcfolder dmg -ov -format UDZO Floofs-mac.dmg
+          ls -la Floofs-mac.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Floofs-mac
+          path: Floofs-mac.dmg
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-screens
+          path: desktop/build/screens
+          retention-days: 7

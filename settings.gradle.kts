@@ -15,5 +15,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Thematic"
-include(":app")
+// The Mac build needs no Android SDK: FLOOFS_MAC_ONLY=1 leaves the phone app out.
+if (System.getenv("FLOOFS_MAC_ONLY") == null) include(":app")
 include(":desktop")

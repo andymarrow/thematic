@@ -51,6 +51,15 @@ class Life(private val dpScale: Float = 1f) {
         engine.config = Engine.Config(scale = 1.5f, inApps = InApps.FOLLOW, atHome = AtHome.SPOTS, roomy = true)
     }
 
+    /** Tucked away for a while (from the menu). */
+    var hidden = false
+        set(v) {
+            if (field == v) return
+            field = v
+            world.hideAll = v || desk?.fullScreen == true
+            world.version++
+        }
+
     var size: Float = 1.5f
         set(v) { field = v; engine.config = engine.config.copy(scale = v) }
 
@@ -71,6 +80,7 @@ class Life(private val dpScale: Float = 1f) {
         val before = desk
         if (!DeskMap.sameLayout(before, d)) {
             DeskMap.apply(d, world, dpScale)
+            world.hideAll = d.fullScreen || hidden
             world.version++
             if (before?.notch != d.notch) engine.pets.forEach { it.spot = spotOnMac(it.member) }
         }
