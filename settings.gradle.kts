@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Thematic"
 include(":app")
+include(":desktop")

@@ -2,6 +2,7 @@ package app.thematic.core
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.thematic.character.Foods
 import app.thematic.character.Member
 import app.thematic.character.Prop
 import app.thematic.character.Species
@@ -356,14 +357,7 @@ object Care {
     }
 
     /** Each species has a favourite snack: a little extra joy. */
-    fun favourite(s: Species): Prop = when (s) {
-        Species.CAT, Species.PENGUIN, Species.OTTER -> Prop.FISH
-        Species.BUNNY, Species.HAMSTER -> Prop.CARROT
-        Species.BEAR, Species.DOG -> Prop.COOKIE
-        Species.FROG, Species.AXOLOTL, Species.CAPYBARA, Species.RED_PANDA -> Prop.STRAWBERRY
-        Species.DINO, Species.FOX -> Prop.ONIGIRI
-        else -> Prop.ICECREAM
-    }
+    fun favourite(s: Species): Prop = Foods.favourite(s)
 
     // ------------------------------------------------------------------ streak
 
