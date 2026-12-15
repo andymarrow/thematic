@@ -74,6 +74,7 @@ import app.thematic.character.Packs
 import app.thematic.character.Tier
 import app.thematic.character.Wilds
 import app.thematic.net.Insights
+import app.thematic.net.Notes
 import app.thematic.net.Pass
 import app.thematic.net.Supa
 import kotlinx.coroutines.delay
@@ -717,8 +718,9 @@ fun PersonScreen(id: String) {
     val nav = LocalNav.current
     var d by remember { mutableStateOf<Insights.Detail?>(null) }
     var state by remember { mutableStateOf("loading") }
-    LaunchedEffect(id) {
-        runCatching { Insights.person(id) }.onSuccess { d = it; state = "ok" }.onFailure { state = (it as? Supa.Fail)?.key ?: "server" }
+    var again by remember { mutableIntStateOf(0) }
+    LaunchedEffect(id, again) {
+        runCatching { Insights.person(id) }.onSuccess { d = it; state = "ok" }.onFailure { if (d == null) state = (it as? Supa.Fail)?.key ?: "server" }
     }
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding().testTag("person-list"),
@@ -743,7 +745,7 @@ fun PersonScreen(id: String) {
             }
             return@LazyColumn
         }
-        item { WhoCard(p) }
+        item { WhoCard(p) { again++ } }
         item { ActivityCard(p) }
         if (p.packs.isNotEmpty()) item { BarsCard("Squads they use", p.packs.map { Bar(packName(it.id), it.n) }, "their-packs") }
         if (p.members.isNotEmpty()) item { CharactersCard("Characters they use", p.members, unit = "days") }
@@ -777,7 +779,10 @@ fun PersonScreen(id: String) {
 }
 
 @Composable
-private fun WhoCard(p: Insights.Detail) {
+private fun WhoCard(p: Insights.Detail, changed: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var said by remember(p.id) { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Initial(p.handle ?: p.name ?: p.email ?: "?", 52)
@@ -802,6 +807,29 @@ private fun WhoCard(p: Insights.Detail) {
                 p.passSince?.let { "Pass since" to date(it) },
             ),
         )
+        // admins have everything anyway; a paid pass only ends with a refund
+        val gifted = p.passOn && p.passSource == "gift"
+        if (!p.admin && (!p.passOn || gifted)) {
+            SpacerH(14.dp)
+            val who = p.handle ?: p.email ?: p.id
+            ToyButton(
+                if (gifted) "Take the pass back" else "Give the pass",
+                Modifier.fillMaxWidth().testTag("person-give"),
+                color = if (gifted) Ink.card else Ink.accent, textColor = if (gifted) Ink.ink else Ink.onAccent,
+                height = 48.dp, enabled = !busy,
+            ) {
+                busy = true
+                scope.launch {
+                    // done: the tag and the button say so; anything else gets a line
+                    said = runCatching { Notes.give(who, !gifted) }.fold(
+                        { changed(); if (it == "given" || it == "ended") null else passWords(it, who) },
+                        { passSorry(it, who) },
+                    )
+                    busy = false
+                }
+            }
+        }
+        said?.let { SpacerH(8.dp); Text(it, style = Type.small, color = Ink.soft, modifier = Modifier.testTag("person-give-said")) }
     }
 }
 

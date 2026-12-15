@@ -39,6 +39,7 @@ class PassTest {
     private var passCode = 200
     private var notesToday = 0
     @Volatile private var shop: String? = null
+    @Volatile private var giveMissing = false
 
     @Before fun setUp() {
         server = FakeHttp { _, path, headers, body, reply ->
@@ -51,6 +52,9 @@ class PassTest {
                     {"id":4,"kind":"feedback","body":"Too loud","app":null,"at":"2026-12-13T08:00:00+00:00","done":true,"from":null,"pass":false}]""")
                 "/rest/v1/rpc/inbox_counts" -> reply(200, """{"open":1,"wishes":1,"players":12,"passes":3}""")
                 "/rest/v1/rpc/pass_gift" -> reply(204, "")
+                "/rest/v1/rpc/pass_give" ->
+                    if (giveMissing) reply(404, """{"code":"PGRST202","message":"Could not find the function public.pass_give"}""")
+                    else reply(200, if (JSONObject(body).getString("who").lowercase().contains("friend")) """{"how":"waiting"}""" else """{"how":"given"}""")
                 "/app.json" -> if (shop == null) reply(500, "oops") else reply(200, shop!!)
                 else -> reply(404, "{}")
             }
@@ -207,5 +211,27 @@ class PassTest {
         assertEquals(Notes.Counts(1, 1, 12, 3), Notes.counts())
         Notes.gift("@Ann ", true)
         assertEquals("ann", JSONObject(seen.last().substringAfter("access-1 ")).getString("handle"))
+    }
+
+    @Test fun whoeverRunsFloofsHasEverythingAndGivesThePass() = runBlocking {
+        Pass.use(on = false, admin = false, selling = true)
+        assertFalse("a player without the pass meets the locks", Pass.has)
+        Pass.use(on = false, admin = true, selling = true)
+        assertTrue("whoever runs Floofs never does", Pass.has)
+        signIn()
+        // by email, even before they have an account
+        assertEquals("waiting", Notes.give(" New@Friend.com ", true))
+        val j = JSONObject(seen.last().substringAfter("access-1 "))
+        assertEquals("New@Friend.com", j.getString("who")); assertTrue(j.getBoolean("give"))
+        assertEquals("It's theirs once they sign in with new@friend.com.", app.thematic.ui.passWords("waiting", "New@Friend.com"))
+        // by Floofs name
+        assertEquals("given", Notes.give("@ann", true))
+        assertEquals("@ann has the pass.", app.thematic.ui.passWords("given", "@ann"))
+        assertEquals("@ann paid for it, so it stays.", app.thematic.ui.passWords("paid", "ann"))
+        // a database that hasn't had its update yet: names still work the old way, emails say what's missing
+        giveMissing = true
+        assertEquals("ended", Notes.give("@Ann", false))
+        assertTrue(seen.last().startsWith("/rest/v1/rpc/pass_gift"))
+        try { Notes.give("new@friend.com", true); fail("needs the update") } catch (f: Supa.Fail) { assertEquals("missing", f.key) }
     }
 }

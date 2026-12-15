@@ -168,13 +168,16 @@ begin
   if e is not null then
     delete from private.passes_waiting where email = e returning * into w;
     if w.email is not null then
-      insert into private.passes (id, since, source, ref) values (u, w.since, 'polar', w.ref)
-      on conflict (id) do update set ended_at = null, ref = excluded.ref;
+      -- paid for on the website, or given by an admin (ref 'gift'), before they had an account
+      insert into private.passes as x (id, since, source, ref)
+      values (u, w.since, case when w.ref = 'gift' then 'gift' else 'polar' end, nullif(w.ref, 'gift'))
+      on conflict (id) do update set ended_at = null, ref = coalesce(excluded.ref, x.ref);
     end if;
   end if;
   select * into p from private.passes where id = u;
+  -- whoever runs Floofs has everything, always
   return jsonb_build_object(
-    'on', p.id is not null and p.ended_at is null,
+    'on', (p.id is not null and p.ended_at is null) or private.is_admin(),
     'since', p.since,
     'admin', private.is_admin());
 end $$;
@@ -233,6 +236,52 @@ begin
   end if;
 end $$;
 
+-- An admin gives (or takes back) the pass from the app. who: a Floofs name (with or without @), an
+-- email, or an account id. An email nobody has signed up with yet waits until they do. Only a given
+-- pass can be taken back: one that was paid for ends with a refund on the website.
+-- Answers how: given, already, waiting, ended, none, paid.
+create or replace function private.pass_give(who text, give boolean) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  w text := lower(trim(coalesce(who, '')));
+  u uuid;
+  e text;
+  p private.passes;
+begin
+  perform private.need_admin();
+  if w ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    select id into u from auth.users where id = w::uuid;
+  elsif w ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    e := w;
+    select id into u from auth.users where lower(email) = e limit 1;
+  elsif w <> '' then
+    select id into u from private.profiles where handle = ltrim(w, '@');
+  end if;
+  if u is null and e is null then raise exception 'not_found'; end if;
+
+  if u is null then
+    if give then
+      if exists (select 1 from private.passes_waiting where email = e) then return jsonb_build_object('how', 'already'); end if;
+      insert into private.passes_waiting (email, ref) values (e, 'gift');
+      return jsonb_build_object('how', 'waiting');
+    end if;
+    delete from private.passes_waiting where email = e and ref = 'gift';
+    return jsonb_build_object('how', case when found then 'ended' else 'none' end);
+  end if;
+
+  select * into p from private.passes where id = u;
+  if give then
+    if p.id is not null and p.ended_at is null then return jsonb_build_object('how', 'already'); end if;
+    insert into private.passes (id, source) values (u, 'gift')
+    on conflict (id) do update set ended_at = null, source = 'gift', since = now(), ref = null;
+    return jsonb_build_object('how', 'given');
+  end if;
+  if p.id is null or p.ended_at is not null then return jsonb_build_object('how', 'none'); end if;
+  if p.source <> 'gift' then return jsonb_build_object('how', 'paid'); end if;
+  update private.passes set ended_at = now() where id = u;
+  return jsonb_build_object('how', 'ended');
+end $$;
+
 -- ───────────────────────────── the app's door ─────────────────────────────
 
 create or replace function public.note_send(kind text, body text, device text default null, app text default null) returns void
@@ -251,22 +300,24 @@ create or replace function public.pass_set(key text, who uuid, email text, ref t
 language sql security invoker set search_path = '' as $$ select private.pass_set(key, who, email, ref, give) $$;
 create or replace function public.pass_gift(handle text, give boolean default true) returns void
 language sql security invoker set search_path = '' as $$ select private.pass_gift(handle, give) $$;
+create or replace function public.pass_give(who text, give boolean default true) returns jsonb
+language sql security invoker set search_path = '' as $$ select private.pass_give(who, give) $$;
 
 revoke all on function
   private.is_admin(), private.need_admin(), private.fingerprint(text), private.set_hook_key(text),
   private.note_send(text, text, text, text), private.notes_list(boolean, bigint), private.note_done(bigint, boolean),
   private.note_delete(bigint), private.inbox_counts(), private.my_pass(),
-  private.pass_set(text, uuid, text, text, boolean), private.pass_gift(text, boolean),
+  private.pass_set(text, uuid, text, text, boolean), private.pass_gift(text, boolean), private.pass_give(text, boolean),
   public.note_send(text, text, text, text), public.notes_list(boolean, bigint), public.note_done(bigint, boolean),
   public.note_delete(bigint), public.inbox_counts(), public.my_pass(),
-  public.pass_set(text, uuid, text, text, boolean), public.pass_gift(text, boolean)
+  public.pass_set(text, uuid, text, text, boolean), public.pass_gift(text, boolean), public.pass_give(text, boolean)
 from public, anon, authenticated;
 
 grant execute on function
   public.notes_list(boolean, bigint), public.note_done(bigint, boolean), public.note_delete(bigint),
-  public.inbox_counts(), public.my_pass(), public.pass_gift(text, boolean),
+  public.inbox_counts(), public.my_pass(), public.pass_gift(text, boolean), public.pass_give(text, boolean),
   private.notes_list(boolean, bigint), private.note_done(bigint, boolean), private.note_delete(bigint),
-  private.inbox_counts(), private.my_pass(), private.pass_gift(text, boolean)
+  private.inbox_counts(), private.my_pass(), private.pass_gift(text, boolean), private.pass_give(text, boolean)
 to authenticated;
 
 -- Writing in, and the website's payment door (guarded by its key), are open to everyone.

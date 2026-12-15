@@ -10,6 +10,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
@@ -79,6 +82,7 @@ class PassUiTest {
                     {"id":4,"kind":"feedback","body":"The cats are a bit small on my tablet.","app":"0.8.3","at":"2026-12-13T08:00:00+00:00","done":false,"from":null,"pass":false}]""")
                 "/rest/v1/rpc/inbox_counts" -> reply(200, """{"open":2,"wishes":1,"players":12,"passes":3}""")
                 "/rest/v1/rpc/note_done", "/rest/v1/rpc/note_delete", "/rest/v1/rpc/pass_gift" -> reply(204, "")
+                "/rest/v1/rpc/pass_give" -> reply(200, """{"how":"waiting"}""")
                 else -> reply(404, "{}")
             }
         }
@@ -226,5 +230,14 @@ class PassUiTest {
         settle { !tagged("note-4") }
         assertTrue(seen.any { it.startsWith("/rest/v1/rpc/note_delete") && it.contains("\"id\":4") })
         assertTrue(has("Nothing new."))
+        // the pass, for someone who hasn't even signed up yet
+        rule.onNode(hasTestTag("inbox") and hasScrollAction()).performScrollToNode(hasTestTag("gift-name"))
+        advance(600)
+        rule.onNodeWithTag("gift-name", useUnmergedTree = true).performTextInput("Sam@Mail.com")
+        advance(300)
+        tap("gift-give")
+        settle { has("It's theirs once they sign in with sam@mail.com.") }
+        assertTrue(seen.any { it.startsWith("/rest/v1/rpc/pass_give") && it.contains("\"who\":\"sam@mail.com\"") })
+        shot("inbox-gift")
     }
 }

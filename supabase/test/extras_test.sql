@@ -146,6 +146,46 @@ select t.as_user('00000000-0000-0000-0000-0000000000e3');
 select t.ok((public.my_pass() ->> 'on')::boolean = false, 'taken back');
 reset role;
 
+\echo '· the admin gives the pass from the app'
+begin;   -- leaves everything as it was for the tests after this one
+set role authenticated;
+select t.as_user('00000000-0000-0000-0000-0000000000e1');
+select t.ok((public.my_pass() ->> 'on')::boolean, 'the admin always has everything');
+select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.ok((public.my_pass() ->> 'on')::boolean = false, 'a player does not');
+select t.fails('select public.pass_give(''later_gator'')', 'not_allowed');
+select t.as_user('00000000-0000-0000-0000-0000000000e1');
+select t.fails('select public.pass_give(''nobody_here'')', 'not_found');
+select t.fails('select public.pass_give(''  '')', 'not_found');
+select t.ok((public.pass_give('@Later_Gator') ->> 'how') = 'given', 'by Floofs name, with an @');
+select t.ok((public.pass_give('later_gator') ->> 'how') = 'already', 'twice is still one pass');
+select t.ok((public.pass_give(' LATER@example.com ', false) ->> 'how') = 'ended', 'taken back by email');
+select t.ok((public.pass_give('00000000-0000-0000-0000-0000000000e3') ->> 'how') = 'given', 'given by account');
+select t.as_user('00000000-0000-0000-0000-0000000000e3');
+select t.ok((public.my_pass() ->> 'on')::boolean, 'they have it');
+select t.as_user('00000000-0000-0000-0000-0000000000e1');
+select t.ok((public.pass_give('later_gator', false) ->> 'how') = 'ended', 'taken back');
+select t.ok((public.pass_give('later_gator', false) ->> 'how') = 'none', 'nothing left to take');
+select t.ok((public.pass_give('buyer@example.com', false) ->> 'how') = 'paid', 'a paid pass is not taken back here');
+select t.ok((public.pass_give('Buyer@Example.com') ->> 'how') = 'already', 'nor turned into a gift');
+select t.ok((public.pass_give('Friend@Mail.com') ->> 'how') = 'waiting', 'an email with no account waits');
+select t.ok((public.pass_give('friend@mail.com') ->> 'how') = 'already', 'only once');
+reset role;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000e5', 'friend@mail.com');
+set role authenticated;
+select t.as_user('00000000-0000-0000-0000-0000000000e5');
+select t.ok((public.my_pass() ->> 'on')::boolean, 'picked up when they sign up');
+reset role;
+select t.ok((select source = 'gift' and ref is null from private.passes where id = '00000000-0000-0000-0000-0000000000e5'), 'counted as a gift, not a sale');
+set role authenticated;
+select t.as_user('00000000-0000-0000-0000-0000000000e1');
+select t.ok((public.pass_give('sam@mail.com') ->> 'how') = 'waiting', 'another one waiting');
+select t.ok((public.pass_give('sam@mail.com', false) ->> 'how') = 'ended', 'a waiting gift can be taken back');
+select t.ok((public.pass_give('sam@mail.com', false) ->> 'how') = 'none', 'and then there is nothing');
+reset role;
+select t.ok((select count(*) from private.passes_waiting) = 0, 'nothing left waiting');
+rollback;
+
 \echo '· leaving takes the pass and keeps the note'
 set role authenticated;
 select t.as_user('00000000-0000-0000-0000-0000000000e2');

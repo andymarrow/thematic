@@ -66,8 +66,8 @@ object Pass {
     /** Where the website says whether the pass is on sale and which app version is the latest. */
     var shopUrl = "$SITE/app.json"
 
-    /** Everything is open: they have the pass, or there's nowhere to buy one. */
-    val has: Boolean get() = on || !Supa.ready || !selling
+    /** Everything is open: they have the pass, they run Floofs, or there's nowhere to buy one. */
+    val has: Boolean get() = on || admin || !Supa.ready || !selling
 
     fun init(ctx: Context) {
         if (sp != null) return

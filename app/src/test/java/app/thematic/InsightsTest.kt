@@ -60,6 +60,7 @@ class InsightsTest {
     private val dir = File(System.getProperty("shots.dir") ?: "build/shots").also { it.mkdirs() }
     private lateinit var server: FakeHttp
     private val seen = CopyOnWriteArrayList<String>()
+    @Volatile private var boGifted = false
 
     private fun fixture(name: String) = javaClass.classLoader!!.getResource("insights/$name.json")!!.readText()
     private fun advance(ms: Long) = repeat(((ms + 15) / 16).toInt()) { rule.mainClock.advanceTimeBy(16) }
@@ -145,7 +146,11 @@ class InsightsTest {
         val j = JSONObject(fixture("person"))
         return j.put("id", id).put("handle", if (id == ann) "ann" else "bo_builds").put("name", if (id == ann) "Ann Example" else JSONObject.NULL)
             .put("email", if (id == ann) "ann@example.com" else "bo@example.com")
-            .put("pass", if (id == ann) JSONObject().put("on", true).put("since", "2026-11-03T10:00:00+00:00").put("source", "polar").put("ref", "x").put("ended", JSONObject.NULL) else JSONObject.NULL)
+            .put("pass", when {
+                id == ann -> JSONObject().put("on", true).put("since", "2026-11-03T10:00:00+00:00").put("source", "polar").put("ref", "x").put("ended", JSONObject.NULL)
+                boGifted -> JSONObject().put("on", true).put("since", "2026-12-15T10:00:00+00:00").put("source", "gift").put("ref", JSONObject.NULL).put("ended", JSONObject.NULL)
+                else -> JSONObject.NULL
+            })
             .put("days", days)
             .put("active", JSONObject().put("days", 74).put("days30", 24).put("opens", 380).put("first", "2026-10-02").put("last", today.toString()))
             .put("packs", JSONArray().put(JSONObject().put("id", "midnight").put("days", 60)).put(JSONObject().put("id", "wild").put("days", 31)).put(JSONObject().put("id", "catcafe").put("days", 12)))
@@ -177,6 +182,11 @@ class InsightsTest {
                 "/rest/v1/rpc/insights_overview" -> reply(200, overview(JSONObject(body).optInt("span", 30)))
                 "/rest/v1/rpc/insights_people" -> reply(200, if (JSONObject(body).optString("q").isNotEmpty()) "[${JSONArray(people).getJSONObject(1)}]" else people)
                 "/rest/v1/rpc/insights_person" -> reply(200, person(JSONObject(body).getString("person")))
+                "/rest/v1/rpc/pass_give" -> {
+                    val give = JSONObject(body).getBoolean("give")
+                    boGifted = give
+                    reply(200, """{"how":"${if (give) "given" else "ended"}"}""")
+                }
                 else -> reply(404, """{"message":"no"}""")
             }
         }
@@ -337,5 +347,30 @@ class InsightsTest {
         // the people they play with are a tap away
         tap("friend-$bo")
         settle { seen.count { it.startsWith("/rest/v1/rpc/insights_person") } >= 2 }
+    }
+
+    @Test fun givingSomeoneThePass() {
+        start("sweet")
+        tap("insights-people")
+        settle { tagged("person-$bo") }
+        tap("person-$bo")
+        settle { tagged("person-give") }
+        assertFalse("no pass yet", tagged("person-pass"))
+        tap("person-give")
+        settle { tagged("person-pass") }
+        assertTrue(seen.any { it.startsWith("/rest/v1/rpc/pass_give") && it.contains("\"who\":\"bo_builds\"") && it.contains("\"give\":true") })
+        assertTrue(has("Pass · gift")); assertTrue(has("Take the pass back"))
+        assertFalse("done says so by itself", tagged("person-give-said"))
+        shot("insights-person-gift")
+        tap("person-give")
+        settle { !tagged("person-pass") }
+        assertTrue(seen.any { it.startsWith("/rest/v1/rpc/pass_give") && it.contains("\"give\":false") })
+        assertTrue(has("Give the pass"))
+        // a paid pass ends only with a refund: no button
+        tap("person-back")
+        settle { tagged("person-$ann") }
+        tap("person-$ann")
+        settle { has("Pass · paid") }
+        assertFalse(tagged("person-give"))
     }
 }

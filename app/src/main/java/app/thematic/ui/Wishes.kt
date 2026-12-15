@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.thematic.BuildConfig
 import app.thematic.net.Notes
@@ -159,6 +160,27 @@ internal fun WishCard() {
     }
 }
 
+/** What happened after giving or taking back the pass, for [who] as typed (a Floofs name or an email). */
+internal fun passWords(how: String, who: String): String {
+    val w = who.trim().lowercase()
+    val name = if (w.contains('@') && !w.startsWith("@")) w else "@" + w.removePrefix("@")
+    return when (how) {
+        "given" -> "$name has the pass."
+        "already" -> "$name already has it."
+        "waiting" -> "It's theirs once they sign in with $w."
+        "ended" -> "Taken back."
+        "none" -> "$name doesn't have it."
+        "paid" -> "$name paid for it, so it stays."
+        else -> "Done."
+    }
+}
+
+internal fun passSorry(t: Throwable, who: String): String = when (val k = (t as? Supa.Fail)?.key) {
+    "not_found" -> "Nobody called @${who.trim().lowercase().removePrefix("@")}."
+    "missing" -> "Run the latest extras.sql in Supabase first."
+    else -> wishSorry(k)
+}
+
 internal fun wishSorry(key: String?) = when (key) {
     "limit" -> "That's plenty for today. Try again tomorrow."
     "too_short" -> "Say a little more."
@@ -266,27 +288,25 @@ fun InboxScreen() {
             Card {
                 Text("Give someone the pass", style = Type.h3, color = Ink.ink)
                 SpacerH(10.dp)
-                Row(
+                Box(
                     Modifier.fillMaxWidth().clip(Shapes.pill).background(Ink.cream).border(1.5.dp, Ink.line, Shapes.pill).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text("@", style = Type.body, color = Ink.soft)
+                    if (gift.isEmpty()) Text("Floofs name or email", style = Type.body, color = Ink.soft)
                     BasicTextField(
-                        gift, { v -> gift = v.lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(20); gifted = null },
-                        Modifier.weight(1f).padding(start = 4.dp).testTag("gift-name"),
+                        gift, { v -> gift = v.lowercase().filter { it.isLetterOrDigit() || it in "_@.+-" }.take(80); gifted = null },
+                        Modifier.fillMaxWidth().testTag("gift-name"),
                         textStyle = Type.body.copy(color = Ink.ink), singleLine = true, cursorBrush = SolidColor(Ink.accent),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
                     )
                 }
                 SpacerH(10.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (give in listOf(true, false)) Chip(if (give) "Give" else "Take back", false, color = Ink.accent, modifier = Modifier.testTag(if (give) "gift-give" else "gift-take")) {
-                        if (gift.length < 3) return@Chip
+                        val who = gift.trim()
+                        if (who.removePrefix("@").length < 3) return@Chip
                         scope.launch {
-                            gifted = runCatching { Notes.gift(gift, give) }.fold(
-                                { if (give) "@$gift has the pass." else "Taken back from @$gift." },
-                                { if ((it as? Supa.Fail)?.key == "not_found") "Nobody is called @$gift." else wishSorry((it as? Supa.Fail)?.key) },
-                            )
+                            gifted = runCatching { Notes.give(who, give) }.fold({ passWords(it, who) }, { passSorry(it, who) })
                         }
                     }
                 }

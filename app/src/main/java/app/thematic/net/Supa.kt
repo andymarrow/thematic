@@ -186,6 +186,8 @@ object Supa {
         return when {
             pgCode == "P0001" && msg.matches(Regex("[a-z_]{2,24}")) -> msg
             code == 401 || pgCode == "PGRST301" || pgCode == "PGRST303" -> "unauthorized"
+            // a function this app knows but the database doesn't have yet (its SQL not run since an update)
+            pgCode == "PGRST202" -> "missing"
             code == 400 && (j?.has("error") == true || j?.has("error_code") == true) -> "bad_request"
             code == 429 -> "busy"
             else -> "server"

@@ -190,8 +190,10 @@ It adds the "Tell us" form, your inbox, and the record of who has unlocked every
 insert into private.admins select id from auth.users where email = 'you@example.com' on conflict do nothing;
 ```
 
-Open Floofs, then **Settings**: an **Inbox** row appears. Every wish and message lands there. You can also give
-someone the pass for free by their @name.
+Open Floofs, then **Settings**: an **Inbox** row appears. Every wish and message lands there. As the admin you
+always have everything, and you can give someone the pass for free: in the Inbox type their Floofs name or email,
+or open them in **Insights** and tap **Give the pass**. Someone who hasn't signed up yet gets it when they sign in
+with that email. A pass someone paid for can't be taken back there.
 
 **Taking payments with Polar.**
 
