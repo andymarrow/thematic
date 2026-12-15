@@ -1,0 +1,194 @@
+package app.thematic.desktop
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Typeface
+import app.thematic.character.Member
+import app.thematic.character.Packs
+import app.thematic.character.Spot
+import app.thematic.engine.Act
+import app.thematic.engine.AppCategory
+import app.thematic.engine.AtHome
+import app.thematic.engine.Engine
+import app.thematic.engine.InApps
+import app.thematic.engine.Mode
+import app.thematic.engine.Pet
+import app.thematic.engine.PhoneEvent
+import app.thematic.engine.World
+import java.util.Calendar
+import kotlin.math.hypot
+import kotlin.math.min
+
+/**
+ * The floofs on one display: the phone's engine, fed with what the Mac reports. The host calls [update] whenever it
+ * has a fresh look at the screen, and [frame] once per frame; [frame] says how long to wait before the next one.
+ */
+class Life(private val dpScale: Float = 1f) {
+
+    val world = World()
+    val engine = Engine(world, object : Engine.AppInfoSource {
+        override fun icon(pkg: String): Bitmap? = null
+        override fun label(pkg: String): String? = pkg
+    })
+
+    private var desk: Desk? = null
+    private var battery: Int? = null
+    private var charging: Boolean? = null
+    private var online: Boolean? = null
+    private var frontApp: String? = null
+    private var hour = -1
+    private var night: Boolean? = null
+    private var lastShelves = 0L
+
+    // the pointer (pixels on this display)
+    private var cx = -1f
+    private var cy = -1f
+    private var stillT = 0f
+    private var hiCooldown = 0f
+
+    init {
+        engine.setTypeface(Fonts.fredoka)
+        engine.config = Engine.Config(scale = 1.5f, inApps = InApps.FOLLOW, atHome = AtHome.SPOTS, roomy = true)
+    }
+
+    var size: Float = 1.5f
+        set(v) { field = v; engine.config = engine.config.copy(scale = v) }
+
+    fun setSquad(members: List<Member>) {
+        engine.setSquad(members.map { it to spotOnMac(it) })
+    }
+
+    /** Where someone lives on a Mac: the phone's battery, Wi-Fi, clock and camera friends keep their spots, the rest roam. */
+    private fun spotOnMac(m: Member): Spot = when (m.spot) {
+        Spot.BATTERY, Spot.SIGNAL, Spot.CLOCK -> m.spot
+        Spot.CAMERA -> if (desk?.notch != null) Spot.CAMERA else Spot.ROAM
+        Spot.APPS -> Spot.APPS
+        Spot.NOTIFICATIONS, Spot.ROAM -> Spot.ROAM
+    }
+
+    /** A fresh look at the display. [dt]: seconds since the last one. */
+    fun update(d: Desk, dt: Float) {
+        val before = desk
+        if (!DeskMap.sameLayout(before, d)) {
+            DeskMap.apply(d, world, dpScale)
+            world.version++
+            if (before?.notch != d.notch) engine.pets.forEach { it.spot = spotOnMac(it.member) }
+        }
+        desk = d
+        engine.setShelves(DeskMap.shelfAnchors(d), dt.coerceAtLeast(1f / 120f))
+
+        d.battery?.let { level ->
+            if (battery != level || charging != d.charging) {
+                if (charging != null && charging != d.charging) engine.onEvent(if (d.charging) PhoneEvent.PowerConnected else PhoneEvent.PowerDisconnected)
+                engine.onEvent(PhoneEvent.Battery(level, d.charging))
+                battery = level; charging = d.charging
+            }
+        }
+        if (online != d.online) {
+            if (online != null) engine.onEvent(PhoneEvent.Network(d.online, d.online))
+            online = d.online
+        }
+        if (d.frontApp != null && d.frontApp != frontApp) {
+            if (frontApp != null && d.frontApp != "Floofs") engine.onEvent(PhoneEvent.AppOpened(d.frontApp, d.frontApp, categoryOf(d.frontApp)))
+            frontApp = d.frontApp
+        }
+        val now = Calendar.getInstance()
+        val h = now.get(Calendar.HOUR_OF_DAY)
+        if (h != hour) { hour = h; engine.onEvent(PhoneEvent.Hour(h)) }
+        val n = h >= 23 || h < 6
+        if (n != night) { night = n; engine.onEvent(PhoneEvent.Night(n)) }
+    }
+
+    /** The pointer moved (pixels on this display, or off it). */
+    fun pointer(x: Float, y: Float, dt: Float) {
+        if (hypot(x - cx, y - cy) > 3f * world.dp) stillT = 0f else stillT += dt
+        cx = x; cy = y
+    }
+
+    /** Step the world by [dt] seconds; returns seconds until the next frame is worth drawing. */
+    fun frame(dt: Float): Float {
+        var left = min(dt, 0.25f)
+        val dormant = engine.isDormant()
+        if (dormant || engine.isBusy()) engine.step(left) else {
+            while (left > 1e-4f) { val s = min(left, CALM_STEP); engine.step(s); left -= s; if (engine.isBusy()) break }
+        }
+        notice(dt)
+        val busy = engine.isBusy()
+        val fps = when {
+            busy -> 60f
+            engine.isDormant() -> 2f
+            engine.pets.all { it.mode == Mode.HIDDEN || it.act == Act.SLEEP } -> 8f
+            else -> 20f
+        }
+        return 1f / fps
+    }
+
+    /** Eyes follow the pointer when it's close; rest it by a floof for a moment and it waves hello. */
+    private fun notice(dt: Float) {
+        hiCooldown -= dt
+        if (cx < 0f) return
+        val reach = 160f * world.dp
+        for (p in engine.pets) {
+            if (p.mode != Mode.PERCH && p.mode != Mode.WALK) continue
+            val dx = cx - p.x
+            val dy = cy - (p.y - engine.heightOf(p) * 0.6f)
+            val d = hypot(dx, dy)
+            if (d > reach) continue
+            p.lookTX = (dx / (d + 1f) * 1.2f).coerceIn(-1f, 1f)
+            p.lookTY = (dy / (d + 1f)).coerceIn(-0.8f, 0.8f)
+            if (stillT > 1.4f && hiCooldown <= 0f && d < 110f * world.dp && p.mode == Mode.PERCH && p.act == Act.IDLE) {
+                p.facing = if (dx >= 0f) 1f else -1f
+                engine.perform(p, Act.WAVE, 1.4f)
+                hiCooldown = 25f
+            }
+        }
+    }
+
+    fun draw(c: Canvas) = engine.draw(c)
+
+    // ---- the pointer on a floof ----
+
+    fun petAt(x: Float, y: Float): Pet? = engine.petAt(x, y)
+    fun pickUp(p: Pet, x: Float, y: Float) = engine.pickUp(p, x, y)
+    fun dragTo(p: Pet, x: Float, y: Float) = engine.dragTo(p, x, y)
+    fun release(p: Pet, vx: Float, vy: Float) = engine.release(p, vx, vy)
+    fun tap(p: Pet) = engine.tap(p)
+    fun doubleTap(p: Pet) = engine.doubleTap(p)
+
+    // ---- the menu ----
+
+    fun callThemOver() = engine.getTogether()
+    fun feedAll() = engine.feedAll()
+
+    companion object {
+        const val CALM_STEP = 1f / 30f
+
+        private val macApps = mapOf(
+            "safari" to AppCategory.BROWSER, "google chrome" to AppCategory.BROWSER, "firefox" to AppCategory.BROWSER,
+            "arc" to AppCategory.BROWSER, "microsoft edge" to AppCategory.BROWSER, "brave browser" to AppCategory.BROWSER,
+            "spotify" to AppCategory.MUSIC, "whatsapp" to AppCategory.MESSAGING, "telegram" to AppCategory.MESSAGING,
+            "slack" to AppCategory.MESSAGING, "discord" to AppCategory.MESSAGING, "zoom.us" to AppCategory.PHONE,
+            "facetime" to AppCategory.PHONE, "claude" to AppCategory.AI, "chatgpt" to AppCategory.AI,
+            "quicktime player" to AppCategory.VIDEO, "iina" to AppCategory.VIDEO, "vlc" to AppCategory.VIDEO,
+            "preview" to AppCategory.READING, "books" to AppCategory.READING, "figma" to AppCategory.ART,
+            "photos" to AppCategory.ART, "steam" to AppCategory.GAMES, "system settings" to AppCategory.SETTINGS,
+        )
+
+        fun categoryOf(app: String): AppCategory = macApps[app.lowercase()] ?: AppCategory.of(app)
+
+        /** The free friends on a Mac (the phone's free packs), for the first run. */
+        fun starterSquad(): List<Member> {
+            val pack = Packs.byId("midnight") ?: Packs.all.first()
+            return pack.members.take(4)
+        }
+    }
+}
+
+/** The app's own fonts (the phone's), loaded from the app's resources. */
+object Fonts {
+    private fun load(name: String): Typeface? = runCatching {
+        Life::class.java.getResourceAsStream("/$name")?.use { Typeface.fromBytes(it.readBytes()) }
+    }.getOrNull()
+
+    val fredoka: Typeface? by lazy { load("fredoka_semibold.ttf") ?: load("fredoka.ttf") }
+}

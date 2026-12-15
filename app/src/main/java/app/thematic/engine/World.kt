@@ -41,6 +41,8 @@ class World {
     /** Everything else drawn in the status bar (notification icons, alarm, VPN…): never sit on these. */
     var statusExtras: List<RectF> = emptyList()
     var appIcons: List<Anchor> = emptyList()
+    /** Flat tops to walk along besides the floor and icons: the windows on a computer screen (empty on a phone). */
+    var shelves: List<Anchor> = emptyList()
     var keyboardTop: Float? = null
     var onHomeScreen = false
     var landscape = false
@@ -57,6 +59,7 @@ class World {
         if (id == null) return null
         return statusAnchors.firstOrNull { it.id == id } ?: appIcons.firstOrNull { it.id == id }
     }
+    fun shelf(id: String?): Anchor? = if (id == null) null else shelves.firstOrNull { it.id == id }
     fun floorY() = height - navBarH - 2f * dp
     /** The underside of the status bar: what characters hang from and shimmy along. */
     fun ceilY() = statusBarH

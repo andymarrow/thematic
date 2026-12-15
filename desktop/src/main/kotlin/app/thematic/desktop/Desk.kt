@@ -1,0 +1,128 @@
+package app.thematic.desktop
+
+import android.graphics.RectF
+import app.thematic.engine.Anchor
+import app.thematic.engine.AnchorKind
+import app.thematic.engine.World
+import kotlin.math.max
+import kotlin.math.min
+
+/** A rectangle in screen points (global, top-left origin, as macOS reports windows). */
+data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
+    val w get() = r - l
+    val h get() = b - t
+    fun contains(x: Float, y: Float) = x >= l && x < r && y >= t && y < b
+    fun near(o: Box, slack: Float) = kotlin.math.abs(l - o.l) <= slack && kotlin.math.abs(t - o.t) <= slack &&
+        kotlin.math.abs(r - o.r) <= slack && kotlin.math.abs(b - o.b) <= slack
+}
+
+enum class BarItem { BATTERY, WIFI, CLOCK, OTHER }
+
+data class MenuItem(val kind: BarItem, val box: Box)
+data class DockIcon(val id: String, val label: String, val box: Box)
+data class Win(val id: Long, val app: String, val box: Box)
+
+/** Everything Floofs knows about one display at a moment. Points, global coordinates. */
+data class Desk(
+    val screen: Box,
+    /** Pixels per point (2 on a Retina display). */
+    val scale: Float,
+    val menuBar: Float,
+    /** The visible Dock, when it sits along the bottom. */
+    val dock: Box?,
+    val dockIcons: List<DockIcon> = emptyList(),
+    val barItems: List<MenuItem> = emptyList(),
+    val notch: Box? = null,
+    /** Ordinary app windows on this display, front to back. */
+    val windows: List<Win> = emptyList(),
+    val frontApp: String? = null,
+    val fullScreen: Boolean = false,
+    val battery: Int? = null,
+    val charging: Boolean = false,
+    val online: Boolean = true,
+)
+
+/** Turns what the Mac reports into the engine's world: pixels, relative to the display's top-left corner. */
+object DeskMap {
+
+    /** Window tops worth standing on: wide enough, below the menu bar, and mostly not hidden behind other windows. */
+    fun shelves(d: Desk): List<Win> {
+        val out = ArrayList<Win>()
+        val wins = d.windows
+        for ((i, w) in wins.withIndex()) {
+            if (w.box.w < 160f || w.box.h < 90f) continue
+            if (w.box.t < d.screen.t + d.menuBar + 6f || w.box.t > d.screen.b - 60f) continue
+            if (w.box.near(d.screen, 2f)) continue
+            // how much of the top edge is covered by windows in front of it
+            val y = w.box.t
+            val l = max(w.box.l, d.screen.l)
+            val r = min(w.box.r, d.screen.r)
+            if (r - l < 160f) continue
+            val cover = ArrayList<FloatArray>()
+            for (j in 0 until i) {
+                val f = wins[j].box
+                if (f.t <= y && f.b > y && f.r > l && f.l < r) cover += floatArrayOf(max(f.l, l), min(f.r, r))
+            }
+            if (covered(cover) > (r - l) * 0.4f) continue
+            out += w
+        }
+        return out
+    }
+
+    private fun covered(spans: MutableList<FloatArray>): Float {
+        if (spans.isEmpty()) return 0f
+        spans.sortBy { it[0] }
+        var total = 0f
+        var a = spans[0][0]; var b = spans[0][1]
+        for (k in 1 until spans.size) {
+            val s = spans[k]
+            if (s[0] > b) { total += b - a; a = s[0]; b = s[1] } else b = max(b, s[1])
+        }
+        return total + (b - a)
+    }
+
+    fun apply(d: Desk, world: World, dpScale: Float = 1f) {
+        val k = d.scale
+        val ox = d.screen.l
+        val oy = d.screen.t
+        fun px(b: Box) = RectF((b.l - ox) * k, (b.t - oy) * k, (b.r - ox) * k, (b.b - oy) * k)
+        world.width = d.screen.w * k
+        world.height = d.screen.h * k
+        world.dp = k * dpScale
+        world.statusBarH = d.menuBar * k
+        world.navBarH = d.dock?.let { max(0f, (d.screen.b - it.t) * k) } ?: 0f
+        world.cutout = d.notch?.let { px(it) }
+        val anchors = ArrayList<Anchor>()
+        val extras = ArrayList<RectF>()
+        for ((i, m) in d.barItems.withIndex()) {
+            val kind = when (m.kind) {
+                BarItem.BATTERY -> AnchorKind.BATTERY
+                BarItem.WIFI -> AnchorKind.WIFI
+                BarItem.CLOCK -> AnchorKind.CLOCK
+                BarItem.OTHER -> null
+            }
+            if (kind == null) extras += px(m.box) else anchors += Anchor("bar$i-${m.kind}", kind, px(m.box))
+        }
+        world.statusAnchors = anchors
+        world.statusExtras = extras
+        world.appIcons = d.dockIcons.map { Anchor("dock:${it.id}", AnchorKind.APP_ICON, px(it.box), pkg = it.id, label = it.label) }
+        world.onHomeScreen = true
+        world.knowsForeground = false
+        world.hideAll = d.fullScreen
+        world.landscape = false
+    }
+
+    fun shelfAnchors(d: Desk): List<Anchor> {
+        val k = d.scale
+        return shelves(d).map { w ->
+            Anchor("win:${w.id}", AnchorKind.APP_ICON,
+                RectF((w.box.l - d.screen.l) * k, (w.box.t - d.screen.t) * k, (w.box.r - d.screen.l) * k, (w.box.b - d.screen.t) * k),
+                pkg = w.app, label = w.app)
+        }
+    }
+
+    /** Whether anything the engine plans around changed (not just the windows). */
+    fun sameLayout(a: Desk?, b: Desk): Boolean = a != null && a.screen == b.screen && a.scale == b.scale &&
+        a.menuBar == b.menuBar && a.dock == b.dock && a.dockIcons == b.dockIcons && a.barItems == b.barItems &&
+        a.notch == b.notch && a.fullScreen == b.fullScreen
+}

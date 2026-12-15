@@ -5,9 +5,10 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 /** What a character is standing on, holding or travelling along. */
-enum class Surf { FLOOR, ICON, KEYS, WALL, CEIL, STRIP, AIR }
+/** SHELF: the top edge of a window on a computer screen. */
+enum class Surf { FLOOR, ICON, KEYS, WALL, CEIL, STRIP, AIR, SHELF }
 
-/** Something you can stand on: the floor, the top of an app icon, the keyboard. Screen px. */
+/** Something you can stand on: the floor, the top of an app icon, the keyboard, a window's top. Screen px. */
 class Ledge(val surf: Surf, val id: String?, val y: Float, val l: Float, val r: Float) {
     fun clampX(x: Float) = x.coerceIn(l, max(l, r))
     fun same(surf: Surf, id: String?) = this.surf == surf && this.id == id

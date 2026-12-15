@@ -49,6 +49,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val favorites: List<String> = DEFAULT_FAVORITES,
         /** Who has their own app to sit on (member id → package), picked on the squad page. */
         val homeApps: Map<String, String> = emptyMap(),
+        /** A big screen (a computer): longer trips, bigger jumps, a trot when it's far, windows to visit. */
+        val roomy: Boolean = false,
     )
 
     val renderer = CharacterRenderer()
@@ -331,6 +333,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 p.homeSurf = Surf.FLOOR; p.homeId = null
             }
             Surf.CEIL -> setHang(p, r.x, world.ceilY(), 16f * dp)
+            Surf.SHELF -> {
+                val s = world.shelf(r.id)
+                val hw = halfW(p, sitSize(p)) + 2f * dp
+                if (s == null || s.rect.width() < hw * 2f + 4f * dp) { p.roam = null; return }
+                p.perch = Perch.SIT; p.homeSize = sitSize(p)
+                p.homeX = r.x.within(s.rect.left + hw, s.rect.right - hw); p.homeY = s.rect.top
+                p.homeSurf = Surf.SHELF; p.homeId = s.id
+            }
             else -> p.roam = null
         }
     }
@@ -913,6 +923,16 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val taken = HashSet<String>()
         for (q in pets) if (q !== p) { q.iconId?.let { taken += it }; q.homeId?.let { taken += it } }
         val icons = world.appIcons.filter { it.id !in taken }
+        val shelves = world.shelves.filter { it.rect.width() > 120f * dp }
+        if (config.roomy && shelves.isNotEmpty() && r < 0.55f) {
+            val s = shelves.random()
+            val hw = halfW(p, sitSize(p)) + 4f * dp
+            p.roam = Goal(Surf.SHELF, s.rect.left + hw + Random.nextFloat() * max(0f, s.rect.width() - hw * 2f), s.rect.top, s.id)
+            p.roamT = 20f + Random.nextFloat() * 40f
+            lastPlan = -1
+            note?.invoke("roam ${p.member.name} -> SHELF")
+            return
+        }
         p.roam = when {
             r < (if (climby) 0.34f else 0.18f) -> Goal(Surf.CEIL, world.width * (0.14f + Random.nextFloat() * 0.72f), world.ceilY())
             r < 0.78f && icons.isNotEmpty() -> icons.random().let { Goal(Surf.ICON, it.rect.centerX(), it.rect.top + 5f * dp, it.id) }
@@ -931,6 +951,72 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         nextLeg(p)
     }
 
+    // ------------------------------------------------------------------
+    // Windows (a computer screen)
+    // ------------------------------------------------------------------
+
+    /** Per rider: the window's last step (x, y) and how hard it has been shaken lately. */
+    private val rides = HashMap<String, FloatArray>()
+
+    /**
+     * The windows moved, opened or closed ([dt]: seconds since the last call). Whoever stands on one rides along;
+     * shake it back and forth and they're thrown off; close it and they drop to whatever is below.
+     */
+    fun setShelves(next: List<Anchor>, dt: Float) {
+        val old = world.shelves
+        if (old.isEmpty() && next.isEmpty()) return
+        val before = HashMap<String, Anchor>(old.size * 2).also { m -> for (a in old) m[a.id] = a }
+        var changed = old.size != next.size
+        if (!changed) for (a in next) { val b = before[a.id]; if (b == null || b.rect != a.rect) { changed = true; break } }
+        val calm = Math.pow(0.25, dt.toDouble()).toFloat()
+        for (r in rides.values) r[2] *= calm
+        if (!changed) return
+        val after = HashMap<String, Anchor>(next.size * 2).also { m -> for (a in next) m[a.id] = a }
+        world.shelves = next
+        for (p in pets) {
+            // home is up there: it moves along, or it's gone and they find somewhere else
+            if (p.homeSurf == Surf.SHELF) {
+                val a = before[p.homeId]; val b = after[p.homeId]
+                if (b == null) { p.roam = null; lastPlan = -1 }
+                else if (a != null) {
+                    val hw = halfW(p, p.homeSize) + 2f * dp
+                    p.homeX = (p.homeX + b.rect.left - a.rect.left).within(b.rect.left + hw, b.rect.right - hw)
+                    p.homeY = b.rect.top
+                    p.roam?.let { g -> if (g.surf == Surf.SHELF && g.id == b.id) p.roam = g.copy(x = p.homeX, y = p.homeY) }
+                }
+            }
+            if (p.surface != Surf.SHELF || (p.mode != Mode.PERCH && p.mode != Mode.WALK)) continue
+            val a = before[p.surfId] ?: continue
+            val b = after[p.surfId]
+            if (b == null) {
+                p.surface = Surf.AIR
+                p.setAct(Act.SURPRISED, 0.9f)
+                fall(p, 0f, 0f)
+                continue
+            }
+            val dx = b.rect.left - a.rect.left
+            val dy = b.rect.top - a.rect.top
+            if (dx == 0f && dy == 0f) continue
+            p.x += dx; p.y += dy; p.walkTo += dx; p.walkY += dy
+            // the window got narrower under them: off the end they go
+            if (p.x < b.rect.left - 2f * dp || p.x > b.rect.right + 2f * dp) { p.surface = Surf.AIR; fall(p, 0f, 0f); continue }
+            val r = rides.getOrPut(p.id) { FloatArray(3) }
+            val step = 6f * dp
+            if ((abs(dx) > step && abs(r[0]) > step && sign(dx) != sign(r[0])) || (abs(dy) > step && abs(r[1]) > step && sign(dy) != sign(r[1]))) r[2] += 1f
+            r[0] = dx; r[1] = dy
+            if (r[2] > 3.2f) {
+                // thrown off by the shaking, with the window's swing
+                r[2] = 0f
+                p.surface = Surf.AIR
+                p.setAct(Act.SURPRISED, 1.2f)
+                val inv = 1f / max(dt, 1f / 120f)
+                fall(p, (dx * inv).coerceIn(-900f * dp, 900f * dp), (dy * inv).coerceIn(-900f * dp, 400f * dp) - 260f * dp)
+            } else if (hypot(dx, dy) > 14f * dp && p.act == Act.IDLE && Random.nextFloat() < 0.04f && allowed(Act.GIGGLE)) {
+                p.setAct(Act.GIGGLE, 0.8f)   // wheee
+            }
+        }
+    }
+
     private fun ledges(p: Pet): List<Ledge> {
         val hw = halfW(p, sitSize(p))
         val out = ArrayList<Ledge>()
@@ -942,12 +1028,17 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             val inset = ic.rect.width() * 0.22f
             out += Ledge(Surf.ICON, ic.id, ic.rect.top + 5f * dp, ic.rect.left + inset, ic.rect.right - inset)
         }
+        for (s in world.shelves) {
+            if (s.rect.width() < hw * 2f + 4f * dp) continue
+            out += Ledge(Surf.SHELF, s.id, s.rect.top, s.rect.left + hw + 2f * dp, s.rect.right - hw - 2f * dp)
+        }
         return out
     }
 
     private fun limits(p: Pet) = Nav.Limits(
         dp = dp, width = world.width, ceilY = world.ceilY(),
         reach = (renderer.hangLength(p.look) + 0.05f) * sitSize(p), edge = halfW(p, hangSize(p)) + 4f * dp,
+        maxRise = (if (config.roomy) 230f else 150f) * dp, maxGap = (if (config.roomy) 300f else 130f) * dp,
     )
 
     /** Decide and start the next leg of the trip, from wherever we are now. */
@@ -956,7 +1047,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.legs++
         p.mode = Mode.PERCH; p.modeT = 0f
         val goal = Goal(p.homeSurf, p.homeX, p.homeY, p.homeId)
-        if (p.legs > 26 || p.tripT > 40f) { note?.invoke("float ${p.member.name} (long way)"); startFloat(p); return }
+        if (p.legs > 26 || p.tripT > (if (config.roomy) 90f else 40f)) { note?.invoke("float ${p.member.name} (long way)"); startFloat(p); return }
         if (winged(p) && p.surface != Surf.CEIL && hypot(goal.x - p.x, goal.y - p.y) > 70f * dp) { startFloat(p); return }
         val near = 3f * dp
         // "on the bar" but nowhere near it (home moved while they were busy): let go and find the way from where they are
@@ -1025,6 +1116,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     private fun startWalk(p: Pet, x: Float, y: Float) {
         p.walkTo = x; p.walkY = y
         p.walkSpeed = walkSpeed(p)
+        // a big screen: anything far is a trot, then a run (the legs keep up: walkPhase follows the speed)
+        if (config.roomy) p.walkSpeed *= (1f + (abs(x - p.x) - 260f * dp).coerceAtLeast(0f) / (520f * dp)).coerceAtMost(2.4f)
         p.mode = Mode.WALK; p.modeT = 0f
     }
 
@@ -1601,6 +1694,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (cy - r < ceil) { cy = ceil + r; p.x = cx; p.y = cy + r; contact(p, 0f, 1f, 0.3f, r, Surf.AIR, null); res = max(res, 1) }
         if (cx - r < 0f) { cx = r; p.x = cx; p.y = cy + r; contact(p, 1f, 0f, 0.48f, r, Surf.AIR, null); res = max(res, if (abs(gx) > 0.5f) 2 else 1) }
         if (cx + r > world.width) { cx = world.width - r; p.x = cx; p.y = cy + r; contact(p, -1f, 0f, 0.48f, r, Surf.AIR, null); res = max(res, if (abs(gx) > 0.5f) 2 else 1) }
+        if (p.vy >= 0f && p.mode != Mode.DRAG) for (s in world.shelves) {
+            val feet = cy + r
+            if (cx < s.rect.left || cx > s.rect.right || feet < s.rect.top || feet > s.rect.top + max(6f * dp, r * 0.7f)) continue
+            cy = s.rect.top - r
+            p.x = cx; p.y = cy + r
+            contact(p, 0f, -1f, 0.3f, r, Surf.SHELF, s.id)
+            res = 2
+        }
         if (world.onHomeScreen) for (ic in world.appIcons) {
             if (covered(ic)) continue
             if (ic.id in p.ghost) {
