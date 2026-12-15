@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -195,7 +194,7 @@ private fun SquadStrip(settings: Settings) {
                 onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
                 background = {
                     val e = rig.engine
-                    drawIntoCanvas { rig.mock.draw(it.nativeCanvas, e.battery, e.charging, e.connected, e.night, e.airplane) }
+                    drawIntoCanvas { rig.mock.draw(it.asAndroid(), e.battery, e.charging, e.connected, e.night, e.airplane) }
                 },
             )
         }

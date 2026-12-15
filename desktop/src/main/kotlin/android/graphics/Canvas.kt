@@ -54,6 +54,16 @@ class Bitmap private constructor(w: Int, h: Int, val config: Config) {
             c.drawRect((x + i).toFloat(), (y + j).toFloat(), x + i + 1f, y + j + 1f, p)
         }
     }
+    enum class CompressFormat { PNG, JPEG, WEBP }
+
+    /** Encodes the picture (PNG or JPEG) into [out]. */
+    fun compress(format: CompressFormat, quality: Int, out: java.io.OutputStream): Boolean {
+        val fmt = if (format == CompressFormat.JPEG) org.jetbrains.skia.EncodedImageFormat.JPEG else org.jetbrains.skia.EncodedImageFormat.PNG
+        val data = image().encodeToData(fmt, quality) ?: return false
+        out.write(data.bytes)
+        return true
+    }
+
     fun hasAlpha() = true
     fun recycle() { isRecycled = true; img?.close(); img = null }
     fun copy(config: Config, mutable: Boolean): Bitmap = createBitmap(width, height, config).also {

@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -390,7 +389,7 @@ fun EngineView(
     Canvas(m.graphicsLayer { clip = true }) {
         @Suppress("UNUSED_VARIABLE") val t = tick.longValue // redraw every step
         background()
-        drawIntoCanvas { engine.draw(it.nativeCanvas) }
+        drawIntoCanvas { engine.draw(it.asAndroid()) }
         foreground()
     }
 }
@@ -591,7 +590,7 @@ fun ConfettiBurst(key: Any?, modifier: Modifier = Modifier) {
             val rot = f[2] + p * 720f * (if (i % 2 == 0) 1 else -1)
             drawIntoCanvas { cv ->
                 cv.save(); cv.translate(x, y); cv.rotate(rot)
-                cv.nativeCanvas.drawRect(-9f, -5f, 9f, 5f, android.graphics.Paint().apply { color = android.graphics.Color.argb((col.alpha * 255).toInt(), (col.red * 255).toInt(), (col.green * 255).toInt(), (col.blue * 255).toInt()) })
+                cv.asAndroid().drawRect(-9f, -5f, 9f, 5f, android.graphics.Paint().apply { color = android.graphics.Color.argb((col.alpha * 255).toInt(), (col.red * 255).toInt(), (col.green * 255).toInt(), (col.blue * 255).toInt()) })
                 cv.restore()
             }
         }

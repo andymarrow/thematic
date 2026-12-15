@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -207,7 +206,7 @@ private fun BattleStage(show: BattleShow, modifier: Modifier, onOver: () -> Unit
     }
     Canvas(modifier.onSizeChanged { show.layout(it.width, it.height, density, font); laid = true }.semantics { contentDescription = "Battle" }) {
         @Suppress("UNUSED_EXPRESSION") tick
-        if (laid) drawIntoCanvas { show.draw(it.nativeCanvas) }
+        if (laid) drawIntoCanvas { show.draw(it.asAndroid()) }
     }
 }
 

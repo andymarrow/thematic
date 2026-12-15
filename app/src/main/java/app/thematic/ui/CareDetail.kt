@@ -1,7 +1,6 @@
 package app.thematic.ui
 
 import app.thematic.core.Store
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -905,7 +904,7 @@ private fun OutfitTile(member: Member, outfit: app.thematic.character.Outfit?, l
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(76.dp)) {
-            drawIntoCanvas { c -> renderer.draw(c.nativeCanvas, look, pose, size.width / 2f, size.height * 0.88f, size.width * 0.52f, 1.2f) }
+            drawIntoCanvas { c -> renderer.draw(c.asAndroid(), look, pose, size.width / 2f, size.height * 0.88f, size.width * 0.52f, 1.2f) }
         }
         if (locked && !selected) PassTag()
         else Text(label, style = Type.tiny, color = if (selected) Ink.ink else Ink.soft, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

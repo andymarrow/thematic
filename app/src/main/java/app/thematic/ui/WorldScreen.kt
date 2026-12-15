@@ -57,7 +57,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -223,7 +222,7 @@ fun WorldScreen() {
                 },
         ) {
             backTick.longValue
-            if (ready) drawIntoCanvas { painter.drawBackdrop(it.nativeCanvas, town, Pocketville.camX.coerceAtLeast(0f), size.width, size.height, backDt) }
+            if (ready) drawIntoCanvas { painter.drawBackdrop(it.asAndroid(), town, Pocketville.camX.coerceAtLeast(0f), size.width, size.height, backDt) }
         }
         // up close and sharp: the street and everyone on it
         Canvas(
@@ -252,7 +251,7 @@ fun WorldScreen() {
             tick.longValue
             if (!ready) return@Canvas
             town.layout(size.height)
-            drawIntoCanvas { painter.drawStreet(it.nativeCanvas, town, camX, size.width, size.height, selected, dtLast) }
+            drawIntoCanvas { painter.drawStreet(it.asAndroid(), town, camX, size.width, size.height, selected, dtLast) }
         }
 
         // top: the town's name, the time, and live or fast

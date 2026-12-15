@@ -38,7 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -156,7 +155,7 @@ fun PhonePreview(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 270
             onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
             background = {
                 val e = rig.engine
-                drawIntoCanvas { rig.mock.draw(it.nativeCanvas, e.battery, e.charging, e.connected, e.night, e.airplane) }
+                drawIntoCanvas { rig.mock.draw(it.asAndroid(), e.battery, e.charging, e.connected, e.night, e.airplane) }
             },
         )
         // the glass: one soft diagonal sheen and a thin band, kept off the status bar
@@ -191,7 +190,7 @@ fun MiniPhone(rig: PreviewRig, modifier: Modifier = Modifier, width: Dp = 150.dp
             onSize = { sz -> rig.mock.layout(sz.width.toFloat(), sz.height.toFloat()) },
             background = {
                 val e = rig.engine
-                drawIntoCanvas { rig.mock.draw(it.nativeCanvas, e.battery, e.charging, e.connected, e.night, e.airplane) }
+                drawIntoCanvas { rig.mock.draw(it.asAndroid(), e.battery, e.charging, e.connected, e.night, e.airplane) }
             },
         )
     }

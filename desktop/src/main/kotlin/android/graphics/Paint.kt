@@ -179,7 +179,7 @@ class DashPathEffect(intervals: FloatArray, phase: Float) : PathEffect() {
     override fun sk() = made
 }
 
-class Paint() {
+open class Paint() {
     enum class Style { FILL, STROKE, FILL_AND_STROKE }
     enum class Cap { BUTT, ROUND, SQUARE }
     enum class Join { MITER, ROUND, BEVEL }
@@ -253,6 +253,8 @@ class Paint() {
         set(v) { field = v; sk.blendMode = v?.mode?.sk() ?: BlendMode.SRC_OVER }
     var pathEffect: PathEffect? = null
         set(v) { field = v; sk.pathEffect = v?.sk() }
+    var maskFilter: MaskFilter? = null
+        set(v) { field = v; sk.maskFilter = v?.sk() }
 
     var textSize: Float = 12f
     var typeface: Typeface? = null
