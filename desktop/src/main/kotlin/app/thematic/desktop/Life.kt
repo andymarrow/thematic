@@ -67,12 +67,14 @@ class Life(private val dpScale: Float = 1f) {
         engine.setSquad(members.map { it to spotOnMac(it) })
     }
 
-    /** Where someone lives on a Mac: the phone's battery, Wi-Fi, clock and camera friends keep their spots, the rest roam. */
+    /**
+     * Where someone lives on a Mac: the phone's battery, Wi-Fi, clock and camera friends keep their spots. Everyone
+     * else roams: a big screen is for exploring (the Dock's icons are one of the places they visit).
+     */
     private fun spotOnMac(m: Member): Spot = when (m.spot) {
         Spot.BATTERY, Spot.SIGNAL, Spot.CLOCK -> m.spot
         Spot.CAMERA -> if (desk?.notch != null) Spot.CAMERA else Spot.ROAM
-        Spot.APPS -> Spot.APPS
-        Spot.NOTIFICATIONS, Spot.ROAM -> Spot.ROAM
+        Spot.APPS, Spot.NOTIFICATIONS, Spot.ROAM -> Spot.ROAM
     }
 
     /** A fresh look at the display. [dt]: seconds since the last one. */

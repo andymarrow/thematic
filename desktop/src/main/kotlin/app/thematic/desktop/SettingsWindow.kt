@@ -76,6 +76,7 @@ fun SettingsWindow(app: Floofs, onClose: () -> Unit) {
         size = DpSize(w.dp, h.dp),
     )
     Window(onCloseRequest = onClose, title = "Floofs", state = state, resizable = false) {
+        LaunchedEffect(Unit) { AppKit.activate(); window.toFront() }
         Settings(app, onDone = onClose)
     }
 }

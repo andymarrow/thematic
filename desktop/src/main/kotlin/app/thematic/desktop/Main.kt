@@ -62,6 +62,7 @@ class Floofs {
     private var sinceUpdate = 0f
 
     var dragging = false
+    var settingsOpen = false
     private var through = true
 
     init {
@@ -143,6 +144,7 @@ fun ApplicationScope.FloofsApp() {
         },
     )
 
+    app.settingsOpen = settings
     if (settings) SettingsWindow(app, onClose = {
         settings = false
         if (!app.prefs.welcomed) { app.prefs.welcomed = true; app.prefs.save() }
@@ -208,6 +210,7 @@ private fun Overlay(app: Floofs) {
                         val now = System.currentTimeMillis()
                         if (now - lastTap < 320) { app.life.doubleTap(pet); lastTap = 0L } else { app.life.tap(pet); lastTap = now }
                     }
+                    if (!app.settingsOpen) AppKit.giveBack()
                 }
             },
         ) {

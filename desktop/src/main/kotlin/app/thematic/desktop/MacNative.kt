@@ -115,9 +115,14 @@ object MacScreen {
     fun askForAccess() {
         if (!isMac) return
         runCatching {
-            val dict = cf.CFDictionaryCreateMutable(null, CoreFoundation.CFIndex(1), null, null)
-            val yes = CFBooleanRef(NativeLibrary.getInstance("CoreFoundation").getGlobalVariableAddress("kCFBooleanTrue").getPointer(0))
-            cf.CFDictionarySetValue(dict, Keys.of("AXTrustedCheckOptionPrompt"), yes)
+            val cfLib = NativeLibrary.getInstance("CoreFoundation")
+            val dict = cf.CFDictionaryCreateMutable(null, CoreFoundation.CFIndex(1),
+                cfLib.getGlobalVariableAddress("kCFTypeDictionaryKeyCallBacks"), cfLib.getGlobalVariableAddress("kCFTypeDictionaryValueCallBacks"))
+            val yes = CFBooleanRef(cfLib.getGlobalVariableAddress("kCFBooleanTrue").getPointer(0))
+            val key = runCatching {
+                CFStringRef(NativeLibrary.getInstance("ApplicationServices").getGlobalVariableAddress("kAXTrustedCheckOptionPrompt").getPointer(0))
+            }.getOrElse { Keys.of("AXTrustedCheckOptionPrompt") }
+            cf.CFDictionarySetValue(dict, key, yes)
             AppServices.lib.AXIsProcessTrustedWithOptions(dict)
             cf.CFRelease(dict)
         }.onFailure { Log.w("ask access: $it") }
@@ -131,6 +136,12 @@ object MacScreen {
     }
 
     private fun release(p: Pointer?) { if (p != null) runCatching { cf.CFRelease(CoreFoundation.CFTypeRef(p)) } }
+
+    /** A text attribute of an accessibility element (the copy is released here). */
+    private fun text(el: Pointer, name: String): String? {
+        val v = attr(el, name) ?: return null
+        return try { string(v) } finally { release(v) }
+    }
 
     private fun frame(el: Pointer): Box? {
         val pos = attr(el, "AXPosition") ?: return null
@@ -150,9 +161,14 @@ object MacScreen {
         return (0 until a.count).mapNotNull { a.getValueAtIndex(it) }.also { list -> list.forEach { cf.CFRetain(CoreFoundation.CFTypeRef(it)) }; release(arr) }
     }
 
-    private fun pidOf(path: String): Int? = runCatching {
-        ProcessHandle.allProcesses().filter { h -> h.info().command().orElse("").endsWith(path) }.findFirst().orElse(null)?.pid()?.toInt()
-    }.getOrNull()
+    private val pids = HashMap<String, Long>()
+
+    private fun pidOf(path: String): Int? {
+        pids[path]?.let { known -> if (ProcessHandle.of(known).map { it.isAlive }.orElse(false)) return known.toInt() }
+        return runCatching {
+            ProcessHandle.allProcesses().filter { h -> h.info().command().orElse("").endsWith(path) }.findFirst().orElse(null)?.pid()
+        }.getOrNull()?.also { pids[path] = it }?.toInt()
+    }
 
     /** The Dock's app icons, where they are. Needs the Accessibility permission. */
     fun dockIcons(): List<DockIcon> {
@@ -163,10 +179,10 @@ object MacScreen {
         try {
             AppServices.lib.AXUIElementSetMessagingTimeout(app, 0.25f)
             for (list in children(app)) {
-                if (string(attr(list, "AXRole")) == "AXList") for (item in children(list)) {
-                    val sub = string(attr(item, "AXSubrole")).orEmpty()
+                if (text(list, "AXRole") == "AXList") for (item in children(list)) {
+                    val sub = text(item, "AXSubrole").orEmpty()
                     if (sub == "AXSeparatorDockItem") { release(item); continue }
-                    val title = string(attr(item, "AXTitle")).orEmpty()
+                    val title = text(item, "AXTitle").orEmpty()
                     frame(item)?.let { if (it.w > 8f && it.h > 8f) out += DockIcon(title.ifEmpty { "item${out.size}" }, title, it) }
                     release(item)
                 }
@@ -186,8 +202,8 @@ object MacScreen {
             AppServices.lib.AXUIElementSetMessagingTimeout(app, 0.25f)
             val bar = attr(app, "AXExtrasMenuBar") ?: return emptyList()
             for (item in children(bar)) {
-                val id = (string(attr(item, "AXIdentifier")) ?: "").lowercase()
-                val desc = (string(attr(item, "AXDescription")) ?: "").lowercase()
+                val id = (text(item, "AXIdentifier") ?: "").lowercase()
+                val desc = (text(item, "AXDescription") ?: "").lowercase()
                 val kind = when {
                     "battery" in id || "battery" in desc -> BarItem.BATTERY
                     "wifi" in id || "wi-fi" in desc || "wifi" in desc -> BarItem.WIFI
@@ -300,6 +316,16 @@ object AppKit {
     /** Let the pointer through (true) or catch it because it's on a floof (false). */
     fun passClicks(title: String, through: Boolean) = onMain {
         windows[title]?.let { void(it, "setIgnoresMouseEvents:", through) }
+    }
+
+    /** Bring Floofs to the front, so a window it opens isn't hidden behind the app you're in. */
+    fun activate() = onMain {
+        ptr(cls("NSApplication"), "sharedApplication")?.let { void(it, "activateIgnoringOtherApps:", true) }
+    }
+
+    /** After playing with a floof, give the keyboard back to the app you were in. */
+    fun giveBack() = onMain {
+        ptr(cls("NSApplication"), "sharedApplication")?.let { void(it, "deactivate") }
     }
 
     /** Keep the overlay's level: AppKit can lower it again when windows are reordered. */
