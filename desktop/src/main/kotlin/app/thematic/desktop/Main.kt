@@ -66,6 +66,7 @@ class Floofs {
     private var through = true
 
     init {
+        Log.w("display ${display.box} scale ${display.scale} menu bar ${display.top} dock ${display.bottom}")
         life.size = prefs.size
         life.setSquad(squadMembers())
         life.hidden = prefs.hiddenUntil > System.currentTimeMillis()
@@ -148,7 +149,7 @@ object FreeOnMac {
 
 @Composable
 fun ApplicationScope.FloofsApp() {
-    val app = remember { Floofs() }
+    val app = remember { Floofs().also { Log.w("floofs ready: ${it.life.engine.pets.size} friends") } }
     var settings by remember { mutableStateOf(!app.prefs.welcomed) }
     var hidden by remember { mutableStateOf(app.life.hidden) }
 
@@ -186,6 +187,7 @@ private fun Overlay(app: Floofs) {
     ) {
         var frame by remember { mutableLongStateOf(0L) }
         LaunchedEffect(Unit) {
+            Log.w("overlay window shown")
             delay(200)
             AppKit.makeOverlay(window.windowHandle, OVERLAY)
         }

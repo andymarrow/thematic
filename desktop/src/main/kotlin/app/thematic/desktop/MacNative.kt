@@ -275,17 +275,14 @@ object AppKit {
         runCatching { dispatch.dispatch_async_f(mainQueue, null, drain) }.onFailure { Log.w("dispatch: $it") }
     }
 
-    private fun isKind(obj: Pointer, className: String): Boolean = long(obj, "isKindOfClass:", cls(className)) and 0xFF != 0L
-
     private fun utf8(nsString: Pointer?): String? = nsString?.let { ptr(it, "UTF8String")?.getString(0) }
 
-    /** The NSWindow behind a window: from the handle Compose gives (a window or its view), else by its title. */
+    /**
+     * The NSWindow with this title, from the app's own window list. (Only real windows are ever messaged: the handle
+     * Compose gives isn't always an Objective-C object, and messaging anything else would crash the app.)
+     */
+    @Suppress("UNUSED_PARAMETER")
     private fun nsWindow(handle: Long, title: String): Pointer? {
-        if (handle != 0L) {
-            val p = Pointer(handle)
-            if (isKind(p, "NSWindow")) return p
-            if (isKind(p, "NSView")) ptr(p, "window")?.let { return it }
-        }
         val app = ptr(cls("NSApplication"), "sharedApplication") ?: return null
         val wins = ptr(app, "windows") ?: return null
         val n = long(wins, "count")
@@ -303,6 +300,7 @@ object AppKit {
      * menus), on every Space and next to full-screen apps, never in the window cycle, no shadow, clicks pass through.
      */
     fun makeOverlay(handle: Long, title: String) = onMain {
+        Log.w("overlay: setting up")
         val w = nsWindow(handle, title) ?: run { Log.w("overlay: no NSWindow for '$title'"); return@onMain }
         windows[title] = w
         void(w, "setLevel:", 26L)
