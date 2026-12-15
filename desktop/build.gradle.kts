@@ -111,8 +111,6 @@ compose.desktop {
                         |      <array><string>floofs</string></array>
                         |    </dict>
                         |  </array>
-                        |  <key>NSHighResolutionCapable</key>
-                        |  <true/>
                     """.trimMargin() + "\n"
                 }
             }

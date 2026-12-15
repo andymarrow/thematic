@@ -123,7 +123,8 @@ object MacScreen {
                 CFStringRef(NativeLibrary.getInstance("ApplicationServices").getGlobalVariableAddress("kAXTrustedCheckOptionPrompt").getPointer(0))
             }.getOrElse { Keys.of("AXTrustedCheckOptionPrompt") }
             cf.CFDictionarySetValue(dict, key, yes)
-            AppServices.lib.AXIsProcessTrustedWithOptions(dict)
+            val ok = AppServices.lib.AXIsProcessTrustedWithOptions(dict)
+            Log.w("ask access: macOS asked, trusted=$ok")
             cf.CFRelease(dict)
         }.onFailure { Log.w("ask access: $it") }
         runCatching { ProcessBuilder("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility").start() }

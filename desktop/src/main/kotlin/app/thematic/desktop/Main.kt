@@ -263,7 +263,12 @@ private fun Notice(modifier: Modifier) {
 @Composable
 private fun Overlay() {
     val d = Floofs.display
-    val state = rememberWindowState(position = WindowPosition(d.box.l.dp, d.box.t.dp), size = DpSize(d.box.w.dp, d.box.h.dp))
+    // On a Mac the layer starts as one pixel and only covers the screen once AppKit lets clicks through it: a
+    // full-screen window before that would sit over every other window and catch all their clicks.
+    val state = rememberWindowState(
+        position = WindowPosition(d.box.l.dp, d.box.t.dp),
+        size = if (isMac) DpSize(1.dp, 1.dp) else DpSize(d.box.w.dp, d.box.h.dp),
+    )
     Window(
         onCloseRequest = {}, title = OVERLAY, state = state, undecorated = true, transparent = true,
         resizable = false, focusable = false, alwaysOnTop = true,
@@ -272,15 +277,17 @@ private fun Overlay() {
         LaunchedEffect(Unit) {
             Log.w("overlay window shown")
             if (!isMac) return@LaunchedEffect
-            // until AppKit lets clicks through it, this window would sit over every other one and catch them all
-            repeat(20) {
-                delay(250)
-                AppKit.makeOverlay(OVERLAY)
+            repeat(40) {
                 delay(150)
-                if (AppKit.ready(OVERLAY)) return@LaunchedEffect
+                AppKit.makeOverlay(OVERLAY)
+                delay(100)
+                if (AppKit.ready(OVERLAY)) {
+                    state.size = DpSize(d.box.w.dp, d.box.h.dp)
+                    Log.w("overlay covers the screen")
+                    return@LaunchedEffect
+                }
             }
-            Log.w("overlay: not found, hidden so it can't catch clicks")
-            window.isVisible = false
+            Log.w("overlay: not found, left at one pixel so it can't catch clicks")
         }
         LaunchedEffect(Unit) { Floofs.probeLoop() }
         LaunchedEffect(Unit) {
