@@ -39,8 +39,8 @@ object Pass {
     const val FREE_FRIENDS = 4
     const val FREE_SIZE = 2f
 
-    // "nightcoders" is the Mac's (the phone has no such pack)
-    val freePacks = setOf("midnight", "catcafe", "goodboys", "pond", "bits", "garage", "nightcoders")
+    // the Mac's Night Coders is free too (the phone doesn't have that pack yet)
+    val freePacks = setOf("midnight", "catcafe", "goodboys", "pond", "bits", "garage") + (if (IS_MAC) setOf("nightcoders") else emptySet())
     val freeOutfits = setOf("santa", "sweater", "pumpkin", "cupid", "party", "chef", "gabi", "kit")
     val freeLooks = setOf("sweet", "arcade")
 

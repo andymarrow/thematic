@@ -126,3 +126,7 @@ compose.desktop {
         }
     }
 }
+
+// Each test class starts the app afresh, as a real launch does: the app keeps its settings, wardrobe and pass in
+// singletons, and one class's leftovers (a squad, a worn hat, an account) shouldn't steer the next one's floofs.
+tasks.withType<Test>().configureEach { forkEvery = 1 }
