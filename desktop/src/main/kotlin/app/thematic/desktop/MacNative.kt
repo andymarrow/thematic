@@ -43,11 +43,16 @@ open class CGRect : Structure() {
 internal interface CoreGraphics : Library {
     fun CGWindowListCopyWindowInfo(option: Int, relativeToWindow: Int): CFArrayRef?
     fun CGRectMakeWithDictionaryRepresentation(dict: CFDictionaryRef, rect: CGRect): Byte
+    /** Seconds since the last event of a kind, from the whole session (no extra permission needed). */
+    fun CGEventSourceSecondsSinceLastEventType(state: Int, type: Int): Double
 
     companion object {
         val lib: CoreGraphics by lazy { Native.load("CoreGraphics", CoreGraphics::class.java) }
         const val ON_SCREEN_ONLY = 1
         const val EXCLUDE_DESKTOP = 16
+        const val COMBINED_SESSION = 0
+        const val ANY_INPUT = -1 // kCGAnyInputEventType, ~0
+        const val KEY_DOWN = 10
     }
 }
 
@@ -109,6 +114,14 @@ object MacScreen {
     }
 
     /** Has the person let Floofs see other apps (System Settings > Privacy & Security > Accessibility)? */
+    /** Seconds since you last touched the keyboard, the pointer or the trackpad. */
+    fun sinceInput(): Double = if (!isMac) 0.0 else
+        runCatching { CoreGraphics.lib.CGEventSourceSecondsSinceLastEventType(CoreGraphics.COMBINED_SESSION, CoreGraphics.ANY_INPUT) }.getOrDefault(0.0)
+
+    /** Seconds since you last pressed a key. */
+    fun sinceKey(): Double = if (!isMac) 1e9 else
+        runCatching { CoreGraphics.lib.CGEventSourceSecondsSinceLastEventType(CoreGraphics.COMBINED_SESSION, CoreGraphics.KEY_DOWN) }.getOrDefault(1e9)
+
     fun trusted(): Boolean = isMac && runCatching { AppServices.lib.AXIsProcessTrusted().toInt() != 0 }.getOrDefault(false)
 
     /** Ask macOS to show its "allow Floofs" prompt, and open the right page of System Settings. */

@@ -46,6 +46,9 @@ class Life(private val dpScale: Float = 1f) {
     private var stillT = 0f
     private var hiCooldown = 0f
 
+    /** What they do with you on a Mac that they can't on a phone: petting, chasing the pointer, typing along, naps. */
+    val play by lazy { Play(engine, world) }
+
     init {
         engine.setTypeface(Fonts.fredoka)
         engine.config = Engine.Config(scale = 1.5f, inApps = InApps.FOLLOW, atHome = AtHome.SPOTS, roomy = true)
@@ -147,6 +150,7 @@ class Life(private val dpScale: Float = 1f) {
             while (left > 1e-4f) { val s = min(left, CALM_STEP); engine.step(s); left -= s; if (engine.isBusy()) break }
         }
         notice(dt)
+        if (!world.hideAll) play.step(dt, desk, cx, cy)
         val busy = engine.isBusy()
         val fps = when {
             busy -> 60f

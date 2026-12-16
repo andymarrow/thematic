@@ -122,6 +122,8 @@ class Pet(var member: Member, val index: Int) {
     var energy = 85f
     var joy = 75f
     var sinceTouch = 0f
+    /** Seconds they stay where they are and don't wander off (a Mac's typing buddy keeps its seat). */
+    var stayFor = 0f
 
     // getting around (see Nav): what we're on and whether we're on our way somewhere
     var surface = Surf.FLOOR

@@ -591,6 +591,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.modeT += dt
         p.actT += dt
         p.sinceTouch += dt
+        if (p.stayFor > 0f) p.stayFor -= dt
         if (p.travel) p.tripT += dt
         // needs (the little scenes in the app's cards are only pictures: they never get hungry or bored,
         // or a gallery left open for hours fills up with "feed me!" signs)
@@ -783,7 +784,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
         // free roam: stay a while, then somewhere else (or home)
         if (p.roam != null && d < 12f * dp) {
-            p.roamT -= dt
+            // told to stay (a Mac's typing buddy): the visit doesn't run out
+            if (p.stayFor <= 0f) p.roamT -= dt
             if (p.roamT <= 0f) {
                 if (Random.nextFloat() < 0.45f || !roamAllowed(p)) { p.roam = null; lastPlan = -1 } else pickRoam(p)
             }
@@ -912,7 +914,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         return if (side < 0) inset else world.width - inset
     }
 
-    private fun roamAllowed(p: Pet) = world.onHomeScreen && pins == null && p !== keyboardPet &&
+    private fun roamAllowed(p: Pet) = world.onHomeScreen && pins == null && p !== keyboardPet && p.stayFor <= 0f &&
         (config.atHome == AtHome.FREE || p.spot == Spot.ROAM)
 
     /** Free roam: somewhere fun to be for a while: an app icon, a spot on the dock line, a swing from the bar. */
@@ -1976,6 +1978,71 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.kick(1.6f)
     }
 
+    /** Someone sitting about on a ledge or the floor, free to be called over: not on a trip, hanging, held or busy. */
+    fun idleSitter(p: Pet): Boolean =
+        p.mode == Mode.PERCH && !p.travel && p.stance == Perch.SIT && p.meet == null && p.vis >= 0.99f && !p.meetHidden
+
+    /** Where [p] could walk to on what they stand on, as (left, right) in px; null if there's no room. */
+    fun walkRange(p: Pet): Pair<Float, Float>? {
+        val room = strollRoom(p) ?: return null
+        val hw = halfW(p) + 2f * dp
+        return if (room.r - room.l > hw * 2f) (room.l + hw) to (room.r - hw) else null
+    }
+
+    /**
+     * Walk along what they stand on to [x], as far as it goes, at a run if [run]. For the desktop's own games
+     * (coming after the pointer, over to the window you're typing in). Returns whether they set off.
+     */
+    fun strollTo(p: Pet, x: Float, run: Boolean = false): Boolean {
+        if (!idleSitter(p)) return false
+        val (l, r) = walkRange(p) ?: return false
+        val tx = x.coerceIn(l, r)
+        if (abs(tx - p.x) < 6f * dp) return false
+        touched(p)
+        startWalk(p, tx, p.y)
+        if (run) p.walkSpeed *= 1.9f
+        return true
+    }
+
+    /** Keep a walk started by [strollTo] heading for [x] (something moving, like the pointer). */
+    fun steerTo(p: Pet, x: Float) {
+        if (p.mode != Mode.WALK || p.travel) return
+        val (l, r) = walkRange(p) ?: return
+        p.walkTo = x.coerceIn(l, r)
+    }
+
+    /**
+     * A leap onto a shelf (a window's top on a Mac) that becomes their place for now: they land at [x] on it and
+     * treat it as home, so they stay rather than walk back to where they were.
+     */
+    fun leapOnto(p: Pet, shelfId: String, x: Float): Boolean {
+        if (!idleSitter(p)) return false
+        val sh = world.shelf(shelfId) ?: return false
+        val hw = halfW(p) + 4f * dp
+        if (sh.rect.width() < hw * 2f) return false
+        val tx = x.coerceIn(sh.rect.left + hw, sh.rect.right - hw)
+        touched(p)
+        // the shelf is where they're visiting now: the planner keeps them there (and moves them with the window)
+        p.roam = Goal(Surf.SHELF, tx, sh.rect.top, shelfId)
+        p.roamT = max(p.roamT, 20f)
+        p.homeX = tx; p.homeY = sh.rect.top; p.homeSurf = Surf.SHELF; p.homeId = shelfId; p.homeValid = true
+        p.landSurf = Surf.SHELF; p.landId = shelfId
+        p.facing = if (tx >= p.x) 1f else -1f
+        jumpTo(p, tx, sh.rect.top, spin = false, pre = 0.2f)
+        return true
+    }
+
+    /** A pounce: a crouch and a short leap along what they stand on, landing at [x]. */
+    fun pounce(p: Pet, x: Float) {
+        if (p.mode != Mode.PERCH && p.mode != Mode.WALK) return
+        if (p.travel || p.stance != Perch.SIT) return
+        val (l, r) = walkRange(p) ?: return
+        touched(p)
+        p.landSurf = p.surface; p.landId = p.surfId
+        p.facing = if (x >= p.x) 1f else -1f
+        jumpTo(p, x.coerceIn(l, r), p.y, spin = false, pre = 0.16f)
+    }
+
     /** One workout jump, straight up and back down. */
     fun hop(p: Pet, heightDp: Float = 46f) {
         touched(p)
@@ -2029,7 +2096,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     var tieOf: (String, String) -> Tie? = { a, b -> Ties.between(a, b)?.tie }
 
     /** Meet-ups happen on the home screen, in every mode (on their spots they only go when brought together). */
-    private fun meetAllowed(p: Pet) = world.onHomeScreen && pins == null && p !== keyboardPet
+    private fun meetAllowed(p: Pet) = world.onHomeScreen && pins == null && p !== keyboardPet && p.stayFor <= 0f
     /** Something happened between two friends: (a, b, what, one line for the story log, it went well). */
     var onTogether: ((Pet, Pet, Together, String, Boolean) -> Unit)? = null
 
