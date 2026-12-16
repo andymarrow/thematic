@@ -39,3 +39,22 @@ by qubodup (CC BY 3.0, credited in desktop/src/main/resources/sounds/CREDITS.txt
 ## Packs (Mac only for now)
 
 Developer squads and job squads, original characters, using the existing species, outfits and props.
+
+## The Mall on the phone (research, Dec 2026)
+
+Looked at (Dribbble searches "avatar customization app mobile", "pet game shop mobile", "mobile tab bar 6 tabs";
+contact sheets kept privately): the "Nova" avatar wardrobe and "Loomi3D" avatar maker, the "Customize character"
+blob editor, the "Paw Care" / "Better Food, Happier Tails" pet shops, and floating pill tab bars.
+
+Principles taken, and where they show up:
+- **Character first, and it stays put.** Every avatar wardrobe keeps the character big at the top while the items
+  scroll underneath. Phone Mall: the fitting-room stage stays at the top; only the shelf below scrolls.
+- **One row of shelf chips under the stage** (Jackets · Shoes · Accessories). Phone Mall: Hats · Glasses · Neck ·
+  Tops · Shoes · Capes · Moves, one shelf at a time, instead of the Mac's long list of every aisle.
+- **Three tiles across, each showing the item on the character**, with a small lock or tick in the corner. Phone
+  tiles are the Mac's portrait tiles, smaller; the colours move under the stage for the piece being tried.
+- **One clear button under the stage** that says what it does ("Put it on everyone", "Teach them Backflip",
+  "Get everything · $4.99").
+- **Crowded tab bars stay icons only, the open tab gets its word.** The phone's tab bar already works this way;
+  with the Mall it fits seven by measuring the screen and narrowing the closed tabs on small phones.
+- No search on the phone (one shelf at a time is short), no sounds anywhere on the phone.

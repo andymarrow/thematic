@@ -1,6 +1,5 @@
 package app.thematic.desktop
 
-import app.thematic.mall.doMove
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -69,22 +68,11 @@ class Life(
     }
 
     // now and then someone shows off a move they learned in the Mall (only while you're about)
-    private var showT = 70f + kotlin.random.Random.nextFloat() * 60f
+    private val shows = app.thematic.mall.ShowOff(engine)
 
     private fun showOff(dt: Float) {
-        showT -= dt
-        if (showT > 0f) return
-        showT = 100f + kotlin.random.Random.nextFloat() * 140f
-        if (idle() > 120.0) return
-        val moves = app.thematic.mall.Closet.learned.mapNotNull { app.thematic.mall.Catalog.move(it) }.filter { app.thematic.mall.Closet.open(it) }
-        if (moves.isEmpty()) return
-        val who = engine.pets.filter {
-            it.mode == Mode.PERCH && it.act == Act.IDLE && it.stayFor <= 0f && it.vis >= 0.99f && !it.travel &&
-                it.stance == app.thematic.engine.Perch.SIT && it.meet == null
-        }
-        val p = who.randomOrNull() ?: return
-        val m = moves.random()
-        if (engine.doMove(p, m)) MacSound.byItself(if (m.shelf == app.thematic.mall.Shelf.TRICKS || m.shelf == app.thematic.mall.Shelf.RARE) "sparkle" else "hop", 0.8f)
+        val m = shows.step(dt, about = idle() <= 120.0) ?: return
+        MacSound.byItself(if (m.shelf == app.thematic.mall.Shelf.TRICKS || m.shelf == app.thematic.mall.Shelf.RARE) "sparkle" else "hop", 0.8f)
     }
 
     /** Tucked away for a while (from the menu). */

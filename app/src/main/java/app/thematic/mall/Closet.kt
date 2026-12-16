@@ -7,7 +7,6 @@ import app.thematic.character.Hat
 import app.thematic.character.Look
 import app.thematic.character.Member
 import app.thematic.character.Worn
-import app.thematic.desktop.MacContext
 import app.thematic.engine.Engine
 import app.thematic.net.Pass
 
@@ -17,12 +16,13 @@ data class Choice(val id: String, val way: Int = 0) {
 }
 
 /**
- * The Mall's wardrobe and dance card on this Mac: who wears what (one floof, or "*" for everyone) and the moves
- * they've learned. Kept with the Mac's own settings ("floofs_mac"); worn on top of the phone-style outfits.
+ * The Mall's wardrobe and dance card: who wears what (one floof, or "*" for everyone) and the moves they've learned.
+ * Kept with the device's settings (the phone's "thematic", the Mac's own "floofs_mac"); worn on top of the outfits
+ * from each floof's wardrobe.
  */
 object Closet {
     const val EVERYONE = "*"
-    private val sp by lazy { MacContext.getSharedPreferences("floofs_mac", 0) }
+    private lateinit var sp: android.content.SharedPreferences
 
     /** target ("*" or a member id) -> shelf -> choice */
     var worn by mutableStateOf<Map<String, Map<Aisle, Choice>>>(emptyMap())
@@ -33,7 +33,9 @@ object Closet {
 
     private var installed = false
 
-    fun load() {
+    /** Called once at start-up (from Store.init), with where this device keeps its settings. */
+    fun load(prefs: android.content.SharedPreferences) {
+        sp = prefs
         worn = decode(sp.getString("closet", "") ?: "")
         learned = (sp.getString("learned", null) ?: "wiggle,bow").split(',').filter { Catalog.move(it) != null }.toSet()
         if (!installed) {
@@ -65,6 +67,7 @@ object Closet {
 
     fun teach(id: String, on: Boolean) {
         learned = if (on) learned + id else learned - id
+        if (!::sp.isInitialized) return
         sp.edit().putString("learned", learned.joinToString(",")).apply()
     }
 
@@ -102,7 +105,7 @@ object Closet {
     fun wornBy(member: Member): List<Pair<Aisle, Choice>> =
         Aisle.values().mapNotNull { a -> choiceOf(member.id, a)?.let { a to it } }
 
-    private fun save() = sp.edit().putString("closet", encode(worn)).apply()
+    private fun save() { if (::sp.isInitialized) sp.edit().putString("closet", encode(worn)).apply() }
 
     private fun encode(m: Map<String, Map<Aisle, Choice>>): String =
         m.flatMap { (t, s) -> s.map { (a, c) -> "$t|${a.name}|${c.id}|${c.way}" } }.joinToString(";")

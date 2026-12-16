@@ -47,7 +47,7 @@ class WardrobeTest {
     fun newPacks() {
         val r = CharacterRenderer()
         val packs = Packs.all.filter { it.isNew }
-        assertEquals(8, packs.size)
+        assertEquals(12, packs.size)
         val cell = 190
         val rows = packs.sumOf { it.members.size }
         val bmp = Bitmap.createBitmap(cell * poses.size + 140, cell * rows + 34, Bitmap.Config.ARGB_8888)

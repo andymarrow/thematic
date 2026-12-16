@@ -120,9 +120,13 @@ class Stage(
     private val iconMiss = HashMap<String, Int>()
     private val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
 
+    /** Moves learned in the Mall, shown off now and then on the home screen. */
+    private val showOff = app.thematic.mall.ShowOff(engine)
+
     init {
         val tf = ResourcesCompat.getFont(ctx, R.font.fredoka_semibold)
         engine.setTypeface(tf)
+        engine.choreo = app.thematic.mall.Choreo(engine)::pose
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -667,6 +671,7 @@ class Stage(
                 careT += dt
                 if (careT > 5f) { careT = 0f; syncCare() }
                 playPokes(dt)
+                showOff.step(dt, about = !ownApp && !world.hideAll && !locked)
             }
             // what the engine looks like now decides how soon the next frame is wanted
             val next = refreshesPer(wantFps())

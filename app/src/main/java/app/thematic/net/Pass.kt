@@ -25,7 +25,7 @@ import java.util.UUID
 /**
  * The pass: paid once on the website, and everything in the app is open.
  *
- * Without it, plenty still is: six squads, a handful of outfits, two looks, four friends out at once
+ * Without it, plenty still is: seven squads, a handful of outfits, two looks, four friends out at once
  * at up to twice their size, and all of care, the world, boxes, battles and trading. Whatever someone
  * already had on before there was a pass stays theirs ([Settings.kept]); a lock only ever stops a new choice.
  *
@@ -40,7 +40,7 @@ object Pass {
     const val FREE_SIZE = 2f
 
     // the Mac's Night Coders is free too (the phone doesn't have that pack yet)
-    val freePacks = setOf("midnight", "catcafe", "goodboys", "pond", "bits", "garage") + (if (IS_MAC) setOf("nightcoders") else emptySet())
+    val freePacks = setOf("midnight", "catcafe", "goodboys", "pond", "bits", "garage", "nightcoders")
     val freeOutfits = setOf("santa", "sweater", "pumpkin", "cupid", "party", "chef", "gabi", "kit")
     val freeLooks = setOf("sweet", "arcade")
 

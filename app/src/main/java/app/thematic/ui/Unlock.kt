@@ -96,7 +96,7 @@ fun UnlockSheet() {
         Text(hd("Unlock everything"), style = Type.h2, color = Ink.ink, textAlign = TextAlign.Center)
         SpacerH(4.dp)
         Text(
-            "Every squad, outfit and look. Eight friends out at once, as big as you like.",
+            "Every squad, outfit, move and look. Eight friends out at once, as big as you like.",
             style = Type.body, color = Ink.soft, textAlign = TextAlign.Center,
         )
         SpacerH(14.dp)

@@ -99,6 +99,8 @@ object Store {
         if (!sp.contains("kept")) update { it.copy(kept = app.thematic.net.Pass.keepsOf(it)) }
         // the wardrobe: every engine in this process dresses its characters through here
         Engine.dress = { m -> Outfits.dress(m.look, outfitOf(m)) }
+        // the Mall's clothes on top, and the moves they've learned (the Mac keeps its own, as before)
+        app.thematic.mall.Closet.load(if (app.thematic.ui.IS_MAC) ctx.applicationContext.getSharedPreferences("floofs_mac", Context.MODE_PRIVATE) else sp)
         Engine.dressVersion++
         _stats.value = Stats(
             pets = sp.getInt("st.pets", 0), feeds = sp.getInt("st.feeds", 0),

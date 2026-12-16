@@ -585,8 +585,8 @@ object Packs {
         ),
     )
 
-    /** Packs on the Mac first (developers and jobs); the phone gets them later. */
-    private val mac: List<Pack> = listOf(
+    /** Packs for the people at their desks and at work: night coders, makers, jobs and growers. */
+    private val jobs: List<Pack> = listOf(
         Pack(
             "nightcoders", "Night Coders", "Hoodies up, headphones on, snacks close by.",
             0xFFC9D3FF.toInt(), INK, 0xFF5B6CFF.toInt(), ArtStyle.STICKER,
@@ -616,7 +616,7 @@ object Packs {
                     mark = 0xFF3B3346, marking = Marking.SPOTS, hat = Hat.BERET, hatColor = 0xFFE2465F,
                     wear = listOf(w(Wear.BANDANA, 0xFF7FB8FF, 0xFFFFFFFF))),
                 m("pixelstudio", "Riff", Species.FROG, 0xFF7ED36B, 0xFFD9F7C9, Spot.BATTERY, Personality.ENERGETIC,
-                    "Makes beats out of your typing. Hums when he likes one.", ArtStyle.STICKER,
+                    "Makes beats out of any little noise. Hums when he likes one.", ArtStyle.STICKER,
                     hat = Hat.HEADPHONES, hatColor = 0xFF2A2433, wear = listOf(w(Wear.HOODIE, 0xFFFFD23F, 0xFF2A2433))),
                 m("pixelstudio", "Quill", Species.BEAR, 0xFFB07C55, 0xFFE8C8A6, Spot.CLOCK, Personality.SLEEPY,
                     "Writing a very long story. Has been on chapter one for a year.", ArtStyle.STICKER,
@@ -629,7 +629,7 @@ object Packs {
             isNew = true,
         ),
         Pack(
-            "jobsquad", "Job Squad", "Clocking in on your menu bar.",
+            "jobsquad", "Job Squad", "Clocking in on your screen.",
             0xFFFFE7A8.toInt(), INK, 0xFFE89A12.toInt(), ArtStyle.STICKER,
             listOf(
                 m("jobsquad", "Coco", Species.PERSON, SKIN3, 0xFFF3E9DC, Spot.APPS, Personality.SWEET,
@@ -674,7 +674,7 @@ object Packs {
     )
 
     /** Midnight Mews first (everyone's first pack), then what's new, then the rest. */
-    val all: List<Pack> = v07 + classic.take(1) + (if (app.thematic.ui.IS_MAC) mac else emptyList()) + v05 + classic.drop(1)
+    val all: List<Pack> = v07 + classic.take(1) + jobs + v05 + classic.drop(1)
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
     fun member(id: String): Member? =

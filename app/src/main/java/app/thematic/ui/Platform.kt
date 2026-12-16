@@ -36,6 +36,6 @@ fun MacDen(
 @androidx.compose.runtime.Composable
 fun MacToggles() {}
 
-/** The Mac's Mall (clothes and moves); the phone has no such tab. */
-@androidx.compose.runtime.Composable
-fun MacMallPage() {}
+/** A little sound on the Mac (when its owner turned them on); the phone has none. */
+@Suppress("UNUSED_PARAMETER")
+fun macSound(name: String, strength: Float) {}

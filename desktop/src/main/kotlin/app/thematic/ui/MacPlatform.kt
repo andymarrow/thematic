@@ -54,3 +54,6 @@ fun MacToggles() {
         }
     }
 }
+
+/** A little sound, if they're turned on in Settings. */
+fun macSound(name: String, strength: Float) = app.thematic.desktop.MacSound.play(name, strength)

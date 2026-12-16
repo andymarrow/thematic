@@ -241,7 +241,7 @@ private fun MainTabs() {
                             "collect" -> CollectScreen()
                             "world" -> WorldScreen()
                             "care" -> CareScreen(onBrowse = { tab = "packs" })
-                            "mall" -> MacMallPage()
+                            "mall" -> MallPage()
                             else -> SettingsScreen()
                         }
                     }
@@ -303,13 +303,17 @@ private fun Page(name: String, full: Boolean = false, content: @Composable () ->
 }
 
 @Composable
-private fun TabBar(items: List<Tabs.Item>, selId: String, modifier: Modifier, onSelect: (String) -> Unit) {
+private fun TabBar(items: List<Tabs.Item>, selId: String, modifier: Modifier, onSelect: (String) -> Unit) = androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
     val sel = items.indexOfFirst { it.id == selId }.coerceAtLeast(0)
-    // the selected tab gets room for its label; the others show just their icon
-    val wide = if (items.size > 5) 100 else 112; val narrow = if (items.size > 5) 48 else 56
+    // the selected tab gets room for its label; the others show just their icon, as wide as the screen allows
+    // (seven tabs on a small phone are a little narrower than five on a big one)
+    val forLabel = if (items.size > 5) 52f else 56f
+    val room = maxWidth.value - 32f - 12f
+    val narrow = kotlin.math.min(if (items.size > 5) 48f else 56f, (room - forLabel) / items.size).coerceAtLeast(36f)
+    val wide = narrow + forLabel
     val x by animateDpAsState((sel * narrow).dp, spring(dampingRatio = 0.6f, stiffness = 420f), label = "tabx")
     Box(
-        modifier
+        Modifier
             .navigationBarsPadding()
             .padding(bottom = 14.dp)
             .themedEdge(Shapes.pill, emphasis = true)
@@ -350,8 +354,7 @@ object Tabs {
         Item("collect", "Collect", "🎁"),
         Item("world", "World", "🏘️"),
         Item("care", "Care", "🍪"),
-        // the Mall (clothes and moves) is the Mac's, for now
         Item("mall", "Mall", "🛍️"),
         Item("settings", "Settings", "⚙️"),
-    ).filter { it.id != "mall" || IS_MAC }
+    )
 }

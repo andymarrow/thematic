@@ -57,7 +57,7 @@ internal fun PassCard() {
     ) {
         Column(Modifier.weight(1f)) {
             Text(if (on) "Everything's unlocked" else "Unlock everything", style = Type.h3, color = Ink.ink)
-            if (!on) Text("Every squad, outfit and look", style = Type.small, color = Ink.soft)
+            if (!on) Text("Every squad, outfit, move and look", style = Type.small, color = Ink.soft)
         }
         if (on) Text("✓", style = Type.h3, color = Ink.accentText)
         else Box(Modifier.clip(Shapes.pill).background(Ink.accent).padding(horizontal = 14.dp, vertical = 8.dp)) {

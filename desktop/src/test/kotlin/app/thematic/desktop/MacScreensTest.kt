@@ -82,7 +82,6 @@ class MacScreensTest {
     @Test
     fun mall() = runDesktopComposeUiTest(1180, 820) {
         Store.init(MacContext)
-        app.thematic.mall.Closet.load()
         val starter = Life.starterSquad()
         Store.update { s -> s.copy(onboarded = true, themePicked = true, live = true, squad = starter.map { SquadSlot(it.id, it.spot) }) }
         mainClock.autoAdvance = false
