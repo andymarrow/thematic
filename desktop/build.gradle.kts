@@ -42,13 +42,15 @@ val localProps = Properties().apply {
 }
 fun setting(prop: String, env: String): String =
     (System.getenv(env) ?: localProps.getProperty(prop) ?: "").trim().replace("\"", "")
-val macVersion = "1.0.0"
+val macVersion = "1.1.0"
+// the Mac app's update number: one more each release (the website's app.json "mac" line says the newest)
+val macCode = 2
 
 val buildConfig by tasks.registering {
     val out = layout.buildDirectory.dir("generated/buildconfig/app/thematic")
     val url = setting("supabase.url", "SUPABASE_URL")
     val key = setting("supabase.anonKey", "SUPABASE_ANON_KEY")
-    inputs.property("url", url); inputs.property("key", key); inputs.property("version", macVersion)
+    inputs.property("url", url); inputs.property("key", key); inputs.property("version", macVersion); inputs.property("code", macCode)
     outputs.dir(out)
     doLast {
         val f = out.get().file("BuildConfig.kt").asFile
@@ -59,7 +61,7 @@ val buildConfig by tasks.registering {
                 "    const val SUPABASE_URL = \"$url\"\n" +
                 "    const val SUPABASE_KEY = \"$key\"\n" +
                 "    const val VERSION_NAME = \"$macVersion\"\n" +
-                "    const val VERSION_CODE = 1\n" +
+                "    const val VERSION_CODE = $macCode\n" +
                 "    const val DEBUG = false\n" +
                 "    const val APPLICATION_ID = \"app.thematic\"\n" +
                 "}\n",
