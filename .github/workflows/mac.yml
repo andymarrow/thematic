@@ -47,6 +47,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Check the account settings
+        # without these two secrets the app has no sign-in, boxes, trades or pass (it hides them)
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::warning title=No accounts in this build::Add the SUPABASE_URL and SUPABASE_ANON_KEY repository secrets: without them the Mac app has no sign-in, boxes, trades or pass."
+          else
+            echo "Account settings present"
+          fi
+
       - name: Test and build the app
         run: ./gradlew :desktop:test :desktop:createDistributable --no-daemon
 
