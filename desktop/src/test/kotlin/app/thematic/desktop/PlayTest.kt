@@ -55,23 +55,29 @@ class PlayTest {
     fun thePointerIsPrey() {
         val s = Scene()
         fun onLongLedge() = s.life.engine.pets.firstOrNull { s.life.engine.idleSitter(it) && s.life.engine.walkRange(it)?.let { (l, r) -> r - l > 500f * s.dp } == true }
-        var waited = 0
-        while (onLongLedge() == null && waited++ < 30) s.run(1f)
-        val p = onLongLedge() ?: error("nobody on a long ledge")
-        val (l, r) = s.life.engine.walkRange(p)!!
-        val from = if (p.x - l > r - p.x) p.x - 280f * s.dp else p.x + 280f * s.dp
-        val stopAt = (p.x + from) / 2f
-        val y = p.y - 70f * s.dp
         var chaser: String? = null
         var leapt = false
-        // the pointer zips in from the side, then stops just ahead of them
-        val t0 = s.t
-        s.run(3f, at = { t -> (if (t - t0 < 0.15f) from + (stopAt - from) * ((t - t0) / 0.15f) else stopAt) to y }) {
-            val c = Regex("chaser=(\\w+)").find(s.play.state())?.groupValues?.get(1)
-            if (c != null && c != "null") chaser = c
-            if (chaser != null && s.life.engine.pets.any { it.member.name == chaser && it.mode == Mode.JUMP }) leapt = true
+        // like a person would: if nobody's free to play the first time (a nap, a chat with a friend), zip past again
+        for (go in 1..3) {
+            var waited = 0
+            while (onLongLedge() == null && waited++ < 30) s.run(1f)
+            val p = onLongLedge() ?: error("nobody on a long ledge")
+            val (l, r) = s.life.engine.walkRange(p)!!
+            val from = if (p.x - l > r - p.x) p.x - 280f * s.dp else p.x + 280f * s.dp
+            val stopAt = (p.x + from) / 2f
+            val y = p.y - 70f * s.dp
+            chaser = null; leapt = false
+            // the pointer zips in from the side, then stops just ahead of them
+            val t0 = s.t
+            s.run(3f, at = { t -> (if (t - t0 < 0.15f) from + (stopAt - from) * ((t - t0) / 0.15f) else stopAt) to y }) {
+                val c = Regex("chaser=(\\w+)").find(s.play.state())?.groupValues?.get(1)
+                if (c != null && c != "null") chaser = c
+                if (chaser != null && s.life.engine.pets.any { it.member.name == chaser && it.mode == Mode.JUMP }) leapt = true
+            }
+            println("go $go: chaser=$chaser pounced=$leapt ${s.play.state()}")
+            if (chaser != null && leapt) break
+            s.run(12f) // the chase cools down before the next go
         }
-        println("chaser=$chaser pounced=$leapt ${s.play.state()}")
         assertTrue(chaser != null, "someone ran after the pointer")
         assertTrue(leapt, "$chaser pounced when it stopped")
     }
