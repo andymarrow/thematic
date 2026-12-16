@@ -1,0 +1,47 @@
+# Puts the newest Mac installer (Floofs.pkg, built and test-installed by the Mac workflow) behind the website's
+# "Download for Mac" button: a GitHub release named for the Mac version, like mac-1.0.0, with Floofs.pkg on it.
+# Run it from the Actions tab (Mac download → Run workflow) once a Mac build has passed. Running it again for the
+# same version replaces the file.
+name: Mac download
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The newest installer from the Mac workflow
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Floofs-mac-installer&per_page=1" --jq '.artifacts[0].id // empty')
+          if [ -z "$id" ]; then echo "::error::No Mac installer yet: let the Mac workflow finish first."; exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > installer.zip
+          unzip -o installer.zip
+          shasum -a 256 -c Floofs.pkg.sha256
+
+      - name: Publish it
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^val macVersion = "\(.*\)"/\1/p' desktop/build.gradle.kts)
+          tag="mac-$V"
+          sum=$(cut -d' ' -f1 Floofs.pkg.sha256)
+          printf '%s\n\n%s\n\n%s\n' \
+            "Floofs for Mac $V. One installer for every Mac (Apple chip or Intel, macOS 11 or newer): it puts Floofs into Applications and opens it." \
+            "Download page: https://floofs-world.miheretab.space/download#mac" \
+            "SHA-256 of Floofs.pkg: $sum" > notes.md
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" Floofs.pkg --clobber
+            gh release edit "$tag" --notes-file notes.md
+          else
+            gh release create "$tag" Floofs.pkg --title "Floofs for Mac $V" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
+          fi
+          echo "::notice title=Mac download is live::https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Floofs.pkg (SHA-256 $sum)"
