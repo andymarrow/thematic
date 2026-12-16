@@ -7,9 +7,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 bad=0
 for jar in "$APP"/Contents/app/*.jar; do
-  for e in $(unzip -Z1 "$jar" | grep -E '\.(dylib|jnilib)$' | grep -i -E 'darwin|macos|mac/' || true); do
+  jar_abs=$(cd "$(dirname "$jar")" && pwd)/$(basename "$jar")
+  for e in $(unzip -Z1 "$jar_abs" | grep -E '\.(dylib|jnilib)$' | grep -i -E 'darwin|macos|mac/' || true); do
     rm -rf "$work/x" && mkdir -p "$work/x"
-    (cd "$work/x" && unzip -o -q "$(cd "$(dirname "$jar")" && pwd)/$(basename "$jar")" "$e")
+    (cd "$work/x" && unzip -o -q "$jar_abs" "$e")
     if codesign --verify "$work/x/$e" 2>/dev/null; then echo "ok   $(basename "$jar") : $e"; else echo "UNSIGNED $(basename "$jar") : $e"; bad=1; fi
   done
 done
