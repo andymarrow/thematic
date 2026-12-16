@@ -31,3 +31,7 @@ fun MacDen(
     @Suppress("UNUSED_PARAMETER") selId: String, @Suppress("UNUSED_PARAMETER") onSelect: (String) -> Unit,
     content: @androidx.compose.runtime.Composable () -> Unit,
 ) = content()
+
+/** The Mac's own switches (little sounds); the phone has none. */
+@androidx.compose.runtime.Composable
+fun MacToggles() {}

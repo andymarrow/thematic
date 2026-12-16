@@ -14,3 +14,9 @@ const val IS_MAC = true
 
 /** The words for this device: the Mac's. */
 fun onMac(@Suppress("UNUSED_PARAMETER") phone: String, mac: String): String = mac
+
+/** The Mac's own switches: little sounds when you play with them. */
+@androidx.compose.runtime.Composable
+fun MacToggles() {
+    ToggleRow("🔈", "Little sounds", app.thematic.desktop.MacPrefs.sounds) { v -> app.thematic.desktop.MacPrefs.switchSounds(v) }
+}

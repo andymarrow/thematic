@@ -630,6 +630,7 @@ internal fun BehaviourCard(s: Settings) {
         ToggleRow("🌙", "Sleepy at night", s.nightMode) { v -> Store.update { it.copy(nightMode = v) } }
         if (!IS_MAC) ToggleRow("⏳", "Doomscroll nudges", s.doomscrollNudge) { v -> Store.update { it.copy(doomscrollNudge = v) } }
         ToggleRow("🔋", "Battery saver (calmer animations)", s.batterySaver) { v -> Store.update { it.copy(batterySaver = v) } }
+        if (IS_MAC) MacToggles()
     }
 }
 

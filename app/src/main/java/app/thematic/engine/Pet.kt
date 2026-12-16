@@ -32,6 +32,9 @@ enum class Perch {
     ORBIT,     // playing around the camera hole
 }
 
+/** Moments worth a sound (on the Mac): poked, picked up, flung, landed, loved, a hop, a bit of magic, new clothes. */
+enum class Cue { POKE, GRAB, FLING, LAND, LOVE, HOP, SPARKLE, WEAR }
+
 enum class Act(val label: String) {
     IDLE("Chilling"), SLEEP("Sleeping"), EAT("Snacking"), DANCE("Dancing"), WAVE("Waving"),
     CELEBRATE("Celebrating"), TIRED("Low battery"), EXHAUSTED("Running on empty"), ALERT("Alert!"),

@@ -1,0 +1,11 @@
+Floofs for Mac: little sounds (made by desktop/sounds/make-sounds.sh, from colors.et/sounds)
+
+poke, poke2  "3 Pop Sounds" by wubitog, CC0, https://opengameart.org/content/3-pop-sounds
+grab         "Squeak toy sounds" by bart, CC0, https://opengameart.org/content/squeak-toy-sounds
+fling        "Swishes Sound Pack" by artisticdude, CC0, https://opengameart.org/content/swishes-sound-pack
+land         "Fantozzi's Footsteps (Grass/Sand & Stone)" by qubodup, CC0, https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+love         "Children's Xylophone" by antumdeluge, CC0, https://opengameart.org/content/childrens-xylophone
+meow         "Meow" by ignasd, CC0, https://opengameart.org/content/meow
+wear         "51 UI sound effects" by Kenney, CC0, https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks
+hop          "Cute Cartoon Jump Sound Effect" by qubodup, CC BY 3.0, https://opengameart.org/content/cute-cartoon-jump-sound-effect
+sparkle      "Shimmer glitter magic" by qubodup, CC BY 3.0, https://opengameart.org/content/shimmer-glitter-magic

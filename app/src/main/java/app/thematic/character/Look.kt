@@ -53,6 +53,16 @@ enum class Wear {
     AGBADA,      // West African: wide flowing robe with an embroidered chest panel
     KILT,        // Scottish: tartan kilt and a sporran
     FIESTA,      // Mexican: tiered ribbon skirt
+    // v1.1 (the Mac's Mall): pieces any floof can wear, round or real animal
+    HOODIE,      // soft hoodie: hood down behind the head, a front pocket; color2 = drawstrings and pocket
+    PUFFER,      // quilted puffer coat; color2 = the zip
+    TEE,         // a tee with a round print on the chest; color2 = the print
+    RAINCOAT,    // glossy raincoat with toggles; color2 = toggles
+    SNEAKERS,    // shoes with a pale sole; color2 = sole
+    BOOTS,       // ankle boots with a cuff; color2 = cuff
+    HEART_SHADES, STAR_SHADES,  // fun sunglasses (color = lenses)
+    BANDANA,     // a kerchief tied round the neck; color2 = dots
+    LEI,         // a ring of flowers round the neck; color2 = every other flower
 }
 
 data class Worn(val wear: Wear, val color: Int, val color2: Int = color, val color3: Int = color2)
@@ -72,6 +82,8 @@ enum class Hat {
     SANTA, ELF, ANTLERS, WITCH, PUMPKIN, TIARA, ROSES, HELMET, WHIP, EARMUFFS,
     // v0.5
     HEADBAND, CHEF, CAP, HARDHAT, SPACE, KUFI, GELE, FLOWER_CROWN,
+    // v1.1 (the Mac's Mall)
+    BUCKET, BERET, TOP_HAT, STRAW, HALO, BUNNY_EARS,
 }
 
 enum class Eyes { OPEN, SPARKLE, HAPPY, CLOSED, WIDE, DIZZY, X, HEART, STAR, SAD, TIRED, WINK, ANGRY, DOT }

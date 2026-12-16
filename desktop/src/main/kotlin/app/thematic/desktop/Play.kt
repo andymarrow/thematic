@@ -92,6 +92,7 @@ class Play(
             rub[p.id] = 0f
             engine.perform(p, Act.LOVE, 1.8f)
             engine.sparkle(p, FxKind.HEART, 4)
+            engine.onCue?.invoke(p, app.thematic.engine.Cue.LOVE, 0.8f)
             runCatching { Care.pat(p.id); Store.bump { it.copy(pets = it.pets + 1) } }
             wait("pet:${p.id}", 2.5f)
         }

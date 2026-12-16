@@ -101,6 +101,8 @@ object Floofs {
         val ctx = MacContext
         Store.init(ctx)
         Account.init(ctx)
+        MacPrefs.load()
+        MacSound.init()
         runCatching { app.thematic.core.Diag.attach(ctx.filesDir, "mac-" + app.thematic.BuildConfig.VERSION_NAME) }
         Store.serviceRunning.value = true
         // "accessibility" when macOS lets them see the Dock and menu bar, "overlay" (still out, on the windows) otherwise

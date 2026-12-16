@@ -60,6 +60,8 @@ class Life(
     init {
         engine.setTypeface(Fonts.fredoka)
         engine.config = Engine.Config(scale = 1.5f, inApps = InApps.FOLLOW, atHome = AtHome.SPOTS, roomy = true)
+        // a soft sound when you poke, pick up, fling, catch or love one (nothing plays until the sounds have loaded)
+        engine.onCue = { p, cue, strength -> MacSound.cue(p, cue, strength) }
     }
 
     /** Tucked away for a while (from the menu). */

@@ -657,7 +657,9 @@ class AnimalRenderer {
     }
 
     /** Paws: white socks, dark points or the coat colour. */
-    private fun pawCol(b: Breed, front: Boolean) = if (b.kind == Kind.OTTER) b.dark else when (b.fur) {
+    private fun shoe(): Worn? = look?.let { it.worn(Wear.SNEAKERS) ?: it.worn(Wear.BOOTS) }
+
+    private fun pawCol(b: Breed, front: Boolean) = shoe()?.color ?: if (b.kind == Kind.OTTER) b.dark else when (b.fur) {
         Fur.TUXEDO, Fur.MITTED, Fur.BICOLOR, Fur.URAJIRO, Fur.HUSKY, Fur.TRICOLOR, Fur.BLAZE -> b.light
         Fur.POINTS -> b.dark
         Fur.PANDA_FACE -> b.dark
@@ -2053,9 +2055,48 @@ class AnimalRenderer {
     private fun neckwear(look: Look?) {
         val l = look ?: return
         val bell = l.worn(Wear.BELL); val scarf = l.worn(Wear.SCARF); val bow = l.worn(Wear.BOWTIE)
-        if (bell == null && scarf == null && bow == null) return
         val ny = hh * 0.86f
         val nw = hw * 0.62f
+        l.worn(Wear.HOODIE)?.let { h ->
+            val band = path()
+            band.moveTo(-nw * 1.12f, ny - 0.03f)
+            band.quadTo(0f, ny + 0.05f, nw * 1.12f, ny - 0.03f)
+            band.lineTo(nw * 1.1f, ny + 0.045f)
+            band.quadTo(0f, ny + 0.12f, -nw * 1.1f, ny + 0.045f)
+            band.close()
+            headMatrix(0f, 0f, 0f)
+            val b2 = path(); band.transform(mx, b2); add(b2, Colors.darken(h.color, 0.06f), T_WEAR, grain = false)
+        }
+        l.worn(Wear.BANDANA)?.let { k ->
+            val tri = path()
+            tri.moveTo(-nw * 1.02f, ny - 0.005f); tri.quadTo(0f, ny + 0.05f, nw * 1.02f, ny - 0.005f)
+            tri.lineTo(0f, ny + 0.17f); tri.close()
+            headMatrix(0f, 0f, 0f)
+            val t2 = path(); tri.transform(mx, t2); add(t2, k.color, T_WEAR, grain = false)
+            for ((dx, dy) in listOf(-0.05f to 0.04f, 0.05f to 0.04f, 0f to 0.095f)) {
+                val d = path(); oval(dx, ny + dy, 0.011f, 0.011f).transform(mx, d); add(d, k.color2, T_WEAR, ink = false, grain = false)
+            }
+        }
+        l.worn(Wear.LEI)?.let { k ->
+            headMatrix(0f, 0f, 0f)
+            for (i in 0..8) {
+                val t = i / 8f
+                val x = (t - 0.5f) * nw * 2.1f
+                val y = ny + 0.005f + (1f - (2f * t - 1f) * (2f * t - 1f)) * 0.06f
+                val f = path(); oval(x, y, 0.03f, 0.028f).transform(mx, f); add(f, if (i % 2 == 0) k.color else k.color2, T_WEAR, grain = false)
+            }
+        }
+        l.worn(Wear.CHAIN)?.let { k ->
+            headMatrix(0f, 0f, 0f)
+            for (i in 0..8) {
+                val t = i / 8f
+                val x = (t - 0.5f) * nw * 1.9f
+                val y = ny + 0.01f + (1f - (2f * t - 1f) * (2f * t - 1f)) * 0.07f
+                val f = path(); oval(x, y, 0.013f, 0.013f).transform(mx, f); add(f, k.color, T_WEAR, ink = false, grain = false)
+            }
+            val pend = path(); oval(0f, ny + 0.1f, 0.028f, 0.028f).transform(mx, pend); add(pend, k.color, T_WEAR, grain = false)
+        }
+        if (bell == null && scarf == null && bow == null) return
         if (scarf != null) {
             // a knitted scarf wrapped under the chin, one end hanging down the chest
             val band = path()
@@ -2327,7 +2368,13 @@ class AnimalRenderer {
             T_LEG + 20, T_LEG + 21 -> { legMarks(c, p.path!!, b); legLines(c, b, p.tag - T_LEG - 20) }
             in (T_FOOT + 10)..(T_FOOT + 13) -> {
                 val i = p.tag - T_FOOT - 10
-                if (i < 2 && pawUp[i]) beans(c, pawX[i], pawY[i], b)
+                val sh = shoe()
+                if (sh != null) {
+                    // a shoe: a pale sole along the bottom of the paw
+                    c.save(); c.clipPath(p.path!!)
+                    fill.color = sh.color2; c.drawRect(pawX[i] - 0.1f, pawY[i] + 0.012f, pawX[i] + 0.1f, pawY[i] + 0.1f, fill)
+                    c.restore()
+                } else if (i < 2 && pawUp[i]) beans(c, pawX[i], pawY[i], b)
                 else toes(c, pawX[i], pawY[i], b, i)
             }
         }
@@ -2341,9 +2388,54 @@ class AnimalRenderer {
         while (i + 3 < xs.size) { c.drawLine(xs[i], xs[i + 1], xs[i + 2], xs[i + 3], line); i += 4 }
     }
 
+    /** Hoodie, puffer, tee or raincoat on an animal: the coat over the chest and back, each with its own details. */
+    private fun top(c: Canvas, body: Path, posture: Int, w: Worn) {
+        c.save()
+        c.clipPath(body)
+        val dark = Colors.darken(w.color, 0.16f)
+        val detail = unitPx > 60f
+        if (posture == WALK) {
+            val x0 = -haunchW * 0.12f
+            fill.color = w.color; c.drawRect(x0, -2f, 2f, 1f, fill)
+            fill.color = dark; c.drawRect(x0, -2f, x0 + 0.035f, 1f, fill)
+            if (w.wear == Wear.PUFFER && detail) { line.color = dark; line.strokeWidth = 0.01f; var x = x0 + 0.1f; while (x < 0.6f) { c.drawLine(x, -2f, x, 1f, line); x += 0.08f } }
+        } else {
+            val hem = when (posture) { SIT -> -0.15f; LOAF -> -0.17f; else -> -0.3f }
+            fill.color = w.color; c.drawRect(-2f, -2f, 2f, hem, fill)
+            fill.color = dark; c.drawRect(-2f, hem - 0.035f, 2f, hem, fill)
+            val by = if (posture == SIT || posture == LOAF) chestY + 0.02f else chestY + 0.04f
+            when (w.wear) {
+                Wear.HOODIE -> {
+                    fill.color = Colors.darken(w.color, 0.08f); c.drawRoundRect(-0.11f, by + 0.02f, 0.11f, by + 0.1f, 0.03f, 0.03f, fill)
+                    line.color = dark; line.strokeWidth = 0.008f; c.drawRoundRect(-0.11f, by + 0.02f, 0.11f, by + 0.1f, 0.03f, 0.03f, line)
+                }
+                Wear.PUFFER -> if (detail) {
+                    line.color = dark; line.strokeWidth = 0.01f
+                    var y = by - 0.06f
+                    while (y < hem - 0.04f) { c.drawLine(-2f, y, 2f, y, line); y += 0.06f }
+                    line.color = w.color2; line.strokeWidth = 0.014f; c.drawLine(0f, -2f, 0f, hem, line)
+                }
+                Wear.TEE -> {
+                    fill.color = w.color2; c.drawCircle(0f, by + 0.02f, 0.045f, fill)
+                    fill.color = w.color; c.drawCircle(0f, by + 0.02f, 0.022f, fill)
+                }
+                Wear.RAINCOAT -> {
+                    fill.color = w.color2
+                    var y = by - 0.04f
+                    while (y < hem - 0.04f) { c.drawRoundRect(-0.025f, y - 0.009f, 0.025f, y + 0.009f, 0.009f, 0.009f, fill); y += 0.06f }
+                    fill.color = Colors.alpha(0xFFFFFFFF.toInt(), 0.25f); c.drawRoundRect(-0.2f, by - 0.08f, -0.16f, hem - 0.06f, 0.02f, 0.02f, fill)
+                }
+                else -> {}
+            }
+        }
+        c.restore()
+    }
+
     /** A knitted holiday sweater: the coat's colour over the chest, a pale patterned band, a ribbed hem. */
     private fun sweater(c: Canvas, body: Path, posture: Int) {
-        val sw = look?.worn(Wear.SWEATER) ?: return
+        val l = look ?: return
+        l.wear.firstOrNull { it.wear == Wear.HOODIE || it.wear == Wear.PUFFER || it.wear == Wear.TEE || it.wear == Wear.RAINCOAT }?.let { top(c, body, posture, it); return }
+        val sw = l.worn(Wear.SWEATER) ?: return
         c.save()
         c.clipPath(body)
         val rib = Colors.darken(sw.color, 0.16f)
@@ -2758,6 +2850,44 @@ class AnimalRenderer {
     private val headLocal = Path()
 
     // ------------------------------------------------------------------ face
+    /** Glasses and sunglasses on an animal's face: round specs, shades, hearts or stars over the eyes. */
+    private fun specs(c: Canvas, fx: Float, ex: Float, ey: Float, er: Float, ink: Int) {
+        val l = look ?: return
+        val w = l.worn(Wear.GLASSES) ?: l.worn(Wear.SHADES) ?: l.worn(Wear.HEART_SHADES) ?: l.worn(Wear.STAR_SHADES) ?: return
+        val r = er * 1.7f
+        for (s in intArrayOf(-1, 1)) {
+            val cx = fx + s * ex; val cy = ey
+            val lens = path()
+            when (w.wear) {
+                Wear.HEART_SHADES -> {
+                    lens.moveTo(cx, cy + r * 0.85f)
+                    lens.cubicTo(cx - r * 1.3f, cy + r * 0.05f, cx - r * 0.75f, cy - r * 0.95f, cx, cy - r * 0.35f)
+                    lens.cubicTo(cx + r * 0.75f, cy - r * 0.95f, cx + r * 1.3f, cy + r * 0.05f, cx, cy + r * 0.85f)
+                    lens.close()
+                }
+                Wear.STAR_SHADES -> {
+                    for (k in 0 until 10) {
+                        val a = -PI.toFloat() / 2f + k * PI.toFloat() / 5f
+                        val rr = if (k % 2 == 0) r * 1.15f else r * 0.55f
+                        if (k == 0) lens.moveTo(cx + cos(a) * rr, cy + sin(a) * rr) else lens.lineTo(cx + cos(a) * rr, cy + sin(a) * rr)
+                    }
+                    lens.close()
+                }
+                Wear.SHADES -> { rect.set(cx - r * 1.05f, cy - r * 0.75f, cx + r * 1.05f, cy + r * 0.7f); lens.addRoundRect(rect, r * 0.4f, r * 0.4f, Path.Direction.CW) }
+                else -> lens.addCircle(cx, cy, r, Path.Direction.CW)
+            }
+            if (w.wear == Wear.GLASSES) {
+                line.color = w.color; line.strokeWidth = 0.011f; c.drawPath(lens, line)
+            } else {
+                fill.color = w.color; c.drawPath(lens, fill)
+                line.color = ink; line.strokeWidth = 0.008f; c.drawPath(lens, line)
+                fill.color = 0x88FFFFFF.toInt(); c.drawCircle(cx - r * 0.35f, cy - r * 0.3f, r * 0.18f, fill)
+            }
+        }
+        line.color = if (w.wear == Wear.GLASSES) w.color else ink; line.strokeWidth = 0.01f
+        c.drawLine(fx - ex + r * 0.9f, ey - r * 0.2f, fx + ex - r * 0.9f, ey - r * 0.2f, line)
+    }
+
     private fun face(c: Canvas, b: Breed, pose: Pose, mo: Motion, time: Float) {
         val fx = (pose.lookX * 0.024f).coerceIn(-0.03f, 0.03f)
         val fy = (pose.lookY * 0.012f).coerceIn(-0.016f, 0.016f)
@@ -2807,6 +2937,7 @@ class AnimalRenderer {
         // eyes
         val lid = max(pose.blink, if (mo.slow > 0f && pose.eyes == Eyes.OPEN) sin(mo.slow / 1.6f * PI.toFloat()) * 0.62f else 0f)
         for (s in intArrayOf(-1, 1)) eye(c, b, pose, fx + s * ex, ey, er, s.toFloat(), lid, ink, time)
+        specs(c, fx, ex, ey, er, ink)
         if (b.brows) {
             // the little tan "eyebrow" dots of shibas, rottweilers and dobermanns
             fill.color = if (b.fur == Fur.URAJIRO || b.fur == Fur.HUSKY) b.light else b.third

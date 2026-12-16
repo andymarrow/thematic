@@ -63,6 +63,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Care hook: things that happened out on the phone ("eat", "pat", "tumble", "shake", "delivery", "charge"). */
     var onCare: ((Pet, String) -> Unit)? = null
+    /** Sound hook: moments the Mac answers with a soft sound (strength 0..1). The phone leaves it unset. */
+    var onCue: ((Pet, Cue, Float) -> Unit)? = null
     /**
      * Seconds this engine has been running, kept as a Double: the overlay can run for days, and a Float
      * clock that big can't count a 1/60 s frame any more (animations race at double speed, then freeze).
@@ -1739,6 +1741,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (hit > 420f * dp) {
             p.bounces++
             p.impact = max(p.impact, hit)
+            onCue?.invoke(p, Cue.LAND, ((hit - 420f * dp) / (2200f * dp)).coerceIn(0.3f, 1f))
             p.kick(min(4f, hit / (500f * dp)))
             val px = p.x - nx * r; val py = p.y - r - ny * r
             fx.spawn(FxKind.PUFF, px, py, p.size * 0.22f) { vx = tx * 60f * dp; vy = ty * 60f * dp; max = 0.35f }
@@ -1799,6 +1802,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (p.act == Act.SLEEP) {
             p.setAct(Act.SURPRISED, 1.2f)
             fx.spawn(FxKind.EXCLAIM, p.headX(), overHead(p, 14f * dp), fx.d(22f * dp)) { max = 1f }
+            onCue?.invoke(p, Cue.POKE, 0.7f)
             return
         }
         if (tapCount == 1 && gift(p) != app.thematic.character.Gift.NONE && p.act != Act.GIFT && p.mode == Mode.PERCH &&
@@ -1806,12 +1810,15 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             useGift(p)
             p.joy = (p.joy + 4f).coerceAtMost(100f)
             onCare?.invoke(p, "pat")
+            onCue?.invoke(p, Cue.POKE, 1f)
             return
         }
         if (tapCount >= 3) {
             p.setAct(Act.LOVE, 2.2f)
             fx.burst(FxKind.HEART, p.headX(), p.headY(), fx.d(14f * dp), 6, 160f * dp)
+            onCue?.invoke(p, Cue.LOVE, 1f)
         } else {
+            onCue?.invoke(p, Cue.POKE, 1f)
             p.setAct(Act.GIGGLE, 1.1f)
             repeat(2) { fx.spawn(FxKind.HEART, p.headX() + (Random.nextFloat() - 0.5f) * 30f * dp, p.headY(), fx.d(12f * dp)) { vy = -90f * dp; max = 1.1f } }
         }
@@ -1825,6 +1832,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             p.setAct(Act.SPIN, 0.9f)
             jumpTo(p, p.x, p.y, spin = true)
             p.jH = 70f * dp
+            onCue?.invoke(p, Cue.HOP, 1f)
         } else {
             p.swingV += 6f
             p.setAct(Act.CELEBRATE, 1.2f)
@@ -1844,6 +1852,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.dragX = x; p.dragY = y; p.dragPrevX = x
         // hold the body where the finger landed (clamped to the body), not snapped to the head
         p.grabOff = (p.y - y).coerceIn(bodyH(p) * 0.25f, bodyH(p) * 1.02f)
+        onCue?.invoke(p, Cue.GRAB, 1f)
         p.setAct(if (p.joy > 50f) Act.GIGGLE else Act.SURPRISED, 0f)
         p.kick(-2f)
     }
@@ -1890,6 +1899,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val maxV = 5200f * dp
         val l = hypot(vx, vy)
         val k = if (l > maxV) maxV / l else 1f
+        if (l > 1100f * dp) onCue?.invoke(p, Cue.FLING, ((l - 1100f * dp) / (3000f * dp)).coerceIn(0.35f, 1f))
         if (p.pull) {
             // never let go: the arms snap back and the body boings up under the hold
             p.pull = false
