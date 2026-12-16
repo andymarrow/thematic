@@ -73,6 +73,8 @@ class MacScreensTest {
         for ((i, tab) in listOf("Squad", "Collect", "World", "Care", "Settings").withIndex()) {
             if (tapLabel(tab)) shot("1${i + 1}-${tab.lowercase()}")
         }
+        // one friend's care page
+        if (tapLabel("Care")) { mainClock.advanceTimeBy(600); val first = Store.settings.value.squad.firstOrNull()?.member?.name; if (first != null && tapText(first)) shot("17-care-detail") }
     }
 
     @Test

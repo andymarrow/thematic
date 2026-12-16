@@ -1,5 +1,8 @@
 package app.thematic.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
@@ -210,49 +213,102 @@ fun WorldScreen() {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF9ED6F7)).onSizeChanged { viewW = it.width.toFloat(); viewH = it.height.toFloat() }) {
-        // far away, softly out of focus, like looking at a little model town through a camera
-        val soft = with(LocalDensity.current) { 2.2.dp.toPx() }
-        Canvas(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    clip = true
-                    if (Build.VERSION.SDK_INT >= 31) renderEffect = BlurEffect(soft, soft, TileMode.Clamp)
-                },
-        ) {
-            backTick.longValue
-            if (ready) drawIntoCanvas { painter.drawBackdrop(it.asAndroid(), town, Pocketville.camX.coerceAtLeast(0f), size.width, size.height, backDt) }
-        }
-        // up close and sharp: the street and everyone on it
-        Canvas(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { clip = true }
-                .pointerInput(Unit) {
-                    val vt = VelocityTracker()
-                    detectHorizontalDragGestures(
-                        onDragStart = { vt.resetTracking(); flingV = 0f; target = null; follow = false },
-                        onDragEnd = { flingV = -vt.calculateVelocity().x },
-                        onDragCancel = { flingV = 0f },
-                    ) { change, dx ->
-                        vt.addPosition(change.uptimeMillis, change.position)
-                        camX = clampCam(camX - dx)
+    // the town itself: the sky far off and softly out of focus, the street up close
+    val scene: @Composable (Modifier) -> Unit = { m ->
+        Box(m.background(Color(0xFF9ED6F7)).onSizeChanged { viewW = it.width.toFloat(); viewH = it.height.toFloat() }) {
+            // far away, softly out of focus, like looking at a little model town through a camera
+            val soft = with(LocalDensity.current) { 2.2.dp.toPx() }
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        clip = true
+                        if (Build.VERSION.SDK_INT >= 31) renderEffect = BlurEffect(soft, soft, TileMode.Clamp)
+                    },
+            ) {
+                backTick.longValue
+                if (ready) drawIntoCanvas { painter.drawBackdrop(it.asAndroid(), town, Pocketville.camX.coerceAtLeast(0f), size.width, size.height, backDt) }
+            }
+            // up close and sharp: the street and everyone on it
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { clip = true }
+                    .pointerInput(Unit) {
+                        val vt = VelocityTracker()
+                        detectHorizontalDragGestures(
+                            onDragStart = { vt.resetTracking(); flingV = 0f; target = null; follow = false },
+                            onDragEnd = { flingV = -vt.calculateVelocity().x },
+                            onDragCancel = { flingV = 0f },
+                        ) { change, dx ->
+                            vt.addPosition(change.uptimeMillis, change.position)
+                            camX = clampCam(camX - dx)
+                        }
                     }
+                    .pointerInput(Unit) {
+                        detectTapGestures { pos ->
+                            val f = town.folkAt(pos.x + camX, pos.y)
+                            selected = f?.id
+                            follow = f != null
+                        }
+                    },
+            ) {
+                tick.longValue
+                if (!ready) return@Canvas
+                town.layout(size.height)
+                drawIntoCanvas { painter.drawStreet(it.asAndroid(), town, camX, size.width, size.height, selected, dtLast) }
+            }
+        }
+    }
+    // who you tapped, or what's happening around town
+    val card: @Composable () -> Unit = {
+        AnimatedContent(
+            selected, label = "worldcard",
+            transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { it / 3 }) },
+        ) { id ->
+            val f = id?.let { town.byId[it] }
+            if (f != null) FolkCard(town, f, tick.longValue, follow,
+                onFollow = { follow = !follow; if (follow) goTo(f.pet.x) },
+                onClose = { selected = null; follow = false },
+                onPick = { o -> selected = o.id; follow = true; goTo(o.pet.x) },
+            )
+            else NewsCard(town, newsV, up,
+                onGo = { n ->
+                    val who = n.ids.firstNotNullOfOrNull { town.byId[it] }
+                    if (who != null && !who.inside) { selected = who.id; follow = true; goTo(who.pet.x) } else goTo(town.lotOf(n.place).cx)
+                },
+                onFolk = { o -> selected = o.id; follow = true; goTo(o.pet.x) },
+            )
+        }
+    }
+
+    if (wideMac) {
+        // a Mac: the town gets the whole canvas; everything about it sits in a panel at the side, like a map app
+        Row(Modifier.fillMaxSize()) {
+            scene(Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.width(360.dp).fillMaxHeight().background(Ink.cream).verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Text(hd("Pocketville"), style = Type.h1, color = Ink.ink)
+                Text(if (up == 0) "Everyone's asleep" else "$up of ${town.folks.size} up and about", style = Type.small, color = Ink.soft)
+                SpacerH(12.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val mn = town.minuteOfDay
+                    Pill("${painter.phase(mn)} ${hhmm(mn)}", Ink.card, Ink.ink)
+                    SpacerW(8.dp)
+                    Pill(if (fast) "⏩ Fast" else "● Live", if (fast) Ink.sun else Ink.strong, if (fast) Ink.onSun else Ink.onStrong, Modifier.squishy { fast = !fast })
                 }
-                .pointerInput(Unit) {
-                    detectTapGestures { pos ->
-                        val f = town.folkAt(pos.x + camX, pos.y)
-                        selected = f?.id
-                        follow = f != null
-                    }
-                },
-        ) {
-            tick.longValue
-            if (!ready) return@Canvas
-            town.layout(size.height)
-            drawIntoCanvas { painter.drawStreet(it.asAndroid(), town, camX, size.width, size.height, selected, dtLast) }
+                SpacerH(18.dp)
+                card()
+                SpacerH(22.dp)
+                SectionTitle("Places", sub = "Click one to go there")
+                SpacerH(10.dp)
+                PlaceFlow(town, newsV) { p -> selected = null; follow = false; goTo(town.lotOf(p).cx) }
+            }
         }
+        return
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        scene(Modifier.fillMaxSize())
 
         // top: the town's name, the time, and live or fast
         Column(
@@ -276,26 +332,7 @@ fun WorldScreen() {
         }
 
         // bottom: who you tapped, or what's happening around town
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 92.dp)) {
-            AnimatedContent(
-                selected, label = "worldcard",
-                transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { it / 3 }) },
-            ) { id ->
-                val f = id?.let { town.byId[it] }
-                if (f != null) FolkCard(town, f, tick.longValue, follow,
-                    onFollow = { follow = !follow; if (follow) goTo(f.pet.x) },
-                    onClose = { selected = null; follow = false },
-                    onPick = { o -> selected = o.id; follow = true; goTo(o.pet.x) },
-                )
-                else NewsCard(town, newsV, up,
-                    onGo = { n ->
-                        val who = n.ids.firstNotNullOfOrNull { town.byId[it] }
-                        if (who != null && !who.inside) { selected = who.id; follow = true; goTo(who.pet.x) } else goTo(town.lotOf(n.place).cx)
-                    },
-                    onFolk = { o -> selected = o.id; follow = true; goTo(o.pet.x) },
-                )
-            }
-        }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 92.dp)) { card() }
     }
 }
 
@@ -321,6 +358,26 @@ private fun PlaceChips(town: Town, newsV: Int, onPick: (Place) -> Unit) {
                 Text(p.emoji, style = Type.small)
                 SpacerW(5.dp)
                 Text(p.label, style = Type.small, color = Color(0xFF2B2235), maxLines = 1)
+                if (live) { SpacerW(6.dp); Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFE05A5A))) }
+            }
+        }
+    }
+}
+
+/** The places in the town, wrapped across the Mac's side panel. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun PlaceFlow(town: Town, newsV: Int, onPick: (Place) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (p in Place.entries) {
+            val live = remember(newsV) { town.encounters.any { it.place == p && it.phase in 1..2 } }
+            Row(
+                Modifier.squishy { onPick(p) }.themedEdge(Shapes.pill).clip(Shapes.pill).background(Ink.card).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(p.emoji, style = Type.small)
+                SpacerW(5.dp)
+                Text(p.label, style = Type.small, color = Ink.ink, maxLines = 1)
                 if (live) { SpacerW(6.dp); Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFE05A5A))) }
             }
         }

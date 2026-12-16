@@ -278,6 +278,41 @@ fun CareDetail(id: String, start: String? = null) {
         }
     }
 
+    if (wideMac) {
+        // a Mac: who they are and what you do for them stay on the left, in view; all about them scrolls on the right
+        Box(Modifier.fillMaxSize().background(Ink.cream)) {
+            Row(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                    Header(member, c, tint) { nav.popBackStack() }
+                    SpacerH(14.dp)
+                    Stage(
+                        engine, c, tint, mode, scrub, rinsing, foam, foamAlpha.value, reps, burstId, burst, levelUp,
+                        onRub = ::rub,
+                        onLevelShown = { levelUp = null },
+                        onShareLevel = { lv -> share(ShareCard.Achievement(Win.LEVEL, lv, member, time = System.currentTimeMillis())) },
+                    )
+                    SpacerH(16.dp)
+                    Gauges(c, mode) { mode = it }
+                    SpacerH(14.dp)
+                    Tray(member, c, mode, scrub, reps, onFeed = ::feed, onPlay = ::play, onRinse = ::rinse, onJump = ::jump)
+                }
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 28.dp)) {
+                    TheirStory(member, tint)
+                    SpacerH(26.dp)
+                    Wardrobe(member, tint)
+                    SpacerH(26.dp)
+                    PersonalityAndFriends(member, tint)
+                    SpacerH(26.dp)
+                    Memories(member, c, tint) { m -> shownMemory = m to false }
+                    SpacerH(22.dp)
+                    About(member, c)
+                }
+            }
+            MemorySheet(member, shownMemory, tint) { shownMemory = null }
+        }
+        return
+    }
+
     Box(Modifier.fillMaxSize().background(Ink.cream)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())

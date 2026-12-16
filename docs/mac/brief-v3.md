@@ -50,3 +50,14 @@ senior Mac designer and research the best Mac apps. Researched on Dribbble ("mac
 | Mac settings shots (System Settings-like panes, theme pickers as big picture tiles) | Switches in a narrow column, big visual pickers in a wide one. | Settings: switches, permissions, size, behaviour left; looks and outfits right. |
 | Finder, Mail and the game hub "Leaderboard / Customize" shot | List and detail side by side: the picture stays while the list scrolls. | My squad: a big live Mac on the left, the gang scrolling on the right. A pack: its box and live Mac left, gang, size, moves and buttons right. |
 | Game collection hubs | A grid as wide as the window. | Packs: four to a row, title and quiz side by side. Care: squad three to a row next to the streak and goals. |
+
+## v3.2: the town and a friend's page (after the owner tried v3.1)
+
+The owner: in World the "Happening now" card runs from edge to edge and covers the town; on a friend's Care page the
+character could sit on one side with the rest scrolling beside it. Researched on Dribbble ("macos app split view",
+"mac app inspector panel", "map app sidebar desktop", "game library desktop app detail", "pet profile desktop").
+
+| Reference | Principle taken | Where it is used |
+|---|---|---|
+| Map dashboards ("District of Inazuma", property and delivery maps with a list beside them) | The map gets the canvas; what you read about it sits in a panel docked at the side, never over the middle. | World on a Mac: the town fills the left; name, time, Happening now, the person you picked and every place are in a 360dp panel on the right. |
+| Split views ("Orders" with "Shipment" detail beside it) and character screens ("Leaderboard / Customize") | The thing you're looking at stays big and still; its details scroll in their own pane. | A friend's Care page: header, stage, needs and the tray on the left; their story, wardrobe, friends, memories and facts scroll on the right. |
