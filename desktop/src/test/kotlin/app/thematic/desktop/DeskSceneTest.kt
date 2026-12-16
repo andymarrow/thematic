@@ -91,7 +91,7 @@ class DeskSceneTest {
 
     @Test
     fun floofsLiveOnAMac() {
-        val life = Life()
+        val life = Life(idle = { 0.0 }, keys = { 1e9 })
         val d = FakeMac.desk()
         life.update(d, 0.016f)
         val squad = Packs.allMembers.filter { it.id.startsWith("m") }.take(2) + Life.starterSquad()
@@ -108,7 +108,7 @@ class DeskSceneTest {
 
     @Test
     fun theyRideAWindowAndDropWhenItCloses() {
-        val life = Life()
+        val life = Life(idle = { 0.0 }, keys = { 1e9 })
         var d = FakeMac.desk()
         life.update(d, 0.016f)
         life.setSquad(Life.starterSquad().take(1))

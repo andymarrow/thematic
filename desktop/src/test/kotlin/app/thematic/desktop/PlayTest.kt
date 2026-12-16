@@ -11,9 +11,9 @@ import kotlin.test.assertTrue
 /** The Mac-only life (Play.kt) on a pretend Mac: petting, the chase, the typing buddy, naps while you're away. */
 class PlayTest {
     private class Scene(var idle: Double = 0.0, var key: Double = 1e9) {
-        val life = Life()
+        val life = Life(idle = { idle }, keys = { key })
         val desk = FakeMac.desk()
-        val play = Play(life.engine, life.world, idle = { idle }, keys = { key })
+        val play get() = life.play
         val dp get() = life.world.dp
         var t = 0f
 
@@ -29,8 +29,8 @@ class PlayTest {
             var left = s
             while (left > 0f) {
                 val p = at(t)
+                life.pointer(p?.first ?: -1f, p?.second ?: -1f, dt)
                 life.update(desk, dt); life.frame(dt)
-                play.step(dt, desk, p?.first ?: -1f, p?.second ?: -1f)
                 t += dt; left -= dt
                 each()
             }

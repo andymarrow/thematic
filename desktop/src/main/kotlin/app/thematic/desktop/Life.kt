@@ -23,7 +23,15 @@ import kotlin.math.min
  * The floofs on one display: the phone's engine, fed with what the Mac reports. The host calls [update] whenever it
  * has a fresh look at the screen, and [frame] once per frame; [frame] says how long to wait before the next one.
  */
-class Life(private val dpScale: Float = 1f) {
+/**
+ * [idle] and [keys]: seconds since any input and since the last key press. The Mac's own counters by default;
+ * tests give their own (a build machine nobody touches would otherwise look like you've gone away).
+ */
+class Life(
+    private val dpScale: Float = 1f,
+    private val idle: () -> Double = MacScreen::sinceInput,
+    private val keys: () -> Double = MacScreen::sinceKey,
+) {
 
     val world = World()
     val engine = Engine(world, object : Engine.AppInfoSource {
@@ -47,7 +55,7 @@ class Life(private val dpScale: Float = 1f) {
     private var hiCooldown = 0f
 
     /** What they do with you on a Mac that they can't on a phone: petting, chasing the pointer, typing along, naps. */
-    val play by lazy { Play(engine, world) }
+    val play by lazy { Play(engine, world, idle, keys) }
 
     init {
         engine.setTypeface(Fonts.fredoka)

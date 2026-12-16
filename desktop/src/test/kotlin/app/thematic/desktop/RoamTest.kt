@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class RoamTest {
     @Test
     fun roamersVisitTheWindows() {
-        val life = Life()
+        val life = Life(idle = { 0.0 }, keys = { 1e9 })
         val d = FakeMac.desk()
         life.update(d, 0.016f)
         val squad = Life.starterSquad()
