@@ -17,7 +17,8 @@ sourceSets {
         kotlin.include(
             "app/thematic/character/**", "app/thematic/engine/**", "app/thematic/battle/**", "app/thematic/world/**",
             "app/thematic/ui/**", "app/thematic/core/**", "app/thematic/net/**", "app/thematic/share/**",
-            "app/thematic/system/**", "app/thematic/R.kt", "app/thematic/BuildConfig.kt", "app/thematic/desktop/**", "android/**", "androidx/**",
+            "app/thematic/system/**", "app/thematic/R.kt", "app/thematic/BuildConfig.kt", "app/thematic/desktop/**", "app/thematic/mall/**",
+            "android/**", "androidx/**",
         )
         // The phone's overlay, accessibility service and widget stay on the phone; the Mac has its own stand-ins
         // (desktop/src/.../app/thematic/system/MacSystem.kt and friends, named so they never collide with these).

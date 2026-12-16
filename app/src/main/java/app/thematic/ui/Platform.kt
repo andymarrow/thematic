@@ -35,3 +35,7 @@ fun MacDen(
 /** The Mac's own switches (little sounds); the phone has none. */
 @androidx.compose.runtime.Composable
 fun MacToggles() {}
+
+/** The Mac's Mall (clothes and moves); the phone has no such tab. */
+@androidx.compose.runtime.Composable
+fun MacMallPage() {}

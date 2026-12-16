@@ -585,8 +585,96 @@ object Packs {
         ),
     )
 
+    /** Packs on the Mac first (developers and jobs); the phone gets them later. */
+    private val mac: List<Pack> = listOf(
+        Pack(
+            "nightcoders", "Night Coders", "Hoodies up, headphones on, snacks close by.",
+            0xFFC9D3FF.toInt(), INK, 0xFF5B6CFF.toInt(), ArtStyle.STICKER,
+            listOf(
+                m("nightcoders", "Ducky", Species.CHICK, 0xFFFFE15A, 0xFFFFF4B8, Spot.CLOCK, Personality.SWEET,
+                    "Listens while you explain the problem out loud. Halfway through, you've fixed it yourself.", ArtStyle.STICKER,
+                    wear = listOf(w(Wear.GLASSES, 0xFF2A2433))),
+                m("nightcoders", "Latte", Species.CAT, 0xFFC68A5B, 0xFFF3DCC3, Spot.BATTERY, Personality.SLEEPY,
+                    "Types to slow beats all night. Purrs when it works the first time.", ArtStyle.STICKER,
+                    mark = 0xFF9B6640, marking = Marking.TABBY, hat = Hat.HEADPHONES, hatColor = 0xFFFF8FB1,
+                    wear = listOf(w(Wear.HOODIE, 0xFFB8B4BE, 0xFFFF8FB1))),
+                m("nightcoders", "Patch", Species.BUNNY, 0xFFF4EBDD, 0xFFFFC9D6, Spot.APPS, Personality.CURIOUS,
+                    "Fixes little things nobody asked about. Leaves sticky notes on everything.", ArtStyle.STICKER,
+                    hat = Hat.BEANIE, hatColor = 0xFF7ED3A8, wear = listOf(w(Wear.TEE, 0xFF27315C, 0xFF7ED3A8))),
+                m("nightcoders", "Nocturne", Species.PENGUIN, 0xFF2E3350, 0xFFF4F6FB, Spot.SIGNAL, Personality.GRUMPY,
+                    "Wide awake at 3 a.m. Calls every surprise a feature.", ArtStyle.STICKER,
+                    wear = listOf(w(Wear.SHADES, 0xFF1E1A1A), w(Wear.PUFFER, 0xFF5B6CFF, 0xFFFFD23F))),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "pixelstudio", "Pixel Studio", "Paint, pixels and far too much tea.",
+            0xFFFFD9C7.toInt(), INK, 0xFFFF6B4A.toInt(), ArtStyle.STICKER,
+            listOf(
+                m("pixelstudio", "Picasso", Species.CAT, 0xFFFAF7F2, 0xFFFFC9D6, Spot.APPS, Personality.PLAYFUL,
+                    "Paints with her tail. Every masterpiece is a little bit wet.", ArtStyle.STICKER,
+                    mark = 0xFF3B3346, marking = Marking.SPOTS, hat = Hat.BERET, hatColor = 0xFFE2465F,
+                    wear = listOf(w(Wear.BANDANA, 0xFF7FB8FF, 0xFFFFFFFF))),
+                m("pixelstudio", "Riff", Species.FROG, 0xFF7ED36B, 0xFFD9F7C9, Spot.BATTERY, Personality.ENERGETIC,
+                    "Makes beats out of your typing. Hums when he likes one.", ArtStyle.STICKER,
+                    hat = Hat.HEADPHONES, hatColor = 0xFF2A2433, wear = listOf(w(Wear.HOODIE, 0xFFFFD23F, 0xFF2A2433))),
+                m("pixelstudio", "Quill", Species.BEAR, 0xFFB07C55, 0xFFE8C8A6, Spot.CLOCK, Personality.SLEEPY,
+                    "Writing a very long story. Has been on chapter one for a year.", ArtStyle.STICKER,
+                    mark = 0xFFE8C8A6, marking = Marking.MUZZLE, wear = listOf(w(Wear.GLASSES, 0xFF8A5A3B), w(Wear.SWEATER, 0xFF2E6B4A, 0xFFF3E9DC))),
+                m("pixelstudio", "Snap", Species.FOX, 0xFFFF8A3D, 0xFFFFF1E6, Spot.NOTIFICATIONS, Personality.CURIOUS,
+                    "Photographs everything. Mostly her own tail.", ArtStyle.STICKER,
+                    mark = 0xFFFFF4EA, marking = Marking.MUZZLE, hat = Hat.BUCKET, hatColor = 0xFFB9A4FF,
+                    wear = listOf(w(Wear.SNEAKERS, 0xFFFFFFFF, 0xFFB9A4FF))),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "jobsquad", "Job Squad", "Clocking in on your menu bar.",
+            0xFFFFE7A8.toInt(), INK, 0xFFE89A12.toInt(), ArtStyle.STICKER,
+            listOf(
+                m("jobsquad", "Coco", Species.PERSON, SKIN3, 0xFFF3E9DC, Spot.APPS, Personality.SWEET,
+                    "Head chef. Tastes everything twice, just to be sure.", ArtStyle.STICKER,
+                    mark = 0xFF3B2A22, hair = Hair.BUN, hairColor = 0xFF1E1A1A, hat = Hat.CHEF, hatColor = 0xFFFFFFFF,
+                    wear = listOf(w(Wear.APRON, 0xFFFFFFFF, 0xFFE2465F))),
+                m("jobsquad", "Max", Species.PERSON, SKIN1, 0xFFFF8A3D, Spot.BATTERY, Personality.ENERGETIC,
+                    "Builds tiny things all day. Your battery bar is his next project.", ArtStyle.STICKER,
+                    mark = 0xFF3D5A8C, hair = Hair.SPIKY, hairColor = 0xFF8A5A3B, hat = Hat.HARDHAT, hatColor = 0xFFFFD23F,
+                    wear = listOf(w(Wear.TEE, 0xFFFF8A3D, 0xFFFFFFFF), w(Wear.BOOTS, 0xFF8A5A3B, 0xFFF3E9DC))),
+                m("jobsquad", "Nia", Species.PERSON, SKIN4, 0xFFF2F4F8, Spot.CLOCK, Personality.CURIOUS,
+                    "Astronaut. Says your clock looks lovely from up there.", ArtStyle.STICKER,
+                    mark = 0xFF27315C, hair = Hair.CURLY, hairColor = 0xFF1E1A1A, hat = Hat.SPACE, hatColor = 0xFFF2F4F8,
+                    wear = listOf(w(Wear.EMBLEM_STAR, 0xFFFF8A3D, 0xFF27315C))),
+                m("jobsquad", "Ray", Species.PERSON, SKIN2, 0xFFE2465F, Spot.NOTIFICATIONS, Personality.PLAYFUL,
+                    "Firefighter. First to every notification, ladder and all.", ArtStyle.STICKER,
+                    mark = 0xFF2A2433, hair = Hair.BOB, hairColor = 0xFF3B2A22, hat = Hat.HARDHAT, hatColor = 0xFFE2465F,
+                    wear = listOf(w(Wear.RAINCOAT, 0xFFE2465F, 0xFFFFD23F), w(Wear.BOOTS, 0xFF2A2433, 0xFFFFD23F))),
+            ),
+            isNew = true,
+        ),
+        Pack(
+            "greenthumbs", "Green Thumbs", "Muddy paws, happy plants.",
+            0xFFCDEFC9.toInt(), INK, 0xFF3FA05A.toInt(), ArtStyle.SOFT,
+            listOf(
+                m("greenthumbs", "Barley", Species.BEAR, 0xFFD9A066, 0xFFF6E0C2, Spot.CLOCK, Personality.SLEEPY,
+                    "Farmer. Up with the sun, asleep on your clock by noon.", ArtStyle.SOFT,
+                    mark = 0xFFF6E0C2, marking = Marking.MUZZLE, hat = Hat.STRAW, hatColor = 0xFFE2465F,
+                    wear = listOf(w(Wear.BANDANA, 0xFFE2465F, 0xFFFFFFFF))),
+                m("greenthumbs", "Petal", Species.BUNNY, 0xFFFFFFFF, 0xFFFFC9D6, Spot.APPS, Personality.SWEET,
+                    "Florist. Leaves a flower on every app she visits.", ArtStyle.SOFT,
+                    hat = Hat.FLOWER_CROWN, hatColor = 0xFFFF8FB1, wear = listOf(w(Wear.APRON, 0xFF7ED3A8, 0xFFFFFFFF))),
+                m("greenthumbs", "Sprout", Species.FROG, 0xFF63D471, 0xFFC9F7C6, Spot.BATTERY, Personality.PLAYFUL,
+                    "Gardener. Waters your battery when it gets low. It doesn't help, but he tries.", ArtStyle.SOFT,
+                    hat = Hat.BUCKET, hatColor = 0xFF2E6B4A, wear = listOf(w(Wear.BOOTS, 0xFFFFD23F, 0xFFFFFFFF))),
+                m("greenthumbs", "Honey", Species.CHICK, 0xFFFFD84D, 0xFFFFF2B0, Spot.SIGNAL, Personality.ENERGETIC,
+                    "Beekeeper. Buzzes about your signal bars, counting every bee.", ArtStyle.SOFT,
+                    hat = Hat.STRAW, hatColor = 0xFF2A2433, wear = listOf(w(Wear.LEI, 0xFFFFFFFF, 0xFFFFD23F))),
+            ),
+            isNew = true,
+        ),
+    )
+
     /** Midnight Mews first (everyone's first pack), then what's new, then the rest. */
-    val all: List<Pack> = v07 + classic.take(1) + v05 + classic.drop(1)
+    val all: List<Pack> = v07 + classic.take(1) + (if (app.thematic.ui.IS_MAC) mac else emptyList()) + v05 + classic.drop(1)
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
     fun member(id: String): Member? =

@@ -63,6 +63,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Care hook: things that happened out on the phone ("eat", "pat", "tumble", "shake", "delivery", "charge"). */
     var onCare: ((Pet, String) -> Unit)? = null
+    /**
+     * Learned moves (the Mac's Mall): poses [Act.MOVE] for a pet, its move ([Pet.moveId]) and how far in it is (s).
+     * The phone leaves it unset and never plays [Act.MOVE].
+     */
+    var choreo: ((Pet, app.thematic.character.Pose, Float) -> Unit)? = null
     /** Sound hook: moments the Mac answers with a soft sound (strength 0..1). The phone leaves it unset. */
     var onCue: ((Pet, Cue, Float) -> Unit)? = null
     /**
@@ -1462,7 +1467,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     /** Heroes fly. Everyone else ties on a balloon. */
     private fun hasCape(p: Pet) = app.thematic.character.Outfits.hasCape(p.look)
-    private fun gift(p: Pet) = p.look.breed?.gift ?: app.thematic.character.Gift.NONE
+    private fun gift(p: Pet) = p.giftNow ?: p.look.breed?.gift ?: app.thematic.character.Gift.NONE
     private val roaming = setOf(
         app.thematic.character.Gift.TELEPORT, app.thematic.character.Gift.ZOOM, app.thematic.character.Gift.TINY,
         app.thematic.character.Gift.QUAKE, app.thematic.character.Gift.COPIES, app.thematic.character.Gift.GIANT,
@@ -1981,6 +1986,27 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     /** Play a reaction now (bath, workout, too full, play…). */
+    /** Shows a learned move ([choreo] poses it) for [dur] seconds. */
+    fun performMove(p: Pet, id: String, dur: Float) {
+        touched(p)
+        p.moveId = id
+        p.setAct(Act.MOVE, dur)
+        p.kick(1.4f)
+    }
+
+    /** Shows one of the rare creatures' tricks on anyone; false if they can't right now (held, hanging, mid-air). */
+    fun performGift(p: Pet, g: app.thematic.character.Gift): Boolean {
+        if (g == app.thematic.character.Gift.NONE || p.mode != Mode.PERCH) return false
+        touched(p)
+        val before = p.nextGift
+        p.giftNow = g
+        useGift(p)
+        if (p.act != Act.GIFT) { p.giftNow = null; p.nextGift = before; return false }
+        // their own gift keeps its own timing
+        p.nextGift = before
+        return true
+    }
+
     fun perform(p: Pet, a: Act, dur: Float, prop: Prop = Prop.NONE) {
         touched(p)
         if (a == Act.GIFT && gift(p) != app.thematic.character.Gift.NONE) { useGift(p); return }
@@ -3323,6 +3349,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val at = p.actT
         when (p.act) {
             Act.IDLE -> {}
+            Act.MOVE -> choreo?.invoke(p, po, at)
             Act.SLEEP -> {
                 po.eyes = Eyes.CLOSED; po.mouth = if (sin(t * 1.5f) > 0.6f) Mouth.OPEN else Mouth.SMILE
                 po.squash += sin(t * 1.6f) * 0.04f; po.earDroop = 0.45f; po.blush = 0.5f
@@ -3848,6 +3875,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     fun puppet(p: Pet, dt: Float) {
         p.modeT += dt; p.actT += dt
         if (p.actDur > 0f && p.actT >= p.actDur) p.setAct(Act.IDLE, 0f)
+        if (p.giftNow != null && p.act != Act.GIFT) p.giftNow = null
         p.stance = p.perch
         val k = 180f; val damp = 11f
         p.squashV += (-k * p.squash - damp * p.squashV) * dt

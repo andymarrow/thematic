@@ -241,6 +241,7 @@ private fun MainTabs() {
                             "collect" -> CollectScreen()
                             "world" -> WorldScreen()
                             "care" -> CareScreen(onBrowse = { tab = "packs" })
+                            "mall" -> MacMallPage()
                             else -> SettingsScreen()
                         }
                     }
@@ -287,7 +288,7 @@ private fun SideBar(items: List<Tabs.Item>, selId: String, onSelect: (String) ->
 }
 
 /** Pages that lay themselves out across a Mac's wide window (see Wide.kt). */
-private val MAC_WIDE = setOf("tab-packs", "tab-squad", "tab-care", "tab-settings", "pack", "care")
+private val MAC_WIDE = setOf("tab-packs", "tab-squad", "tab-care", "tab-settings", "tab-mall", "pack", "care")
 
 /** A whole screen, named so the stress tests can find it and check it's solid and in place. */
 @Composable
@@ -349,6 +350,8 @@ object Tabs {
         Item("collect", "Collect", "🎁"),
         Item("world", "World", "🏘️"),
         Item("care", "Care", "🍪"),
+        // the Mall (clothes and moves) is the Mac's, for now
+        Item("mall", "Mall", "🛍️"),
         Item("settings", "Settings", "⚙️"),
-    )
+    ).filter { it.id != "mall" || IS_MAC }
 }

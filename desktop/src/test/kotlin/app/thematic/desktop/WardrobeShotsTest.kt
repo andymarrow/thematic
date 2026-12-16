@@ -18,6 +18,24 @@ class WardrobeShotsTest {
     private fun w(wear: Wear, c: Long, c2: Long = c) = Worn(wear, c.toInt(), c2.toInt())
 
     @Test
+    fun newPacks() {
+        val packs = listOf("nightcoders", "pixelstudio", "jobsquad", "greenthumbs").mapNotNull { Packs.byId(it) }
+        kotlin.test.assertEquals(4, packs.size, "the Mac's new packs are there")
+        val cell = 220
+        val s = Surface.makeRasterN32Premul(cell * 4, cell * packs.size)
+        val c = Canvas(s.canvas, s.width, s.height)
+        s.canvas.clear(0xFFF6F3EE.toInt())
+        packs.forEachIndexed { r, p ->
+            p.members.forEachIndexed { k, m ->
+                val bmp = Portrait.snap(m, cell, cell, fill = 0.7f, at = 0.4f, typeface = Fonts.fredoka)
+                c.drawBitmap(bmp, (k * cell).toFloat(), (r * cell).toFloat(), null)
+            }
+        }
+        File("build/screens").mkdirs()
+        File("build/screens/mall-packs.png").writeBytes(s.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG, 100)!!.bytes)
+    }
+
+    @Test
     fun newPiecesOnEveryone() {
         val ids = listOf("midnight.mochi", "bears.honey", "heroes.nova", "catcafe.biscuit", "goodboys.buddy", "chillclub.yuzu")
         val who = ids.mapNotNull { id -> Packs.member(id) ?: Packs.allMembers.firstOrNull { it.id.startsWith(id.substringBefore('.') + ".") } }

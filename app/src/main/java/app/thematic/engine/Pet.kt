@@ -47,6 +47,8 @@ enum class Act(val label: String) {
     // together with a friend
     KICK("Playing football"), STIR("Cooking"), TASTE("Tasting"), HUG("Hugging"), CHASE("Playing tag"),
     HIGHFIVE("High five"), CHAT("Chatting"), SULK("Sulking"), POUR("Making coffee"),
+    // a move learned in the Mac's Mall (the engine's [Engine.choreo] poses it)
+    MOVE("Showing off a move"),
 }
 
 class Pet(var member: Member, val index: Int) {
@@ -165,7 +167,11 @@ class Pet(var member: Member, val index: Int) {
     var floatD = 0f                  // how far the flight still has to go (px)
     var nextGift = 0.0               // engine clock: when the gift next shows
     var giftAlpha = 1f              // a blink fades the creature out and back
-    var giftStep = 0                 // one-off moments inside a gift (the bolt lands, the stars puff)
+    var giftStep = 0
+    /** A trick borrowed for one go (a rare move from the Mac's Mall), whatever its own gift is. */
+    var giftNow: app.thematic.character.Gift? = null
+    /** Which learned move [Act.MOVE] is showing. */
+    var moveId = ""                 // one-off moments inside a gift (the bolt lands, the stars puff)
     var giftScale = 1f               // Giant / Tiny: drawn this much bigger or smaller
     var giftDx = 0f; var giftDy = 0f // Teleport / Zoom / Tiny: drawn this far from where it really is (px)
     var teleDx = 0f                  // Teleport: where it pops up (px from where it lives)

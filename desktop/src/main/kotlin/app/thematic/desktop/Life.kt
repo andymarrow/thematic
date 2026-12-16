@@ -1,5 +1,7 @@
 package app.thematic.desktop
 
+import app.thematic.mall.doMove
+
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Typeface
@@ -62,6 +64,26 @@ class Life(
         engine.config = Engine.Config(scale = 1.5f, inApps = InApps.FOLLOW, atHome = AtHome.SPOTS, roomy = true)
         // a soft sound when you poke, pick up, fling, catch or love one (nothing plays until the sounds have loaded)
         engine.onCue = { p, cue, strength -> MacSound.cue(p, cue, strength) }
+        // moves learned in the Mall
+        engine.choreo = app.thematic.mall.Choreo(engine)::pose
+    }
+
+    // now and then someone shows off a move they learned in the Mall (only while you're about)
+    private var showT = 70f + kotlin.random.Random.nextFloat() * 60f
+
+    private fun showOff(dt: Float) {
+        showT -= dt
+        if (showT > 0f) return
+        showT = 100f + kotlin.random.Random.nextFloat() * 140f
+        if (idle() > 120.0) return
+        val moves = app.thematic.mall.Closet.learned.mapNotNull { app.thematic.mall.Catalog.move(it) }.filter { app.thematic.mall.Closet.open(it) }
+        if (moves.isEmpty()) return
+        val who = engine.pets.filter {
+            it.mode == Mode.PERCH && it.act == Act.IDLE && it.stayFor <= 0f && it.vis >= 0.99f && !it.travel &&
+                it.stance == app.thematic.engine.Perch.SIT && it.meet == null
+        }
+        val p = who.randomOrNull() ?: return
+        engine.doMove(p, moves.random())
     }
 
     /** Tucked away for a while (from the menu). */
@@ -160,7 +182,7 @@ class Life(
             while (left > 1e-4f) { val s = min(left, CALM_STEP); engine.step(s); left -= s; if (engine.isBusy()) break }
         }
         notice(dt)
-        if (!world.hideAll) play.step(dt, desk, cx, cy)
+        if (!world.hideAll) { play.step(dt, desk, cx, cy); showOff(dt) }
         val busy = engine.isBusy()
         val fps = when {
             busy -> 60f

@@ -127,20 +127,22 @@ private fun Den(items: List<Tabs.Item>, selId: String, onSelect: (String) -> Uni
             horizontalArrangement = Arrangement.spacedBy(TAB_GAP), verticalAlignment = Alignment.Bottom,
         ) {
             items.forEachIndexed { i, item ->
-                DenTab(item, i == sel, tabColor(i), Modifier.weight(1f)) { onSelect(item.id); rig.cheer(i, density.density) }
+                DenTab(item, i == sel, tabColor(item.id, i), Modifier.weight(1f)) { onSelect(item.id); rig.cheer(i, density.density) }
             }
         }
     }
 }
 
 /** Each tab its own flat colour from the look; the open one is the page's own colour. */
-private fun tabColor(i: Int): Color = when (i % 6) {
-    0 -> Ink.sun
-    1 -> Ink.peach
-    2 -> Ink.lilac
-    3 -> Ink.mint
-    4 -> Ink.sky
-    else -> Ink.paper
+private fun tabColor(id: String, i: Int): Color = when (id) {
+    "packs" -> Ink.sun
+    "squad" -> Ink.peach
+    "collect" -> Ink.lilac
+    "world" -> Ink.mint
+    "care" -> Ink.sky
+    "mall" -> Ink.berry.copy(alpha = 1f)
+    "settings" -> Ink.paper
+    else -> when (i % 5) { 0 -> Ink.sun; 1 -> Ink.peach; 2 -> Ink.lilac; 3 -> Ink.mint; else -> Ink.sky }
 }
 
 private fun inkOn(c: Color): Color = if (c.luminance() > 0.45f) Color(0xFF1C1724) else Color.White

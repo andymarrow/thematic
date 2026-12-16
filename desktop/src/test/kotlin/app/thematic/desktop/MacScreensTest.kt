@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.test.DesktopComposeUiTest
 import app.thematic.core.SquadSlot
@@ -75,6 +77,33 @@ class MacScreensTest {
         }
         // one friend's care page
         if (tapLabel("Care")) { mainClock.advanceTimeBy(600); val first = Store.settings.value.squad.firstOrNull()?.member?.name; if (first != null && tapText(first)) shot("17-care-detail") }
+    }
+
+    @Test
+    fun mall() = runDesktopComposeUiTest(1180, 820) {
+        Store.init(MacContext)
+        app.thematic.mall.Closet.load()
+        val starter = Life.starterSquad()
+        Store.update { s -> s.copy(onboarded = true, themePicked = true, live = true, squad = starter.map { SquadSlot(it.id, it.spot) }) }
+        mainClock.autoAdvance = false
+        setContent { MacHost { ThematicTheme { App() } } }
+        mainClock.advanceTimeBy(600)
+        if (!tapLabel("Mall")) return@runDesktopComposeUiTest
+        // the tiles' little pictures are drawn in the background
+        repeat(6) { mainClock.advanceTimeBy(400); Thread.sleep(700) }
+        shot("18-mall")
+        onNodeWithTag("piece-bucket").performClick()
+        repeat(3) { mainClock.advanceTimeBy(300); Thread.sleep(300) }
+        shot("19-mall-try")
+        onNodeWithTag("mall-wear").performClick()
+        mainClock.advanceTimeBy(400)
+        println("mall: worn ${app.thematic.mall.Closet.worn}")
+        // find a move by name, then pick it: they do it on the stage
+        onNodeWithTag("mall-search").performTextInput("flip")
+        mainClock.advanceTimeBy(400)
+        onNodeWithTag("move-backflip").performClick()
+        mainClock.advanceTimeBy(700)
+        shot("20-mall-move")
     }
 
     @Test
