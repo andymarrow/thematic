@@ -1,11 +1,14 @@
-# Builds Floofs for Mac on GitHub's Macs, one for Apple silicon and one for Intel (which Apple silicon Macs
-# also run, through Rosetta), and keeps each disk image as an artifact of the run. Runs on every push that
+# Builds Floofs for Mac on GitHub's Macs, one for Apple silicon and one for Intel, keeps each disk image as an
+# artifact of the run, then puts both into one installer (Floofs.pkg) that picks the right one for the Mac it
+# runs on and installs it into Applications: that file is the website's Mac download. Runs on every push that
 # touches the Mac app or the phone code it is built from, or from the Actions tab.
 name: Mac
 
 on:
   workflow_dispatch:
   push:
+    # branches only: a tag made for a download page release doesn't build again
+    branches: ["**"]
     paths:
       # the Mac app is built from its own code and the phone app's code and fonts
       - "desktop/**"
@@ -136,3 +139,97 @@ jobs:
           name: mac-screens-${{ matrix.chip }}
           path: desktop/build/screens
           retention-days: 7
+
+  # One installer for every Mac. Opening it needs no Terminal: macOS asks once (System Settings, Privacy &
+  # Security, Open Anyway) because there is no Apple developer account yet, then Installer puts Floofs into
+  # Applications, where Launchpad and Spotlight find it, and opens it.
+  installer:
+    needs: dmg
+    if: ${{ !cancelled() }}
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # the Apple-silicon build from GitHub's Apple-silicon Mac, or else the copy made on the Intel Mac
+      - uses: actions/download-artifact@v4
+        id: native
+        continue-on-error: true
+        with:
+          name: Floofs-mac-apple-silicon
+          path: in/apple
+      - uses: actions/download-artifact@v4
+        if: steps.native.outcome != 'success'
+        with:
+          name: Floofs-mac-apple-silicon-made-on-intel
+          path: in/apple
+      - uses: actions/download-artifact@v4
+        with:
+          name: Floofs-mac-intel
+          path: in/intel
+
+      - name: Make Floofs.pkg
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^val macVersion = "\(.*\)"/\1/p' desktop/build.gradle.kts)
+          echo "version $V"
+          for chip in apple intel; do
+            dmg=$(ls in/$chip/*.dmg)
+            mnt="$RUNNER_TEMP/m-$chip"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+            mkdir -p "root-$chip"
+            ditto "$mnt/Floofs.app" "root-$chip/Floofs.app"
+            hdiutil detach "$mnt"
+            codesign --verify --deep --verbose=2 "root-$chip/Floofs.app"
+            echo "$chip: $(lipo -archs root-$chip/Floofs.app/Contents/MacOS/Floofs)"
+            # installed exactly in Applications, never "updated" wherever another copy happens to be
+            pkgbuild --analyze --root "root-$chip" "comp-$chip.plist"
+            plutil -replace 0.BundleIsRelocatable -bool NO "comp-$chip.plist"
+            pkgbuild --root "root-$chip" --component-plist "comp-$chip.plist" --install-location /Applications \
+              --scripts desktop/installer/scripts --identifier "app.thematic.mac.$chip" --version "$V" "floofs-$chip.pkg"
+          done
+          [ "$(lipo -archs root-apple/Floofs.app/Contents/MacOS/Floofs)" = arm64 ]
+          [ "$(lipo -archs root-intel/Floofs.app/Contents/MacOS/Floofs)" = x86_64 ]
+          sed -e "s/@VERSION@/$V/g" -e "s/@APPLE_KB@/$(du -sk root-apple | cut -f1)/" -e "s/@INTEL_KB@/$(du -sk root-intel | cut -f1)/" \
+            desktop/installer/distribution.xml > distribution.xml
+          productbuild --distribution distribution.xml --package-path . Floofs.pkg
+          ls -la floofs-*.pkg Floofs.pkg
+          shasum -a 256 Floofs.pkg | tee Floofs.pkg.sha256
+
+      - name: Install it here and check
+        run: |
+          set -euo pipefail
+          sudo installer -pkg Floofs.pkg -target /
+          APP=/Applications/Floofs.app
+          [ "$(lipo -archs $APP/Contents/MacOS/Floofs)" = x86_64 ]
+          codesign --verify --deep --verbose=2 "$APP"
+          codesign -d -r- "$APP" 2>&1 | grep 'identifier "app.thematic.mac"'
+          if xattr -r "$APP" | grep -q com.apple.quarantine; then echo "download mark left"; exit 1; fi
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist"
+          pkgutil --pkgs | grep app.thematic.mac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Floofs-mac-installer
+          path: |
+            Floofs.pkg
+            Floofs.pkg.sha256
+          retention-days: 30
+
+  # The same installer on an Apple-silicon Mac must pick the Apple-silicon app.
+  installer-check-apple-silicon:
+    needs: installer
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Floofs-mac-installer
+      - name: Install it here and check
+        run: |
+          set -euo pipefail
+          sudo installer -pkg Floofs.pkg -target /
+          APP=/Applications/Floofs.app
+          [ "$(lipo -archs $APP/Contents/MacOS/Floofs)" = arm64 ]
+          codesign --verify --deep --verbose=2 "$APP"
+          if xattr -r "$APP" | grep -q com.apple.quarantine; then echo "download mark left"; exit 1; fi

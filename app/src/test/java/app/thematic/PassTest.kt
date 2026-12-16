@@ -99,6 +99,10 @@ class PassTest {
         Pass.look(force = true)
         assertTrue(Pass.selling); assertFalse(Pass.has); assertNull("this is the newest", Pass.newer)
         assertFalse(Pass.packOpen("chillclub"))
+        // a newer Mac app is out: the phone doesn't care
+        shop = """{"selling":true,"version":"${BuildConfig.VERSION_NAME}","code":${BuildConfig.VERSION_CODE},"mac":{"version":"9.9.9","code":999999}}"""
+        Pass.look(force = true)
+        assertNull("the Mac's line is the Mac's", Pass.newer)
         // a newer app is out
         shop = """{"selling":true,"version":"9.9.9","code":${BuildConfig.VERSION_CODE + 1}}"""
         Pass.look(force = true)

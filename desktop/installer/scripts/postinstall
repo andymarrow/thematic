@@ -1,0 +1,10 @@
+#!/bin/sh
+# Nothing installed here should carry a download mark, so Floofs opens like any other app.
+xattr -dr com.apple.quarantine "/Applications/Floofs.app" 2>/dev/null
+# Open Floofs for the person who installed it (not when installed from the command line).
+[ "$COMMAND_LINE_INSTALL" = "1" ] && exit 0
+user=$(stat -f%Su /dev/console)
+if [ -n "$user" ] && [ "$user" != "root" ] && [ "$user" != "loginwindow" ]; then
+  launchctl asuser "$(id -u "$user")" sudo -u "$user" /usr/bin/open "/Applications/Floofs.app" >/dev/null 2>&1 || true
+fi
+exit 0

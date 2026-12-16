@@ -14,6 +14,7 @@ import app.thematic.character.Wilds
 import app.thematic.core.Settings
 import app.thematic.core.Store
 import app.thematic.engine.Engine
+import app.thematic.ui.IS_MAC
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -63,6 +64,9 @@ object Pass {
     private var checkedAt = 0L
     private var lookedAt = 0L
 
+    private val NEWER = if (IS_MAC) "macNewer" else "newer"
+    private val NEWER_CODE = if (IS_MAC) "macNewerCode" else "newerCode"
+
     /** Where the website says whether the pass is on sale and which app version is the latest. */
     var shopUrl = "$SITE/app.json"
 
@@ -78,7 +82,7 @@ object Pass {
         on = mine && p.getBoolean("on", false)
         admin = mine && p.getBoolean("admin", false)
         selling = p.getBoolean("selling", false)
-        newer = p.getString("newer", null)?.takeIf { p.getInt("newerCode", 0) > BuildConfig.VERSION_CODE }
+        newer = p.getString(NEWER, null)?.takeIf { p.getInt(NEWER_CODE, 0) > BuildConfig.VERSION_CODE }
     }
 
     /**
@@ -99,11 +103,13 @@ object Pass {
                 } finally { c.disconnect() }
             }.getOrNull()
         } ?: run { lookedAt = now - 11 * 3600_000L; return }   // try again in an hour
-        val code = j.optInt("code", 0)
-        val name = j.optString("version").takeIf { it.isNotBlank() && code > BuildConfig.VERSION_CODE }
+        // the Mac has its own line in the note: "mac": { "version", "code" }
+        val app = if (IS_MAC) j.optJSONObject("mac") ?: JSONObject() else j
+        val code = app.optInt("code", 0)
+        val name = app.optString("version").takeIf { it.isNotBlank() && code > BuildConfig.VERSION_CODE }
         selling = j.optBoolean("selling", false)
         newer = name
-        sp?.edit()?.putBoolean("selling", selling)?.putString("newer", name)?.putInt("newerCode", code)?.apply()
+        sp?.edit()?.putBoolean("selling", selling)?.putString(NEWER, name)?.putInt(NEWER_CODE, code)?.apply()
     }
 
     /** Asks the server. Returns whether the pass is on; a failure leaves things as they were. */

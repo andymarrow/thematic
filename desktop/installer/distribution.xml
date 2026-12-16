@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Floofs installer: one file for every Mac. It holds the app twice, for Apple chips and for Intel,
+     and puts the one this Mac needs into Applications. @VERSION@ and the @*_KB@ sizes are filled in by mac.yml. -->
+<installer-gui-script minSpecVersion="2">
+    <title>Floofs</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="11.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <script><![CDATA[
+function appleChip() { return system.sysctl('hw.optional.arm64') == 1; }
+]]></script>
+    <choices-outline>
+        <line choice="apple"/>
+        <line choice="intel"/>
+    </choices-outline>
+    <choice id="apple" title="Floofs" visible="false" start_selected="appleChip()" selected="appleChip()" enabled="appleChip()">
+        <pkg-ref id="app.thematic.mac.apple"/>
+    </choice>
+    <choice id="intel" title="Floofs" visible="false" start_selected="!appleChip()" selected="!appleChip()" enabled="!appleChip()">
+        <pkg-ref id="app.thematic.mac.intel"/>
+    </choice>
+    <pkg-ref id="app.thematic.mac.apple" version="@VERSION@" installKBytes="@APPLE_KB@" onConclusion="none">floofs-apple.pkg</pkg-ref>
+    <pkg-ref id="app.thematic.mac.intel" version="@VERSION@" installKBytes="@INTEL_KB@" onConclusion="none">floofs-intel.pkg</pkg-ref>
+    <!-- an open Floofs is asked to close first -->
+    <pkg-ref id="app.thematic.mac.apple">
+        <must-close><app id="app.thematic.mac"/></must-close>
+    </pkg-ref>
+    <pkg-ref id="app.thematic.mac.intel">
+        <must-close><app id="app.thematic.mac"/></must-close>
+    </pkg-ref>
+</installer-gui-script>

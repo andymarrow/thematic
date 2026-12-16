@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start clean: a Floofs dragged into Applications by hand (and the download mark it may carry) goes first.
+# Accessibility stays allowed: macOS knows Floofs by its name, not by the copy.
+rm -rf "/Applications/Floofs.app"
+exit 0
