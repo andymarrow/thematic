@@ -110,7 +110,10 @@ class MacScreensTest {
     // a tall window, so the sounds are on screen without scrolling (a scroll waits for the den's floofs to sit still)
     fun soundSettings() = runDesktopComposeUiTest(1180, 1500) {
         Store.init(MacContext)
+        // nobody has chosen yet: no sounds
+        MacContext.getSharedPreferences("floofs_mac", 0).edit().remove("sound_mode").commit()
         MacPrefs.load()
+        kotlin.test.assertEquals(Sounds.OFF, MacPrefs.sounds)
         val starter = Life.starterSquad()
         Store.update { s -> s.copy(onboarded = true, themePicked = true, live = true, squad = starter.map { SquadSlot(it.id, it.spot) }) }
         mainClock.autoAdvance = false

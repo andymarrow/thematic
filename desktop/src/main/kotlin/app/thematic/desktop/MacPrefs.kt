@@ -5,14 +5,15 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** When the floofs make their little sounds: never, only when you play with them, or also now and then by themselves. */
+/** When the floofs make their little sounds: never (until you choose otherwise), only when you play, or also by themselves. */
 enum class Sounds(val title: String) { OFF("Off"), PLAY("When I play"), ALL("All sounds") }
 
 /** Settings only the Mac has, kept apart from the phone's ("floofs_mac"). */
 object MacPrefs {
     private val sp by lazy { MacContext.getSharedPreferences("floofs_mac", 0) }
 
-    var sounds by mutableStateOf(Sounds.ALL)
+    /** Off until someone turns them on in Settings. */
+    var sounds by mutableStateOf(Sounds.OFF)
         private set
 
     /** 0..1. */
@@ -20,12 +21,8 @@ object MacPrefs {
         private set
 
     fun load() {
-        sounds = when {
-            sp.contains("sound_mode") -> Sounds.entries.getOrNull(sp.getInt("sound_mode", Sounds.ALL.ordinal)) ?: Sounds.ALL
-            // 1.1.0 had one switch
-            !sp.getBoolean("sounds", true) -> Sounds.OFF
-            else -> Sounds.ALL
-        }
+        // only a choice someone made in Settings turns them on
+        sounds = Sounds.entries.getOrNull(sp.getInt("sound_mode", Sounds.OFF.ordinal)) ?: Sounds.OFF
         volume = sp.getFloat("sound_volume", 0.8f).coerceIn(0f, 1f)
         apply()
     }

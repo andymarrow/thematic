@@ -21,10 +21,10 @@ import kotlin.random.Random
  * Settings: off, only when you play, or all; and how loud.
  */
 object MacSound {
-    /** On unless switched off in Settings. */
-    @Volatile var on = true
+    /** Off until turned on in Settings. */
+    @Volatile var on = false
     /** The ones that come by themselves too (Settings: "All sounds"). */
-    @Volatile var byThemselves = true
+    @Volatile var byThemselves = false
     /** 0..1, on top of the files' own (already quiet) level. */
     @Volatile var volume = 0.8f
 
