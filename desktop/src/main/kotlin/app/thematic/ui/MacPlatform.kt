@@ -1,6 +1,14 @@
 package app.thematic.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.savedstate.read
 
 /** The drawing code's canvas, from a Compose canvas (on the Mac, the Skia canvas Compose draws with). */
@@ -15,8 +23,34 @@ const val IS_MAC = true
 /** The words for this device: the Mac's. */
 fun onMac(@Suppress("UNUSED_PARAMETER") phone: String, mac: String): String = mac
 
-/** The Mac's own switches: little sounds when you play with them. */
+/** The Mac's own settings: their little sounds (off, only when you play, or all) and how loud. */
 @androidx.compose.runtime.Composable
 fun MacToggles() {
-    ToggleRow("🔈", "Little sounds", app.thematic.desktop.MacPrefs.sounds) { v -> app.thematic.desktop.MacPrefs.switchSounds(v) }
+    val prefs = app.thematic.desktop.MacPrefs
+    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(top = 8.dp).testTag("mac-sounds")) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(if (prefs.sounds == app.thematic.desktop.Sounds.OFF) "🔇" else "🔈", style = Type.body); SpacerW(10.dp)
+            Text("Sounds", style = Type.body, color = Ink.ink)
+        }
+        SpacerH(8.dp)
+        androidx.compose.foundation.layout.Row(
+            androidx.compose.ui.Modifier.fillMaxWidth().clip(Shapes.pill).background(Ink.cream).padding(4.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+        ) {
+            for (s in app.thematic.desktop.Sounds.entries) {
+                val on = s == prefs.sounds
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier.weight(1f).height(40.dp).clip(Shapes.pill).background(if (on) Ink.ink else Ink.cream)
+                        .squishy { prefs.pickSounds(s) }.testTag("sounds-${s.name.lowercase()}"),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) { Text(s.title, style = Type.button, color = if (on) Ink.onInk else Ink.soft) }
+            }
+        }
+        if (prefs.sounds != app.thematic.desktop.Sounds.OFF) {
+            androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.padding(top = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("🔉", style = Type.body)
+                FlatSlider(prefs.volume, androidx.compose.ui.Modifier.weight(1f), name = "Volume", onDone = { prefs.setVolume(prefs.volume, true) }) { v -> prefs.setVolume(v, false) }
+            }
+        }
+    }
 }

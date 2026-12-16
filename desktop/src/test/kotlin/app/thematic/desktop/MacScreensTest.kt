@@ -107,6 +107,27 @@ class MacScreensTest {
     }
 
     @Test
+    // a tall window, so the sounds are on screen without scrolling (a scroll waits for the den's floofs to sit still)
+    fun soundSettings() = runDesktopComposeUiTest(1180, 1500) {
+        Store.init(MacContext)
+        MacPrefs.load()
+        val starter = Life.starterSquad()
+        Store.update { s -> s.copy(onboarded = true, themePicked = true, live = true, squad = starter.map { SquadSlot(it.id, it.spot) }) }
+        mainClock.autoAdvance = false
+        setContent { MacHost { ThematicTheme { App() } } }
+        mainClock.advanceTimeBy(600)
+        if (!tapLabel("Settings")) return@runDesktopComposeUiTest
+        mainClock.advanceTimeBy(600)
+        onNodeWithTag("sounds-play").performClick()
+        mainClock.advanceTimeBy(400)
+        kotlin.test.assertEquals(Sounds.PLAY, MacPrefs.sounds)
+        shot("21-settings-sounds")
+        onNodeWithTag("sounds-all").performClick()
+        mainClock.advanceTimeBy(200)
+        kotlin.test.assertEquals(Sounds.ALL, MacPrefs.sounds)
+    }
+
+    @Test
     fun packPage() = runDesktopComposeUiTest(1180, 820) {
         Store.init(MacContext)
         Store.update { s -> s.copy(onboarded = true, themePicked = true) }

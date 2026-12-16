@@ -14,13 +14,17 @@ import kotlin.math.log10
 import kotlin.random.Random
 
 /**
- * The floofs' little sounds on a Mac. They only ever answer your own hand (a poke, a pick-up, a fling and its landing,
- * petting, a double-click hop, a trick or new clothes in the Mall), stay short and quiet, and change pitch a touch
- * each time so they never sound like a machine. Settings has a switch; nothing plays while it's off.
+ * The floofs' little sounds on a Mac. Most answer your own hand (a poke, a pick-up, a fling and its landing, petting,
+ * a double-click hop, a trick or new clothes in the Mall); a few, softer and rare, come by themselves (a big jump
+ * landing, a move they show off, hello when you come back), never while you type, and never while you're away.
+ * All stay short and quiet, and change pitch a touch each time so they never sound like a machine.
+ * Settings: off, only when you play, or all; and how loud.
  */
 object MacSound {
     /** On unless switched off in Settings. */
     @Volatile var on = true
+    /** The ones that come by themselves too (Settings: "All sounds"). */
+    @Volatile var byThemselves = true
     /** 0..1, on top of the files' own (already quiet) level. */
     @Volatile var volume = 0.8f
 
@@ -34,6 +38,15 @@ object MacSound {
     private var ri = 0
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "floofs-sound").apply { isDaemon = true } }
     @Volatile private var ready = false
+    /** When you last had a hand on each floof: the landing that follows is yours. */
+    private val handledAt = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Pet, Long>())
+    @Volatile private var lastOwn = 0L
+
+    /** You just let go of [p] (or flung it). */
+    fun handled(p: Pet) { handledAt[p] = System.currentTimeMillis() }
+
+    /** A sound that comes by itself, softer than one you cause, and only now and then. */
+    fun byItself(name: String, strength: Float, pitch: Float = 1f) = play(name, strength * 0.6f, pitch, own = true)
 
     /** Loads the sounds in the background; until then (or if the Mac has no audio) nothing plays. */
     fun init() {
@@ -54,9 +67,13 @@ object MacSound {
     fun cue(p: Pet, cue: Cue, strength: Float) {
         when (cue) {
             Cue.POKE -> play(if (Random.nextFloat() < 0.6f) "poke" else "poke2", strength, bigness(p))
-            Cue.GRAB -> play("grab", strength, bigness(p))
-            Cue.FLING -> play("fling", strength)
-            Cue.LAND -> play("land", strength, bigness(p) * 0.92f, gap = 140)
+            Cue.GRAB -> { handled(p); play("grab", strength, bigness(p)) }
+            Cue.FLING -> { handled(p); play("fling", strength) }
+            Cue.LAND -> {
+                val yours = System.currentTimeMillis() - (handledAt[p] ?: 0L) < 4000L
+                if (yours) play("land", strength, bigness(p) * 0.92f, gap = 140)
+                else if (strength >= 0.5f) byItself("land", strength, bigness(p) * 0.92f)
+            }
             Cue.LOVE -> {
                 play("love", strength)
                 // a cat that's loved sometimes says so, quietly
@@ -72,9 +89,15 @@ object MacSound {
     private fun bigness(p: Pet): Float = (1.08f - (p.size / (p.homeSize.takeIf { it > 0f } ?: p.size) - 1f) * 0.12f).coerceIn(0.9f, 1.1f)
 
     /** One sound, at a strength 0..1, slightly re-pitched; never the same one twice within [gap] ms, never more than 8 a second. */
-    fun play(name: String, strength: Float = 1f, pitch: Float = 1f, gap: Int = 90, delay: Int = 0) {
+    fun play(name: String, strength: Float = 1f, pitch: Float = 1f, gap: Int = 90, delay: Int = 0, own: Boolean = false) {
         if (!on || !ready || volume <= 0f) return
         val now = System.currentTimeMillis()
+        if (own) {
+            // by themselves: at most one every 40 seconds, never while you type, never to an empty room
+            if (!byThemselves || now - lastOwn < 40_000L) return
+            if (MacScreen.sinceKey() < 2.5 || MacScreen.sinceInput() > 120.0) return
+            lastOwn = now
+        }
         if (now - (last[name] ?: 0L) < gap) return
         if (now - recent[ri] < 1000L) return
         last[name] = now; recent[ri] = now; ri = (ri + 1) % recent.size

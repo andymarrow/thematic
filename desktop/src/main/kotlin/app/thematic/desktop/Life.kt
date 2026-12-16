@@ -83,7 +83,8 @@ class Life(
                 it.stance == app.thematic.engine.Perch.SIT && it.meet == null
         }
         val p = who.randomOrNull() ?: return
-        engine.doMove(p, moves.random())
+        val m = moves.random()
+        if (engine.doMove(p, m)) MacSound.byItself(if (m.shelf == app.thematic.mall.Shelf.TRICKS || m.shelf == app.thematic.mall.Shelf.RARE) "sparkle" else "hop", 0.8f)
     }
 
     /** Tucked away for a while (from the menu). */
@@ -221,7 +222,7 @@ class Life(
     fun petAt(x: Float, y: Float): Pet? = engine.petAt(x, y)
     fun pickUp(p: Pet, x: Float, y: Float) = engine.pickUp(p, x, y)
     fun dragTo(p: Pet, x: Float, y: Float) = engine.dragTo(p, x, y)
-    fun release(p: Pet, vx: Float, vy: Float) = engine.release(p, vx, vy)
+    fun release(p: Pet, vx: Float, vy: Float) { MacSound.handled(p); engine.release(p, vx, vy) }
     fun tap(p: Pet) = engine.tap(p)
     fun doubleTap(p: Pet) = engine.doubleTap(p)
 

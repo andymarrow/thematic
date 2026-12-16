@@ -65,6 +65,9 @@ jobs:
       - name: Sign for this Mac only (no Apple account yet) and make the disk image
         run: |
           APP=desktop/build/compose/binaries/main/app/Floofs.app
+          # the Mac parts inside the jars first: an Apple-silicon Mac won't load them unsigned
+          bash desktop/installer/sign-jar-natives.sh "$APP"
+          bash desktop/installer/check-jar-natives.sh "$APP"
           codesign --force --deep --sign - "$APP"
           # macOS remembers Accessibility by this rule: the app's identifier, the same for every build
           codesign --force --sign - --requirements '=designated => identifier "app.thematic.mac"' "$APP"
@@ -118,6 +121,9 @@ jobs:
           cat machos.txt
           if grep -v 'arm64' machos.txt; then echo "Intel-only files left"; exit 1; fi
           lipo -archs "$OUT/Contents/MacOS/Floofs"
+          # signed again here and checked: without this, 1.1.0's copy couldn't reach macOS at all (no floofs on screen)
+          bash desktop/installer/sign-jar-natives.sh "$OUT"
+          bash desktop/installer/check-jar-natives.sh "$OUT"
           codesign --force --deep --sign - "$OUT"
           codesign --force --sign - --requirements '=designated => identifier "app.thematic.mac"' "$OUT"
           codesign --verify --deep --verbose=2 "$OUT"
@@ -181,6 +187,7 @@ jobs:
             ditto "$mnt/Floofs.app" "root-$chip/Floofs.app"
             hdiutil detach "$mnt"
             codesign --verify --deep --verbose=2 "root-$chip/Floofs.app"
+            bash desktop/installer/check-jar-natives.sh "root-$chip/Floofs.app"
             echo "$chip: $(lipo -archs root-$chip/Floofs.app/Contents/MacOS/Floofs)"
             # installed exactly in Applications, never "updated" wherever another copy happens to be
             pkgbuild --analyze --root "root-$chip" "comp-$chip.plist"
@@ -208,6 +215,33 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist"
           pkgutil --pkgs | grep app.thematic.mac
 
+      # the real test: open it like a person would and wait for the floofs' see-through layer to come up
+      - name: Open it and see the floofs come out
+        continue-on-error: true
+        run: |
+          set -u
+          rm -f ~/Library/Logs/Floofs.log
+          open /Applications/Floofs.app
+          ok=0
+          for i in $(seq 1 60); do
+            if grep -q "overlay covers the screen" ~/Library/Logs/Floofs.log 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          sleep 4
+          mkdir -p launch && screencapture -x launch/screen-intel.png || true
+          cp ~/Library/Logs/Floofs.log launch/Floofs-intel.log 2>/dev/null || echo "no log" > launch/Floofs-intel.log
+          tail -n 80 launch/Floofs-intel.log
+          osascript -e 'quit app "Floofs"' || true
+          sleep 2; pkill -f 'Floofs.app/Contents/MacOS/Floofs' || true
+          if [ $ok = 1 ]; then echo "The floofs' layer came up"; else echo "::error::The floofs' layer never came up on intel"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-intel
+          path: launch
+          retention-days: 14
+
       - uses: actions/upload-artifact@v4
         with:
           name: Floofs-mac-installer
@@ -233,3 +267,67 @@ jobs:
           [ "$(lipo -archs $APP/Contents/MacOS/Floofs)" = arm64 ]
           codesign --verify --deep --verbose=2 "$APP"
           if xattr -r "$APP" | grep -q com.apple.quarantine; then echo "download mark left"; exit 1; fi
+
+      # the real test: open it like a person would and wait for the floofs' see-through layer to come up
+      - name: Open it and see the floofs come out
+        continue-on-error: true
+        run: |
+          set -u
+          rm -f ~/Library/Logs/Floofs.log
+          open /Applications/Floofs.app
+          ok=0
+          for i in $(seq 1 60); do
+            if grep -q "overlay covers the screen" ~/Library/Logs/Floofs.log 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          sleep 4
+          mkdir -p launch && screencapture -x launch/screen-apple.png || true
+          cp ~/Library/Logs/Floofs.log launch/Floofs-apple.log 2>/dev/null || echo "no log" > launch/Floofs-apple.log
+          tail -n 80 launch/Floofs-apple.log
+          osascript -e 'quit app "Floofs"' || true
+          sleep 2; pkill -f 'Floofs.app/Contents/MacOS/Floofs' || true
+          if [ $ok = 1 ]; then echo "The floofs' layer came up"; else echo "::error::The floofs' layer never came up on apple"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-apple
+          path: launch
+          retention-days: 14
+
+      # the copy put together on the Intel Mac, opened the same way, to compare with the one built here
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: Floofs-mac-apple-silicon-made-on-intel
+          path: copy
+      - name: Open the copy made on the Intel Mac
+        continue-on-error: true
+        run: |
+          set -u
+          [ -n "$(ls copy/*.dmg 2>/dev/null)" ] || { echo "no copy this time"; exit 0; }
+          osascript -e 'quit app "Floofs"' || true; pkill -f 'Floofs.app/Contents/MacOS/Floofs' || true
+          sudo rm -rf /Applications/Floofs.app
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/copy" copy/*.dmg
+          sudo ditto "$RUNNER_TEMP/copy/Floofs.app" /Applications/Floofs.app
+          hdiutil detach "$RUNNER_TEMP/copy"
+          rm -f ~/Library/Logs/Floofs.log
+          open /Applications/Floofs.app
+          ok=0
+          for i in $(seq 1 60); do
+            if grep -q "overlay covers the screen" ~/Library/Logs/Floofs.log 2>/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          sleep 4
+          mkdir -p launch-copy && screencapture -x launch-copy/screen-copy.png || true
+          cp ~/Library/Logs/Floofs.log launch-copy/Floofs-copy.log 2>/dev/null || echo "no log" > launch-copy/Floofs-copy.log
+          tail -n 80 launch-copy/Floofs-copy.log
+          osascript -e 'quit app "Floofs"' || true
+          if [ $ok = 1 ]; then echo "The copy's layer came up"; else echo "::error::The copy made on the Intel Mac never brought the floofs' layer up"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-apple-copy
+          path: launch-copy
+          retention-days: 14

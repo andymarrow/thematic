@@ -74,7 +74,7 @@ private const val UI_ZOOM = 1.1f
 fun main() {
     System.setProperty("apple.awt.enableTemplateImages", "true")
     System.setProperty("apple.awt.application.name", "Floofs")
-    Log.w("start macOS ${System.getProperty("os.version")} java ${System.getProperty("java.version")}")
+    Log.w("start Floofs ${app.thematic.BuildConfig.VERSION_NAME} on macOS ${System.getProperty("os.version")} (${System.getProperty("os.arch")}) java ${System.getProperty("java.version")}")
     Thread.setDefaultUncaughtExceptionHandler { _, e -> Log.w("crash: ${e.stackTraceToString().take(4000)}") }
     Floofs.start()
     application { FloofsApp() }
@@ -107,7 +107,15 @@ object Floofs {
         runCatching { app.thematic.core.Diag.attach(ctx.filesDir, "mac-" + app.thematic.BuildConfig.VERSION_NAME) }
         Store.serviceRunning.value = true
         // "accessibility" when macOS lets them see the Dock and menu bar, "overlay" (still out, on the windows) otherwise
-        scope.launch { while (true) { Store.overlayMode.value = if (MacScreen.trusted()) "accessibility" else "overlay"; delay(2000) } }
+        scope.launch {
+            while (true) {
+                val ok = MacScreen.trusted()
+                Store.overlayMode.value = if (ok) "accessibility" else "overlay"
+                // switched on for an earlier version but not this one: macOS wants it switched on again, so ask once
+                if (MacPrefs.accessAfterUpdate(ok)) MacScreen.askForAccess(open = false)
+                delay(2000)
+            }
+        }
         Themes.current = Themes.of(Store.settings.value.theme)
         scope.launch { Store.settings.collect { s -> val t = Themes.of(s.theme); if (t !== Themes.current) Themes.current = t } }
         scope.launch { runCatching { Pass.look(); Pass.refreshIfStale(); app.thematic.net.Insights.opened() } }
@@ -293,9 +301,14 @@ private fun Overlay() {
             if (!isMac) return@LaunchedEffect
             val handle = AppKit.awtHandle(window)
             Log.w("overlay: java handle ${if (handle != 0L) "read" else "missing"}")
-            repeat(40) {
-                delay(150)
-                AppKit.makeOverlay(OVERLAY, handle)
+            // quickly at first; then, if macOS is slow to hand the window over (a first start after installing,
+            // say), keep looking every few seconds rather than leaving the floofs out of sight for good
+            var tries = 0
+            while (isActive) {
+                tries++
+                delay(if (tries <= 40) 150L else 3000L)
+                if (tries == 41) Log.w("overlay: not found yet, still looking")
+                AppKit.makeOverlay(OVERLAY, if (handle != 0L) handle else AppKit.awtHandle(window))
                 delay(100)
                 if (AppKit.ready(OVERLAY)) {
                     state.position = WindowPosition(d.box.l.dp, d.box.t.dp)
@@ -303,11 +316,10 @@ private fun Overlay() {
                     delay(300)
                     coverDisplay()
                     delay(300)
-                    Log.w("overlay covers the screen at ${window.x},${window.y} ${window.width}x${window.height} (display ${d.box.l},${d.box.t} ${d.box.w}x${d.box.h})")
+                    Log.w("overlay covers the screen at ${window.x},${window.y} ${window.width}x${window.height} (display ${d.box.l},${d.box.t} ${d.box.w}x${d.box.h})${if (tries > 40) " after $tries tries" else ""}")
                     return@LaunchedEffect
                 }
             }
-            Log.w("overlay: not found, left at one pixel so it can't catch clicks")
         }
         LaunchedEffect(Unit) { Floofs.probeLoop() }
         LaunchedEffect(Unit) {

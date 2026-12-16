@@ -124,9 +124,34 @@ object MacScreen {
 
     fun trusted(): Boolean = isMac && runCatching { AppServices.lib.AXIsProcessTrusted().toInt() != 0 }.getOrDefault(false)
 
-    /** Ask macOS to show its "allow Floofs" prompt, and open the right page of System Settings. */
-    fun askForAccess() {
+    /**
+     * Ask macOS to show its "allow Floofs" prompt, and open the right page of System Settings ([open] false: the
+     * prompt only). Floofs isn't signed by a known developer yet, so macOS ties the switch to one exact build: after an
+     * update the switch still shows on but no longer counts. So when Floofs isn't allowed, its old entry is cleared
+     * first, and the switch people then see is the real one.
+     */
+    fun askForAccess(open: Boolean = true) {
         if (!isMac) return
+        Thread({
+            if (!trusted()) forgetOldAccess()
+            prompt()
+            if (open) runCatching { ProcessBuilder("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility").start() }
+        }, "floofs-access").apply { isDaemon = true }.start()
+    }
+
+    /** Clears Floofs' own Accessibility entry (only ever Floofs'), as `tccutil reset Accessibility app.thematic.mac`. */
+    private fun forgetOldAccess() {
+        runCatching {
+            val p = ProcessBuilder("/usr/bin/tccutil", "reset", "Accessibility", BUNDLE_ID).redirectErrorStream(true).start()
+            val done = p.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)
+            Log.w("access: old entry cleared ${if (done) "exit ${p.exitValue()}" else "(still running)"}")
+            Thread.sleep(400)
+        }.onFailure { Log.w("access: couldn't clear the old entry: $it") }
+    }
+
+    private const val BUNDLE_ID = "app.thematic.mac"
+
+    private fun prompt() {
         runCatching {
             val cfLib = NativeLibrary.getInstance("CoreFoundation")
             val dict = cf.CFDictionaryCreateMutable(null, CoreFoundation.CFIndex(1),
@@ -140,7 +165,6 @@ object MacScreen {
             Log.w("ask access: macOS asked, trusted=$ok")
             cf.CFRelease(dict)
         }.onFailure { Log.w("ask access: $it") }
-        runCatching { ProcessBuilder("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility").start() }
     }
 
     private fun attr(el: Pointer, name: String): Pointer? {
@@ -320,13 +344,13 @@ object AppKit {
         val wins = ptr(app, "windows")
         val all = if (wins == null) emptyList() else (0 until long(wins, "count")).mapNotNull { ptr(wins, "objectAtIndex:", it) }
         all.firstOrNull { utf8(ptr(it, "title")) == title }?.let { Log.w("overlay: found by title"); return it }
-        Log.w("windows (${all.size}): " + all.joinToString { "${className(it)} '${utf8(ptr(it, "title"))}' style=${long(it, "styleMask")}" })
+        if (talk) Log.w("windows (${all.size}): " + all.joinToString { "${className(it)} '${utf8(ptr(it, "title"))}' style=${long(it, "styleMask")}" })
         all.firstOrNull { className(it).startsWith("AWTWindow") && (long(it, "styleMask") and 1L) == 0L }?.let { Log.w("overlay: found by kind"); return it }
         // straight from Java's own record of the window
         if (awt != 0L) {
             val o = Pointer(awt)
             val name = className(o)
-            Log.w("overlay: Java's window is a $name")
+            if (talk) Log.w("overlay: Java's window is a $name")
             if (name == "AWTWindow") return ptr(o, "nsWindow")
             if (name.startsWith("AWTWindow") || name.contains("Window")) return o
         }
@@ -347,6 +371,9 @@ object AppKit {
     }.onFailure { Log.w("java window: $it") }.getOrDefault(0L)
 
     private val windows = java.util.concurrent.ConcurrentHashMap<String, Pointer>()
+    private var attempts = 0
+    /** Whether this attempt writes to the log (the first ones, then one in twenty). */
+    private var talk = true
 
     /** Whether the window with this title has been found and set up. */
     fun ready(title: String) = windows.containsKey(title)
@@ -357,8 +384,10 @@ object AppKit {
      */
     fun makeOverlay(title: String, awt: Long = 0L) = onMain {
         if (windows.containsKey(title)) return@onMain
-        Log.w("overlay: setting up")
-        val w = nsWindow(title, awt) ?: run { Log.w("overlay: no NSWindow for '$title'"); return@onMain }
+        attempts++
+        talk = attempts <= 45 || attempts % 20 == 0
+        if (talk) Log.w("overlay: setting up")
+        val w = nsWindow(title, awt) ?: run { if (talk) Log.w("overlay: no NSWindow for '$title'"); return@onMain }
         windows[title] = w
         void(w, "setLevel:", 26L)
         // canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary

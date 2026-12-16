@@ -230,7 +230,7 @@ class Play(
                 var first = true
                 for (p in engine.pets) {
                     if (p.mode != Mode.PERCH) continue
-                    if (first) { engine.perform(p, Act.WAVE, 2.6f); p.setAct(Act.WAVE, 2.6f, Prop.SIGN, text = "hi again!"); first = false }
+                    if (first) { engine.perform(p, Act.WAVE, 2.6f); p.setAct(Act.WAVE, 2.6f, Prop.SIGN, text = "hi again!"); MacSound.byItself("love", 0.7f); first = false }
                     else engine.perform(p, Act.STRETCH, 1.6f)
                 }
             }
