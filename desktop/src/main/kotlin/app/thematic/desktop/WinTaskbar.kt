@@ -122,9 +122,10 @@ object WinTaskbar {
     private var readAt = 0L
 
     private fun read() {
-        // nobody at the computer for a minute: the taskbar hardly changes, look every ten seconds
+        // reading the taskbar costs about a tenth of a second: every four seconds while someone's at the computer
+        // (a new app's button gets its floof soon enough), every fifteen when nobody is
         val now = System.currentTimeMillis()
-        if (WinScreen.sinceInput() > 60.0 && now - readAt < 10_000) return
+        if (now - readAt < (if (WinScreen.sinceInput() > 60.0) 15_000 else 3_900)) return
         readAt = now
         val t0 = System.nanoTime()
         try { readNow() } finally { WinCost.taskbar(System.nanoTime() - t0) }
