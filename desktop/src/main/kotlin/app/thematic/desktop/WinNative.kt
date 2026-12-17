@@ -46,7 +46,9 @@ internal interface Dwm : StdCallLibrary {
 
 internal interface User32x : StdCallLibrary {
     fun IsIconic(hwnd: WinDef.HWND): Boolean
+    fun IsZoomed(hwnd: WinDef.HWND): Boolean
     fun GetShellWindow(): WinDef.HWND?
+    fun GetLayeredWindowAttributes(hwnd: WinDef.HWND, key: IntByReference?, alpha: com.sun.jna.ptr.ByteByReference?, flags: IntByReference?): Boolean
 
     companion object {
         val lib: User32x by lazy { Native.load("user32", User32x::class.java, W32APIOptions.DEFAULT_OPTIONS) }
@@ -72,11 +74,13 @@ internal interface Kernel32x : StdCallLibrary {
 }
 
 /** One top-level window as Windows reports it, already in points. */
-data class WinRaw(val hwnd: Long, val title: String, val cls: String, val app: String, val pid: Int, val box: Box)
+data class WinRaw(val hwnd: Long, val title: String, val cls: String, val app: String, val pid: Int, val box: Box, val zoomed: Boolean = false, val caption: Boolean = true)
 
 object WinScreen {
     private const val GWL_EXSTYLE = -20
     private const val WS_EX_TOOLWINDOW = 0x00000080L
+    private const val WS_EX_TRANSPARENT = 0x00000020L
+    private const val WS_EX_LAYERED = 0x00080000L
     private const val WS_EX_APPWINDOW = 0x00040000L
     private const val WS_EX_NOREDIRECTIONBITMAP = 0x00200000L
 
@@ -134,6 +138,12 @@ object WinScreen {
                     if (c in skipClasses) return@runCatching
                     val ex = User32.INSTANCE.GetWindowLongPtr(h, GWL_EXSTYLE).toLong()
                     if (ex and WS_EX_TOOLWINDOW != 0L && ex and WS_EX_APPWINDOW == 0L) return@runCatching
+                    // see-through layers other apps put over the screen: nothing to sit on
+                    if (ex and WS_EX_TRANSPARENT != 0L) return@runCatching
+                    if (ex and WS_EX_LAYERED != 0L) {
+                        val a = com.sun.jna.ptr.ByteByReference(); val fl = IntByReference()
+                        if (User32x.lib.GetLayeredWindowAttributes(h, null, a, fl) && fl.value and 0x2 != 0 && (a.value.toInt() and 0xFF) < 24) return@runCatching
+                    }
                     if (cloaked(h)) return@runCatching
                     val t = title(h)
                     if (t.isEmpty()) return@runCatching
@@ -141,7 +151,9 @@ object WinScreen {
                     // floof windows and menu are tool windows, left out above
                     val pid = IntByReference().also { User32.INSTANCE.GetWindowThreadProcessId(h, it) }.value
                     val r = frame(h) ?: return@runCatching
-                    out += WinRaw(Pointer.nativeValue(h.pointer), t, c, exeOf(pid), pid, toPoints(r, scale))
+                    val style = User32.INSTANCE.GetWindowLongPtr(h, -16).toLong() // GWL_STYLE
+                    val caption = style and 0x00C00000L == 0x00C00000L // WS_CAPTION: a title bar
+                    out += WinRaw(Pointer.nativeValue(h.pointer), t, c, exeOf(pid), pid, toPoints(r, scale), User32x.lib.IsZoomed(h), caption)
                 }
                 true
             }, null)

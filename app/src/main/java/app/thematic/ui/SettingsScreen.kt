@@ -128,7 +128,7 @@ private fun LiveSwitch(s: Settings, mode: String?) {
             Text(
                 when {
                     !s.live -> onMac("Flip to let them onto your phone", "Flip to let them onto your Mac", "Flip to let them onto your PC")
-                    mode == "accessibility" -> "Full mode"
+                    mode == "accessibility" -> if (IS_WINDOWS) "On your taskbar and windows" else "Full mode"
                     mode == "overlay" -> onMac("Backup mode · see Permissions below", "On your windows · see Permissions below")
                     else -> "Waiting for permission…"
                 },
@@ -146,7 +146,8 @@ private fun MacSettings(s: Settings, mode: String?) {
         WideRow {
             WideCol(1f) {
                 LiveSwitch(s, mode)
-                PermissionsCard()
+                // Windows lets them see the taskbar and windows without asking: nothing to switch on
+                if (!IS_WINDOWS) PermissionsCard()
                 if (app.thematic.net.Pass.newer != null) UpdateRow()
                 if (app.thematic.net.Supa.ready) {
                     if (app.thematic.net.Pass.on || app.thematic.net.Pass.selling) PassCard()

@@ -51,13 +51,17 @@ data class Desk(
 /** Turns what the Mac reports into the engine's world: pixels, relative to the display's top-left corner. */
 object DeskMap {
 
-    /** Window tops worth standing on: wide enough, below the menu bar, and mostly not hidden behind other windows. */
-    fun shelves(d: Desk): List<Win> {
+    /**
+     * Window tops worth standing on: wide enough, below the menu bar, and mostly not hidden behind other windows.
+     * [headroom] (points): room a floof needs above a window top (Windows: no menu bar keeps windows down, and a
+     * floof on one right at the top of the screen would lose its head).
+     */
+    fun shelves(d: Desk, headroom: Float = 0f): List<Win> {
         val out = ArrayList<Win>()
         val wins = d.windows
         for ((i, w) in wins.withIndex()) {
             if (w.box.w < 160f || w.box.h < 90f) continue
-            if (w.box.t < d.screen.t + d.menuBar + 6f || w.box.t > d.screen.b - 60f) continue
+            if (w.box.t < d.screen.t + d.menuBar + max(6f, headroom) || w.box.t > d.screen.b - 60f) continue
             if (w.box.near(d.screen, 2f)) continue
             // how much of the top edge is covered by windows in front of it
             val y = w.box.t
@@ -118,9 +122,12 @@ object DeskMap {
             // Windows: the tray is part of the taskbar; its clock, battery and Wi-Fi are seats like the app buttons.
             // A taskbar's icons sit inside it, a little below its top edge, unlike the Dock's: a floof on one would
             // sink into the taskbar. Each seat is the taskbar's top edge above its icon, level with the floor the
-            // others stand on (a seat is its top plus 5, the floor 2 above the edge).
+            // others stand on. And a taskbar is solid, unlike the see-through Dock: a sitting floof's outline reaches
+            // a few points below its feet, so the floor is lifted 2 more, leaving the outline on the edge itself.
+            // (A seat is its top plus 5; the floor is 2 above the floor line.)
             val edge = d.dock?.let { it.t * k } ?: Float.NaN
-            fun onEdge(a: Anchor): Anchor = if (edge.isNaN()) a else a.copy(rect = RectF(a.rect.left, edge - 7f * world.dp, a.rect.right, a.rect.bottom))
+            if (!edge.isNaN()) world.navBarH += 2f * world.dp
+            fun onEdge(a: Anchor): Anchor = if (edge.isNaN()) a else a.copy(rect = RectF(a.rect.left, edge - 9f * world.dp, a.rect.right, a.rect.bottom))
             world.statusAnchors = emptyList()
             world.statusExtras = emptyList()
             world.appIcons = dock.map(::onEdge) + anchors.map(::onEdge)
@@ -135,11 +142,13 @@ object DeskMap {
         world.landscape = false
     }
 
-    fun shelfAnchors(d: Desk): List<Anchor> {
+    fun shelfAnchors(d: Desk, headroom: Float = 0f): List<Anchor> {
         val k = d.scale
-        return shelves(d).map { w ->
+        return shelves(d, headroom).map { w ->
+            // only the part of the top that's on screen: a window hanging over the edge doesn't lead off it
+            val l = max(w.box.l, d.screen.l); val r = min(w.box.r, d.screen.r)
             Anchor("win:${w.id}", AnchorKind.APP_ICON,
-                RectF((w.box.l - d.screen.l) * k, (w.box.t - d.screen.t) * k, (w.box.r - d.screen.l) * k, (w.box.b - d.screen.t) * k),
+                RectF((l - d.screen.l) * k, (w.box.t - d.screen.t) * k, (r - d.screen.l) * k, (w.box.b - d.screen.t) * k),
                 pkg = w.app, label = w.app)
         }
     }

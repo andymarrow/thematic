@@ -101,7 +101,8 @@ fun main(args: Array<String>) {
 object Floofs {
     val display by lazy { Display.main() }
     val life by lazy { Life() }
-    private val probe: (Display) -> Desk by lazy { if (isWindows) WinProbe()::read else Probe()::read }
+    private val winProbe by lazy { WinProbe() }
+    private val probe: (Display) -> Desk by lazy { if (isWindows) winProbe::read else Probe()::read }
     private val latest = AtomicReference<Desk?>(null)
     private var applied: Desk? = null
     private var sinceUpdate = 0f
@@ -242,8 +243,13 @@ object Floofs {
             val t0 = System.nanoTime()
             runCatching { latest.set(probe(display)) }.onFailure { Log.w("probe: $it") }
             WinCost.probe(System.nanoTime() - t0)
-            // Windows: nobody at the computer for a minute, nothing moves the windows: look less often
-            delay(if (isWindows && MacScreen.sinceInput() > 60.0) 400 else 100)
+            // Windows: a window moving, look three times as often (whoever rides it keeps up); nobody at the computer
+            // for a minute, nothing moves the windows: look less often
+            delay(when {
+                isWindows && winProbe.moving -> 33L
+                isWindows && MacScreen.sinceInput() > 60.0 -> 400L
+                else -> 100L
+            })
         }
     }
 

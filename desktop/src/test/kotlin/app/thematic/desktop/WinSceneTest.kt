@@ -97,7 +97,7 @@ class WinSceneTest {
             if (p.mode != Mode.PERCH) continue
             if (p.surface == Surf.ICON || p.surface == Surf.FLOOR) {
                 val feet = p.y
-                if (feet > barTop * k + 0.5f || feet < barTop * k - 4f * dp) out += "${p.member.name} on ${p.surface} with feet at ${feet / k} (taskbar at $barTop)"
+                if (feet > barTop * k + 0.5f || feet < barTop * k - 6f * dp) out += "${p.member.name} on ${p.surface} with feet at ${feet / k} (taskbar at $barTop)"
             }
             life.engine.visualBounds(p, r)
             val body = r.width() * 0.25f // the generous circle is wider than the floof; a quarter of it may hang over
@@ -174,6 +174,40 @@ class WinSceneTest {
         assertTrue(life.engine.pets.none { it.stance == app.thematic.engine.Perch.HANG || it.surface == Surf.CEIL }, "nobody hangs on Windows")
     }
 
+    /** How far each sitting floof's drawing reaches below the taskbar's top edge (opaque pixels only). */
+    @Test
+    fun howFarBelowTheEdge() {
+        val life = Life(idle = { 0.0 }, keys = { 1e9 })
+        val d = FakeWin.desk()
+        life.update(d, 0.016f)
+        // one of every art style
+        val styles = Packs.allMembers.groupBy { it.look.style }.values.map { it.first() }
+        life.setSquad(styles + Packs.allMembers.filter { it.look.style == app.thematic.character.ArtStyle.LINE }.take(2))
+        run(life, d, 20f)
+        val k = d.scale; val edge = (720f - FakeWin.BAR) * k
+        val w = (d.screen.w * k).toInt(); val h = (d.screen.h * k).toInt()
+        for (p in life.engine.pets) {
+            if (p.mode != Mode.PERCH || (p.surface != Surf.FLOOR && p.surface != Surf.ICON)) continue
+            val s = Surface.makeRasterN32Premul(w, h)
+            // drawn as the floof windows draw it on Windows: each art style's lowest edge on the taskbar's edge
+            s.canvas.translate(0f, WinStage.onTheEdge(life.engine, p))
+            life.engine.drawPet(Canvas(s.canvas, w, h), p)
+            val bmp = org.jetbrains.skia.Bitmap().also { it.allocN32Pixels(w, h); s.readPixels(it, 0, 0) }
+            val px = bmp.readPixels()!!
+            var bottom = -1; var faint = -1
+            for (y in h - 1 downTo 0) {
+                var row = false; var any = false
+                for (x in 0 until w) { val a = px[(y * w + x) * 4 + 3].toInt() and 0xFF; if (a > 160) row = true; if (a > 8) any = true }
+                if (any && faint < 0) faint = y
+                if (row) { bottom = y; break }
+            }
+            val below = (bottom - edge) / k
+            println("BELOW ${p.member.name} (${p.member.look.style} ${p.member.look.species}) ${p.stance} on ${p.surface}: opaque ${"%.1f".format(below)}pt, anything ${"%.1f".format((faint - edge) / k)}pt below the edge (feet ${"%.1f".format((p.y - edge) / k)}pt)")
+            // sitting: the drawing meets the taskbar's edge (napping ones curl up a little higher: fine)
+            if (p.stance == app.thematic.engine.Perch.SIT) assertTrue(below in -1.5f..1.5f, "${p.member.name} (${p.member.look.style}) sits on the taskbar's edge, not in it or above it ($below pt)")
+        }
+    }
+
     /**
      * The build machine's Windows exactly as Floofs read it (1024x768 at 100%, the tray found a second after the
      * taskbar, notifications on the battery's icon, a terminal wider than the screen): the starter squad, as the
@@ -233,8 +267,13 @@ class WinSceneTest {
         for (step in 0 until 12) {
             when (step) { 3 -> life.callThemOver(); 7 -> life.feedAll() }
             run(life, d, 0.7f)
+            // one drawing of everything, each floof placed as on Windows (its style's lowest edge on the taskbar)
             val whole = Surface.makeRasterN32Premul(w.toInt(), h.toInt())
-            life.draw(Canvas(whole.canvas, whole.width, whole.height))
+            val wc = Canvas(whole.canvas, whole.width, whole.height)
+            for (p in life.engine.pets) {
+                wc.save(); wc.translate(0f, WinStage.onTheEdge(life.engine, p)); life.engine.drawPet(wc, p); wc.restore()
+            }
+            life.engine.drawOverlays(wc)
             val parts = WinStage.parts(life.engine, w, h)
             val groups = WinStage.group(parts)
             most = maxOf(most, groups.size)

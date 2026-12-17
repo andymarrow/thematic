@@ -312,19 +312,23 @@ class Engine(val world: World, private val apps: AppInfoSource) {
      * on its icon and move each of the others over to the taskbar's edge just beside it, side by side.
      */
     private fun spreadTray() {
-        val ss = pets.filter { p ->
-            p.homeValid && p.roam == null && p.homeSurf == Surf.ICON &&
-                world.anchor(p.homeId)?.kind?.let { it != AnchorKind.APP_ICON } == true
-        }.sortedByDescending { it.homeX }
+        // everyone whose seat is along the taskbar: on its icons and on its top edge, roamers included. A floof's
+        // drawing (ears, tail, a hat) is about 1.45 times as wide as its body: side by side, never one on another.
+        val ss = pets.filter { p -> p.homeValid && (p.homeSurf == Surf.ICON || p.homeSurf == Surf.FLOOR) }.sortedByDescending { it.homeX }
         for (i in 1 until ss.size) {
             val a = ss[i - 1]; val b = ss[i]
-            val need = (halfW(a, a.homeSize) + halfW(b, b.homeSize)) * 1.05f + 2f * dp
+            val need = (halfW(a, a.homeSize) + halfW(b, b.homeSize)) * 1.45f + 2f * dp
             if (a.homeX - b.homeX >= need) continue
-            b.homeX = (a.homeX - need).within(halfW(b, b.homeSize) + 3f * dp, world.width)
+            b.homeX = (a.homeX - need).within(edgeRoom(b), world.width - edgeRoom(b))
             b.homeY = world.floorY()
             b.homeSurf = Surf.FLOOR; b.homeId = null
+            b.roam?.let { g -> if (g.surf == Surf.ICON || g.surf == Surf.FLOOR) b.roam = g.copy(x = b.homeX, y = b.homeY, surf = Surf.FLOOR, id = null) }
         }
     }
+
+    /** How far from the screen's ends a floof's middle stays: on a taskbar, room for ears, tails and hats too. */
+    private fun edgeRoom(p: Pet, size: Float = p.homeSize): Float =
+        if (world.trayBelow) halfW(p, size) * 1.6f + 4f * dp else halfW(p, size) + 4f * dp
 
     /**
      * The battery, Wi-Fi and signal icons sit about 16dp apart, but a character is about 40dp wide: two
@@ -361,7 +365,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             }
             Surf.FLOOR -> {
                 p.perch = Perch.SIT; p.homeSize = sitSize(p)
-                p.homeX = r.x.within(halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp); p.homeY = world.floorY()
+                p.homeX = r.x.within(edgeRoom(p), world.width - edgeRoom(p)); p.homeY = world.floorY()
                 p.homeSurf = Surf.FLOOR; p.homeId = null
             }
             Surf.CEIL -> setHang(p, r.x, world.ceilY(), 16f * dp)
@@ -370,7 +374,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val hw = halfW(p, sitSize(p)) + 2f * dp
                 if (s == null || s.rect.width() < hw * 2f + 4f * dp) { p.roam = null; return }
                 p.perch = Perch.SIT; p.homeSize = sitSize(p)
-                p.homeX = r.x.within(s.rect.left + hw, s.rect.right - hw); p.homeY = s.rect.top
+                p.homeX = r.x.within(s.rect.left + hw, s.rect.right - hw)
+                // a window at the screen's end: ears and tail stay on screen too
+                if (world.trayBelow) p.homeX = p.homeX.within(edgeRoom(p), world.width - edgeRoom(p))
+                p.homeY = s.rect.top
                 p.homeSurf = Surf.SHELF; p.homeId = s.id
             }
             else -> p.roam = null
@@ -399,7 +406,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         if (a == null) {
             // beside the clock (or the right-hand end of the taskbar) on the taskbar's top edge
             val ref = tray.firstOrNull { it.kind == AnchorKind.CLOCK }?.rect?.left ?: (world.width - 60f * dp)
-            p.homeX = (ref - halfW(p) - 6f * dp).within(halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp)
+            p.homeX = (ref - halfW(p) - 6f * dp).within(edgeRoom(p), world.width - edgeRoom(p))
             p.homeY = world.floorY()
             p.homeSurf = Surf.FLOOR; p.homeId = null
             p.homeValid = true
@@ -407,7 +414,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
         used += a.id
         // an icon at the very end of the taskbar: as close to it as the screen allows
-        p.homeX = a.rect.centerX().within(halfW(p) * 1.3f + 4f * dp, world.width - halfW(p) * 1.3f - 4f * dp) // ears and tails too
+        p.homeX = a.rect.centerX().within(edgeRoom(p), world.width - edgeRoom(p))
         p.homeY = a.rect.top + 5f * dp
         p.homeSurf = Surf.ICON; p.homeId = a.id
         p.homeValid = true
@@ -992,7 +999,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val climby = p.member.personality == Personality.ENERGETIC || p.member.personality == Personality.PLAYFUL
         val taken = HashSet<String>()
         for (q in pets) if (q !== p) { q.iconId?.let { taken += it }; q.homeId?.let { taken += it } }
-        val icons = world.appIcons.filter { it.id !in taken }
+        val icons = world.appIcons.filter { it.id !in taken && (!world.trayBelow || it.kind == AnchorKind.APP_ICON) }
         val shelves = world.shelves.filter { it.rect.width() > 120f * dp }
         if (config.roomy && shelves.isNotEmpty() && r < 0.55f) {
             val s = shelves.random()
@@ -1093,7 +1100,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         val out = ArrayList<Ledge>()
         val kt = world.keyboardTop
         if (kt != null) out += Ledge(Surf.KEYS, null, kt + 4f * dp, hw + 2f * dp, world.width - hw - 2f * dp)
-        else out += Ledge(Surf.FLOOR, null, world.floorY(), hw + 2f * dp, world.width - hw - 2f * dp)
+        else out += Ledge(Surf.FLOOR, null, world.floorY(), if (world.trayBelow) edgeRoom(p) else hw + 2f * dp, world.width - (if (world.trayBelow) edgeRoom(p) else hw + 2f * dp))
         if (world.onHomeScreen) for (ic in world.appIcons) {
             if (covered(ic)) continue
             val inset = ic.rect.width() * 0.22f
@@ -1101,7 +1108,10 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
         for (s in world.shelves) {
             if (s.rect.width() < hw * 2f + 4f * dp) continue
-            out += Ledge(Surf.SHELF, s.id, s.rect.top, s.rect.left + hw + 2f * dp, s.rect.right - hw - 2f * dp)
+            val lo = if (world.trayBelow) max(s.rect.left + hw + 2f * dp, edgeRoom(p)) else s.rect.left + hw + 2f * dp
+            val hi = if (world.trayBelow) min(s.rect.right - hw - 2f * dp, world.width - edgeRoom(p)) else s.rect.right - hw - 2f * dp
+            if (hi <= lo) continue
+            out += Ledge(Surf.SHELF, s.id, s.rect.top, lo, hi)
         }
         return out
     }
@@ -2237,7 +2247,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             val a = ready[i]; val b = ready[j]
             val sc = when (tieOf(a.id, b.id)) {
                 Tie.BEST_FRIENDS, Tie.BEEF -> 100f; Tie.FAMILY, Tie.RIVALS -> 80f; Tie.FRIENDS, Tie.MENTOR -> 60f; null -> 20f
-            } + Random.nextFloat() * 50f
+            } + Random.nextFloat() * 50f +
+                // on a computer's big screen: friends who are apart, so you see them come together
+                (if (config.roomy && world.width > 0f) (abs(a.x - b.x) / world.width).coerceAtMost(0.5f) * 160f else 0f)
             if (sc > bestScore) { bestScore = sc; best = a to b }
         }
         val (a, b) = best ?: return false
@@ -4097,7 +4109,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             val bx = (p.headX() + p.size * 0.55f * (if (p.x > world.width * 0.7f) -1f else 1f)).within(bs, world.width - bs)
             var by = p.headY() - bs * 0.35f
             if (p.stance == Perch.HANG && p.mode == Mode.PERCH) by = p.y + bs * 1.2f
-            if (p.stance == Perch.NAP || (p.stance == Perch.SIT && p.y < world.statusBarH * 1.6f)) by = world.statusBarH + bs * 1.3f
+            if (!world.trayBelow && (p.stance == Perch.NAP || (p.stance == Perch.SIT && p.y < world.statusBarH * 1.6f))) by = world.statusBarH + bs * 1.3f
             fx.drawBubble(c, b, bx, by, bs, time)
         }
     }

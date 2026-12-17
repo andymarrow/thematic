@@ -280,11 +280,36 @@ object WinStage {
         screenW = w; screenH = h
         val parts = ArrayList<Part>()
         val pets = engine.pets
-        for (i in pets.indices) { val p = pets[i]; record(0, i, parts) { engine.drawPet(it, p) } }
+        for (i in pets.indices) {
+            val p = pets[i]
+            val shift = onTheEdge(engine, p)
+            record(0, i, parts) { c ->
+                if (shift != 0f) { c.save(); c.translate(0f, shift) }
+                engine.drawPet(c, p)
+                if (shift != 0f) c.restore()
+            }
+        }
         record(1, -1, parts) { engine.drawMeet(it) }
         for (i in pets.indices) { val p = pets[i]; record(2, -1, parts) { engine.drawBubbleOf(it, p) } }
         for (i in 0 until engine.fx.count) record(3, -1, parts) { engine.fx.drawOne(it, i) }
         return parts
+    }
+
+    /**
+     * On the taskbar, a floof's lowest drawn edge should meet the taskbar's top edge exactly: the taskbar is solid, so
+     * a few points too low reads as sinking into it, too high as floating. How far a drawing reaches below the feet
+     * depends on its style (measured: sticker about 4 points with its white border, line art and soft about 1.3,
+     * pixel 0); the floor line suits sticker, the others come down to it.
+     */
+    internal fun onTheEdge(engine: Engine, p: Pet): Float {
+        val w = engine.world
+        if (!w.trayBelow || (p.mode != app.thematic.engine.Mode.PERCH && p.mode != app.thematic.engine.Mode.WALK)) return 0f
+        if (p.surface != app.thematic.engine.Surf.FLOOR && p.surface != app.thematic.engine.Surf.ICON) return 0f
+        return w.dp * when (p.member.look.style) {
+            app.thematic.character.ArtStyle.STICKER -> 0f
+            app.thematic.character.ArtStyle.LINE, app.thematic.character.ArtStyle.SOFT -> 2.5f
+            else -> 4f
+        }
     }
 
     /** The window's rectangle for a group, in the floofs' pixels: the group plus a little room, kept on screen. */
@@ -417,9 +442,12 @@ object WinStage {
 
     // ---------------------------------------------------------------- taps and drags
 
-    private class Hold(val pet: Pet, val x0: Float, val y0: Float) {
+    private class Hold(val pet: Pet, val x0: Float, val y0: Float, val since: Long) {
         var dragging = false
+        /** x, y and the time in milliseconds since the press: small numbers a Float holds exactly (the clock's
+         *  milliseconds since 1970 don't: a whole throw would fall into one rounding step). */
         val trail = ArrayDeque<FloatArray>()
+        fun t(at: Long) = (at - since).toFloat()
     }
 
     private var hold: Hold? = null
@@ -443,7 +471,7 @@ object WinStage {
                 val pet = life.petAt(x, y)
                 if (verbose) Log.w("tour: pressed at ${p.x},${p.y}: ${pet?.member?.name ?: "nobody"}")
                 if (pet == null) continue
-                hold = Hold(pet, x, y).also { it.trail.addLast(floatArrayOf(x, y, p.at.toFloat())) }
+                hold = Hold(pet, x, y, p.at).also { it.trail.addLast(floatArrayOf(x, y, 0f)) }
             } else finish(life, p.at)
         }
         val h = hold ?: return
@@ -451,8 +479,8 @@ object WinStage {
         User32.INSTANCE.GetCursorPos(pt)
         val x = (pt.x - originX).toFloat(); val y = (pt.y - originY).toFloat()
         val now = System.currentTimeMillis()
-        h.trail.addLast(floatArrayOf(x, y, now.toFloat()))
-        while (h.trail.size > 2 && now - h.trail.first()[2] > 120f) h.trail.removeFirst()
+        h.trail.addLast(floatArrayOf(x, y, h.t(now)))
+        while (h.trail.size > 2 && h.t(now) - h.trail.first()[2] > 120f) h.trail.removeFirst()
         if (!h.dragging && hypot(x - h.x0, y - h.y0) > 10f * life.world.dp) {
             h.dragging = true; Floofs.dragging = true
             life.pickUp(h.pet, x, y)
@@ -460,7 +488,7 @@ object WinStage {
         if (h.dragging) life.dragTo(h.pet, x, y)
         // the release went to another window (the button is up and we never heard it): let go here
         val button = if (User32.INSTANCE.GetSystemMetrics(23) != 0) 0x02 else 0x01 // SM_SWAPBUTTON: the main button
-        if (User32.INSTANCE.GetAsyncKeyState(button).toInt() and 0x8000 == 0 && now - h.trail.first()[2] > 60f) finish(life, now)
+        if (User32.INSTANCE.GetAsyncKeyState(button).toInt() and 0x8000 == 0 && h.t(now) - h.trail.first()[2] > 60f) finish(life, now)
     }
 
     private fun finish(life: Life, at: Long) {

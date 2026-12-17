@@ -49,6 +49,8 @@ class MacIconTest {
     fun drawTheInstallerArt() {
         val mochi = Packs.byId("midnight")!!.members.first { it.name == "Mochi" }
         val dir = File("installer/windows/art").apply { mkdirs() }
+        // drawn once and kept in the repository: delete them to draw them again
+        if (File(dir, "wizard-328.png").exists()) return
         for (k in listOf(1, 2)) {
             val w = 164 * k; val h = 314 * k
             val s = Surface.makeRasterN32Premul(w, h)

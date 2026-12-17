@@ -132,6 +132,9 @@ class Life(
         Spot.APPS, Spot.NOTIFICATIONS, Spot.ROAM -> Spot.ROAM
     }
 
+    /** Windows: how much room a floof needs above a window top to sit on it with its head on screen (points). */
+    private fun headroom(): Float = if (isWindows) 36f * size else 0f
+
     private fun cameraSeat(d: Desk?): Boolean = d != null && (d.notch != null || d.barItems.any { it.kind == BarItem.START })
 
     /** A fresh look at the display. [dt]: seconds since the last one. */
@@ -145,7 +148,7 @@ class Life(
         }
         desk = d
         if (squadWaiting) { squadWaiting = false; applied?.let(::placeSquad) }
-        engine.setShelves(DeskMap.shelfAnchors(d), dt.coerceAtLeast(1f / 120f))
+        engine.setShelves(DeskMap.shelfAnchors(d, headroom()), dt.coerceAtLeast(1f / 120f))
 
         d.battery?.let { level ->
             if (battery != level || charging != d.charging) {

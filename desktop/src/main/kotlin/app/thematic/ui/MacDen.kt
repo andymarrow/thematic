@@ -69,8 +69,9 @@ import kotlin.math.abs
  */
 
 /** The traffic lights' strip: the window's title bar is see-through and the den goes under it. On Windows the title
- *  bar is Windows' own (coloured to match, see [denTop]), so the den starts right under it. */
-private val TOP = if (IS_WINDOWS) 6.dp else 30.dp
+ *  bar is Windows' own (coloured to match, see [denTop]) and the den starts under it, with the same strip of room
+ *  above the wordmark: floofs hopping and floating up there stay whole instead of being cut by the title bar. */
+private val TOP = 30.dp
 
 /** The colour at the top of the den, for a Windows title bar painted to match. */
 val denTop = androidx.compose.runtime.mutableStateOf(androidx.compose.ui.graphics.Color.Unspecified)

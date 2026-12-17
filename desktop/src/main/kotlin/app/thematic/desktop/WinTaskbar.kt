@@ -121,6 +121,9 @@ object WinTaskbar {
 
     private var readAt = 0L
 
+    /** Read the taskbar again within a moment (apps opened or closed and its buttons moved). */
+    fun soon() { readAt = 0L }
+
     private fun read() {
         // reading the taskbar costs about a tenth of a second: every four seconds while someone's at the computer
         // (a new app's button gets its floof soon enough), every fifteen when nobody is
