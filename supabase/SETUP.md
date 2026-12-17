@@ -235,8 +235,14 @@ sign up and unlock everything; which squads, characters and looks are out on pho
 page for each person: their days, phones, characters, collection, battles, trades and friends.
 
 Phones check in when the app opens and once a day while characters are out (a made-up number, the app
-version, the phone's make and Android version, the squad and the look). The website counts visits without
-cookies, and not at all for browsers that ask not to be tracked.
+version, the phone's make and Android version, the squad and the look). Macs and Windows PCs do the same.
+The website counts visits and presses of each download button without cookies, and not at all for browsers
+that ask not to be tracked.
+
+**On the website:** open `https://floofs-world.miheretab.space/admin` and sign in with the admin's Google
+account. It shows visits, new visitors, download presses for phone, Mac and Windows, how many opened Floofs
+for the first time and how many use it, passes sold, the pages people look at and where they came from.
+After an update of `insights.sql`, run the whole file again: it keeps everything already counted.
 
 ## Instagram and Facebook
 

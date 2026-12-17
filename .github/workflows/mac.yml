@@ -221,6 +221,7 @@ jobs:
         run: |
           set -u
           rm -f ~/Library/Logs/Floofs.log
+          touch ~/.floofs-quiet   # a build machine isn't a person: Floofs doesn't check in from here
           open /Applications/Floofs.app
           ok=0
           for i in $(seq 1 60); do
@@ -274,6 +275,7 @@ jobs:
         run: |
           set -u
           rm -f ~/Library/Logs/Floofs.log
+          touch ~/.floofs-quiet   # a build machine isn't a person: Floofs doesn't check in from here
           open /Applications/Floofs.app
           ok=0
           for i in $(seq 1 60); do
@@ -312,6 +314,7 @@ jobs:
           sudo ditto "$RUNNER_TEMP/copy/Floofs.app" /Applications/Floofs.app
           hdiutil detach "$RUNNER_TEMP/copy"
           rm -f ~/Library/Logs/Floofs.log
+          touch ~/.floofs-quiet   # a build machine isn't a person: Floofs doesn't check in from here
           open /Applications/Floofs.app
           ok=0
           for i in $(seq 1 60); do

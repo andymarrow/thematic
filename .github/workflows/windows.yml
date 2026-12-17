@@ -86,6 +86,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          # a build machine isn't a person: Floofs doesn't check in from here
+          New-Item -ItemType File -Force "$HOME\.floofs-quiet" | Out-Null
           Start-Process desktop/build/installer/Floofs-Setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
           $exe = "$env:LOCALAPPDATA\Programs\Floofs\Floofs.exe"
           if (-not (Test-Path $exe)) { throw "Floofs.exe isn't where the installer should have put it" }

@@ -7,9 +7,10 @@
 --   · the app checks in when it opens, and once a day while the characters are out: a random number
 --     made up on the phone, the app version, the phone's make, model and Android version, and which
 --     characters, squads and look are on. Signed in, it is kept with the account.
---   · the website counts visits per page and day, and where people came from. Nothing that tells
---     one visitor from another is kept.
--- Only an admin (private.admins, see extras.sql) can read any of it.
+--   · the website counts visits per page and day, where people came from, and which download button
+--     was pressed (phone, Mac or Windows). Nothing that tells one visitor from another is kept.
+-- Only an admin (private.admins, see extras.sql) can read any of it: in the app (Settings → Insights)
+-- and on the website's /admin page.
 
 -- ───────────────────────────── tables ─────────────────────────────
 
@@ -78,6 +79,16 @@ $$;
 create or replace function private.short(t text, n int) returns text
 language sql immutable set search_path = '' as $$
   select left(nullif(regexp_replace(trim(coalesce(t, '')), '[[:cntrl:]]', '', 'g'), ''), n)
+$$;
+
+-- A press of a download button: 'get-phone', 'get-mac', 'get-win', or 'get' from before they were told apart.
+create or replace function private.is_download(page text) returns boolean
+language sql immutable set search_path = '' as $$ select page = 'get' or page like 'get-%' $$;
+
+-- Which Floofs checked in: the Mac and Windows apps call themselves "Apple" "Mac" and "PC" "Windows PC".
+create or replace function private.kind_of(maker text, model text) returns text
+language sql immutable set search_path = '' as $$
+  select case when model = 'Windows PC' then 'windows' when maker = 'Apple' and model = 'Mac' then 'mac' else 'phone' end
 $$;
 
 -- what: 'open' (the app was opened) or 'out' (the daily check-in while the characters are out).
@@ -174,9 +185,9 @@ begin
       'phones', (select count(*) from private.phones p where (p.first_seen at time zone 'utc')::date = sd0.d),
       'signups', (select count(*) from auth.users u where (u.created_at at time zone 'utc')::date = sd0.d),
       'passes', (select count(*) from private.passes x where (x.since at time zone 'utc')::date = sd0.d),
-      'visits', (select coalesce(sum(s.views), 0) from sd s where s.day = sd0.d and s.page not in ('get', 'checkout')),
+      'visits', (select coalesce(sum(s.views), 0) from sd s where s.day = sd0.d and s.page <> 'checkout' and not private.is_download(s.page)),
       'visitors', (select coalesce(sum(s.fresh), 0) from sd s where s.day = sd0.d),
-      'downloads', (select coalesce(sum(s.views), 0) from sd s where s.day = sd0.d and s.page = 'get'),
+      'downloads', (select coalesce(sum(s.views), 0) from sd s where s.day = sd0.d and private.is_download(s.page)),
       'found', (select count(*) from private.creatures c where (c.found_at at time zone 'utc')::date = sd0.d),
       'battles', (select count(*) from private.battles b where (b.created_at at time zone 'utc')::date = sd0.d)
     ) order by sd0.d) as j
@@ -269,9 +280,9 @@ begin
       'phones',    (select count(*) from private.phones p where p.first_seen >= t0),
       'signups',   (select count(*) from auth.users u where u.created_at >= t0),
       'passes',    (select count(*) from private.passes x where x.since >= t0),
-      'visits',    (select coalesce(sum(s.views), 0) from sd s where s.day >= f and s.page not in ('get', 'checkout')),
+      'visits',    (select coalesce(sum(s.views), 0) from sd s where s.day >= f and s.page <> 'checkout' and not private.is_download(s.page)),
       'visitors',  (select coalesce(sum(s.fresh), 0) from sd s where s.day >= f),
-      'downloads', (select coalesce(sum(s.views), 0) from sd s where s.day >= f and s.page = 'get'),
+      'downloads', (select coalesce(sum(s.views), 0) from sd s where s.day >= f and private.is_download(s.page)),
       'checkouts', (select coalesce(sum(s.views), 0) from sd s where s.day >= f and s.page = 'checkout'),
       'found',     (select count(*) from private.creatures c where c.found_at >= t0),
       'battles',   (select count(*) from private.battles b where b.created_at >= t0),
@@ -284,9 +295,9 @@ begin
       'phones',    (select count(*) from private.phones p where p.first_seen >= pt0 and p.first_seen < t0),
       'signups',   (select count(*) from auth.users u where u.created_at >= pt0 and u.created_at < t0),
       'passes',    (select count(*) from private.passes x where x.since >= pt0 and x.since < t0),
-      'visits',    (select coalesce(sum(s.views), 0) from sd s where s.day >= pf and s.day < f and s.page not in ('get', 'checkout')),
+      'visits',    (select coalesce(sum(s.views), 0) from sd s where s.day >= pf and s.day < f and s.page <> 'checkout' and not private.is_download(s.page)),
       'visitors',  (select coalesce(sum(s.fresh), 0) from sd s where s.day >= pf and s.day < f),
-      'downloads', (select coalesce(sum(s.views), 0) from sd s where s.day >= pf and s.day < f and s.page = 'get'),
+      'downloads', (select coalesce(sum(s.views), 0) from sd s where s.day >= pf and s.day < f and private.is_download(s.page)),
       'checkouts', (select coalesce(sum(s.views), 0) from sd s where s.day >= pf and s.day < f and s.page = 'checkout'),
       'found',     (select count(*) from private.creatures c where c.found_at >= pt0 and c.found_at < t0),
       'battles',   (select count(*) from private.battles b where b.created_at >= pt0 and b.created_at < t0),
@@ -447,6 +458,117 @@ begin
   );
 end $$;
 
+-- For the website's /admin page: visits, presses of each download button, and how many Floofs opened for the
+-- first time or were used, on phones, Macs and Windows PCs, for the last `span` days and the span before it.
+create or replace function private.site_report(span int) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  n int := least(greatest(coalesce(span, 30), 1), 365);
+  today date := private.utc_today();
+  f date := today - (n - 1);          -- first day of this span
+  pf date := f - n;                   -- first day of the span before
+  t0 timestamptz := f::timestamp at time zone 'utc';
+  pt0 timestamptz := pf::timestamp at time zone 'utc';
+  res jsonb;
+begin
+  perform private.need_admin();
+
+  with
+  sd as (
+    select s.day, s.page, s.src, s.views, s.fresh,
+      case s.page when 'get-phone' then 'phone' when 'get-mac' then 'mac' when 'get-win' then 'windows' when 'get' then 'any' end as dl
+    from private.site_days s where s.day >= pf
+  ),
+  dev as (
+    select p.device, private.kind_of(p.maker, p.model) as kind, p.first_seen, (p.first_seen at time zone 'utc')::date as d0
+    from private.phones p
+  ),
+  ad as (select a.day, a.device, dev.kind from private.app_days a join dev on dev.device = a.device where a.day >= pf),
+  kinds as (select x.k, x.i from unnest(array['phone', 'mac', 'windows']) with ordinality as x(k, i)),
+  -- passes bought on the website: kept, or waiting for their buyer to sign in
+  sold as (
+    select x.since from private.passes x where x.source = 'polar' and x.ended_at is null
+    union all
+    select w.since from private.passes_waiting w where coalesce(w.ref, '') <> 'gift'
+  ),
+  span_days as (select g::date as d from generate_series(f, today, interval '1 day') g),
+  dsite as (
+    select sd.day,
+      coalesce(sum(sd.views) filter (where sd.page <> 'checkout' and sd.dl is null), 0) as visits,
+      coalesce(sum(sd.fresh), 0) as visitors,
+      coalesce(sum(sd.views) filter (where sd.dl = 'phone'), 0) as phone,
+      coalesce(sum(sd.views) filter (where sd.dl = 'mac'), 0) as mac,
+      coalesce(sum(sd.views) filter (where sd.dl = 'windows'), 0) as windows,
+      coalesce(sum(sd.views) filter (where sd.dl = 'any'), 0) as anyk
+    from sd where sd.day >= f group by sd.day
+  ),
+  dnew as (select dev.d0 as day, count(*) as installs from dev where dev.d0 >= f group by dev.d0),
+  dact as (select ad.day, count(distinct ad.device) as active from ad where ad.day >= f group by ad.day),
+  days as (
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'd', x.d, 'visits', coalesce(s.visits, 0), 'visitors', coalesce(s.visitors, 0),
+      'phone', coalesce(s.phone, 0), 'mac', coalesce(s.mac, 0), 'windows', coalesce(s.windows, 0), 'any', coalesce(s.anyk, 0),
+      'installs', coalesce(nw.installs, 0), 'active', coalesce(a.active, 0)
+    ) order by x.d), '[]'::jsonb) as j
+    from span_days x left join dsite s on s.day = x.d left join dnew nw on nw.day = x.d left join dact a on a.day = x.d
+  ),
+  pages as (
+    select coalesce(jsonb_agg(jsonb_build_object('id', z.page, 'views', z.v) order by z.v desc, z.page), '[]'::jsonb) as j
+    from (select sd.page, sum(sd.views) v from sd where sd.day >= f and sd.dl is null and sd.page <> 'checkout'
+          group by sd.page order by 2 desc, 1 limit 12) z
+  ),
+  sources as (
+    select coalesce(jsonb_agg(jsonb_build_object('id', z.src, 'views', z.v) order by z.v desc, z.src), '[]'::jsonb) as j
+    from (select sd.src, sum(sd.views) v from sd where sd.day >= f and sd.src <> '' and sd.dl is null and sd.page <> 'checkout'
+          group by sd.src order by 2 desc, 1 limit 10) z
+  ),
+  per_kind as (
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'id', kinds.k,
+      'downloads',        (select coalesce(sum(sd.views), 0) from sd where sd.dl = kinds.k and sd.day >= f),
+      'downloads_before', (select coalesce(sum(sd.views), 0) from sd where sd.dl = kinds.k and sd.day >= pf and sd.day < f),
+      'installs',         (select count(*) from dev where dev.kind = kinds.k and dev.first_seen >= t0),
+      'installs_before',  (select count(*) from dev where dev.kind = kinds.k and dev.first_seen >= pt0 and dev.first_seen < t0),
+      'active',           (select count(distinct ad.device) from ad where ad.kind = kinds.k and ad.day >= f),
+      'active_before',    (select count(distinct ad.device) from ad where ad.kind = kinds.k and ad.day >= pf and ad.day < f),
+      'ever_downloads',   (select coalesce(sum(s.views), 0) from private.site_days s
+                           where s.page = 'get-' || case kinds.k when 'windows' then 'win' else kinds.k end),
+      'ever_installs',    (select count(*) from dev where dev.kind = kinds.k)
+    ) order by kinds.i), '[]'::jsonb) as j
+    from kinds
+  )
+  select jsonb_build_object(
+    'span', n, 'from', f, 'to', today,
+    'now', jsonb_build_object(
+      'visits',    (select coalesce(sum(sd.views), 0) from sd where sd.day >= f and sd.page <> 'checkout' and sd.dl is null),
+      'visitors',  (select coalesce(sum(sd.fresh), 0) from sd where sd.day >= f),
+      'downloads', (select coalesce(sum(sd.views), 0) from sd where sd.day >= f and sd.dl is not null),
+      'installs',  (select count(*) from dev where dev.first_seen >= t0),
+      'active',    (select count(distinct ad.device) from ad where ad.day >= f),
+      'sold',      (select count(*) from sold where sold.since >= t0),
+      'checkouts', (select coalesce(sum(sd.views), 0) from sd where sd.day >= f and sd.page = 'checkout')
+    ),
+    'before', jsonb_build_object(
+      'visits',    (select coalesce(sum(sd.views), 0) from sd where sd.day >= pf and sd.day < f and sd.page <> 'checkout' and sd.dl is null),
+      'visitors',  (select coalesce(sum(sd.fresh), 0) from sd where sd.day >= pf and sd.day < f),
+      'downloads', (select coalesce(sum(sd.views), 0) from sd where sd.day >= pf and sd.day < f and sd.dl is not null),
+      'installs',  (select count(*) from dev where dev.first_seen >= pt0 and dev.first_seen < t0),
+      'active',    (select count(distinct ad.device) from ad where ad.day >= pf and ad.day < f),
+      'sold',      (select count(*) from sold where sold.since >= pt0 and sold.since < t0),
+      'checkouts', (select coalesce(sum(sd.views), 0) from sd where sd.day >= pf and sd.day < f and sd.page = 'checkout')
+    ),
+    'kinds', (select j from per_kind),
+    -- presses from before the buttons were told apart
+    'unsplit', jsonb_build_object(
+      'now',    (select coalesce(sum(sd.views), 0) from sd where sd.day >= f and sd.dl = 'any'),
+      'before', (select coalesce(sum(sd.views), 0) from sd where sd.day >= pf and sd.day < f and sd.dl = 'any'),
+      'ever',   (select coalesce(sum(s.views), 0) from private.site_days s where s.page = 'get')
+    ),
+    'days', (select j from days), 'pages', (select j from pages), 'sources', (select j from sources)
+  ) into res;
+  return res;
+end $$;
+
 -- ───────────────────────────── the doors ─────────────────────────────
 
 create or replace function public.app_ping(
@@ -464,13 +586,18 @@ create or replace function public.insights_people(q text default '', sort text d
 language sql stable security invoker set search_path = '' as $$ select private.insights_people(q, sort, lim, skip) $$;
 create or replace function public.insights_person(person uuid) returns jsonb
 language sql stable security invoker set search_path = '' as $$ select private.insights_person(person) $$;
+create or replace function public.site_report(span int default 30) returns jsonb
+language sql stable security invoker set search_path = '' as $$ select private.site_report(span) $$;
 
 revoke all on function
   private.utc_today(), private.clean_squad(jsonb), private.short(text, int),
+  private.is_download(text), private.kind_of(text, text),
   private.app_ping(uuid, text, text, jsonb, text, text, text, int, boolean), private.site_hit(text, text, boolean),
   private.insights_overview(int), private.insights_people(text, text, int, int), private.insights_person(uuid),
+  private.site_report(int),
   public.app_ping(uuid, text, text, jsonb, text, text, text, int, boolean), public.site_hit(text, text, boolean),
-  public.insights_overview(int), public.insights_people(text, text, int, int), public.insights_person(uuid)
+  public.insights_overview(int), public.insights_people(text, text, int, int), public.insights_person(uuid),
+  public.site_report(int)
 from public, anon, authenticated;
 
 -- Checking in and counting visits are open to everyone.
@@ -483,5 +610,73 @@ to anon, authenticated;
 -- Reading is for signed-in people, and the functions themselves let only admins through.
 grant execute on function
   public.insights_overview(int), public.insights_people(text, text, int, int), public.insights_person(uuid),
-  private.insights_overview(int), private.insights_people(text, text, int, int), private.insights_person(uuid)
+  private.insights_overview(int), private.insights_people(text, text, int, int), private.insights_person(uuid),
+  public.site_report(int), private.site_report(int), private.is_download(text), private.kind_of(text, text)
 to authenticated;
+
+-- ───────────────────────────── tidying up ─────────────────────────────
+
+-- Until 17 December 2026 the Mac and Windows apps also checked in from Floofs' own test runs on GitHub's build
+-- machines (the apps stay quiet there now). Those machines aren't people, so they're taken out: a Mac or a PC
+-- with no account, first seen during one of those runs and not after. Running this again changes nothing.
+delete from private.phones p
+using (values
+    ('mac', '2026-12-15T17:40:52Z', '2026-12-15T17:55:56Z'),
+    ('mac', '2026-12-15T17:43:17Z', '2026-12-15T17:58:20Z'),
+    ('mac', '2026-12-15T17:54:11Z', '2026-12-15T18:02:54Z'),
+    ('mac', '2026-12-15T17:57:24Z', '2026-12-15T18:03:24Z'),
+    ('mac', '2026-12-15T18:03:22Z', '2026-12-15T18:18:26Z'),
+    ('mac', '2026-12-15T19:06:19Z', '2026-12-15T19:16:29Z'),
+    ('mac', '2026-12-15T19:44:37Z', '2026-12-15T19:53:21Z'),
+    ('mac', '2026-12-15T19:55:36Z', '2026-12-15T19:55:55Z'),
+    ('mac', '2026-12-15T19:55:49Z', '2026-12-15T20:09:29Z'),
+    ('mac', '2026-12-15T20:46:29Z', '2026-12-15T21:01:35Z'),
+    ('mac', '2026-12-15T21:18:31Z', '2026-12-15T21:21:59Z'),
+    ('mac', '2026-12-15T21:21:57Z', '2026-12-15T21:37:01Z'),
+    ('mac', '2026-12-15T21:47:29Z', '2026-12-15T21:53:51Z'),
+    ('mac', '2026-12-15T21:53:49Z', '2026-12-15T22:08:53Z'),
+    ('mac', '2026-12-15T22:29:48Z', '2026-12-15T22:38:17Z'),
+    ('mac', '2026-12-15T22:41:05Z', '2026-12-15T22:56:08Z'),
+    ('mac', '2026-12-15T23:08:08Z', '2026-12-15T23:16:36Z'),
+    ('mac', '2026-12-15T23:16:30Z', '2026-12-15T23:24:09Z'),
+    ('mac', '2026-12-15T23:36:07Z', '2026-12-15T23:47:28Z'),
+    ('mac', '2026-12-15T23:47:51Z', '2026-12-15T23:50:24Z'),
+    ('mac', '2026-12-15T23:50:06Z', '2026-12-15T23:59:07Z'),
+    ('mac', '2026-12-16T00:02:34Z', '2026-12-16T00:12:48Z'),
+    ('mac', '2026-12-16T00:46:04Z', '2026-12-16T00:55:16Z'),
+    ('mac', '2026-12-16T09:19:51Z', '2026-12-16T09:24:30Z'),
+    ('mac', '2026-12-16T09:29:37Z', '2026-12-16T09:36:52Z'),
+    ('mac', '2026-12-16T10:18:46Z', '2026-12-16T10:43:48Z'),
+    ('mac', '2026-12-16T10:43:47Z', '2026-12-16T10:57:26Z'),
+    ('mac', '2026-12-16T18:38:36Z', '2026-12-16T18:53:22Z'),
+    ('mac', '2026-12-16T19:26:43Z', '2026-12-16T19:31:49Z'),
+    ('mac', '2026-12-16T19:31:25Z', '2026-12-16T19:49:01Z'),
+    ('mac', '2026-12-16T21:01:10Z', '2026-12-16T21:06:19Z'),
+    ('mac', '2026-12-16T21:06:19Z', '2026-12-16T21:14:04Z'),
+    ('mac', '2026-12-16T22:03:31Z', '2026-12-16T22:17:13Z'),
+    ('mac', '2026-12-16T23:23:36Z', '2026-12-16T23:23:56Z'),
+    ('mac', '2026-12-16T23:23:50Z', '2026-12-16T23:47:04Z'),
+    ('mac', '2026-12-17T07:22:10Z', '2026-12-17T07:41:57Z'),
+    ('mac', '2026-12-17T10:30:31Z', '2026-12-17T10:40:15Z'),
+    ('mac', '2026-12-17T10:40:09Z', '2026-12-17T10:50:47Z'),
+    ('mac', '2026-12-17T10:50:40Z', '2026-12-17T11:07:06Z'),
+    ('mac', '2026-12-17T11:07:04Z', '2026-12-17T11:15:31Z'),
+    ('mac', '2026-12-17T11:15:15Z', '2026-12-17T11:36:58Z'),
+    ('mac', '2026-12-17T11:36:57Z', '2026-12-17T12:05:40Z'),
+    ('mac', '2026-12-17T12:06:49Z', '2026-12-17T12:30:28Z'),
+    ('mac', '2026-12-17T12:49:27Z', '2026-12-17T13:17:36Z'),
+    ('mac', '2026-12-17T13:47:04Z', '2026-12-17T14:08:37Z'),
+    ('windows', '2026-12-17T10:30:31Z', '2026-12-17T10:36:22Z'),
+    ('windows', '2026-12-17T10:40:09Z', '2026-12-17T10:45:00Z'),
+    ('windows', '2026-12-17T10:50:40Z', '2026-12-17T10:56:08Z'),
+    ('windows', '2026-12-17T11:07:04Z', '2026-12-17T11:12:23Z'),
+    ('windows', '2026-12-17T11:15:15Z', '2026-12-17T11:19:55Z'),
+    ('windows', '2026-12-17T11:36:56Z', '2026-12-17T11:42:20Z'),
+    ('windows', '2026-12-17T12:06:49Z', '2026-12-17T12:16:32Z'),
+    ('windows', '2026-12-17T12:49:27Z', '2026-12-17T13:00:52Z'),
+    ('windows', '2026-12-17T13:47:04Z', '2026-12-17T13:56:39Z')
+) as run(kind, began, ended)
+where p.who is null
+  and private.kind_of(p.maker, p.model) = run.kind
+  and p.first_seen between run.began::timestamptz and run.ended::timestamptz
+  and p.last_seen < run.ended::timestamptz + interval '1 hour';

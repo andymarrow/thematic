@@ -176,6 +176,9 @@ object Floofs {
         }
         Themes.current = Themes.of(Store.settings.value.theme)
         scope.launch { Store.settings.collect { s -> val t = Themes.of(s.theme); if (t !== Themes.current) Themes.current = t } }
+        // Floofs' own test runs on build machines aren't people, so they don't check in
+        if (System.getenv("FLOOFS_CHECK") == "1" || System.getenv("FLOOFS_QUIET") == "1" ||
+            java.io.File(System.getProperty("user.home"), ".floofs-quiet").exists()) app.thematic.net.Insights.quiet = true
         scope.launch { runCatching { Pass.look(); Pass.refreshIfStale(); app.thematic.net.Insights.opened() } }
         if (isMac) runCatching {
             val d = Desktop.getDesktop()
