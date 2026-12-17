@@ -407,7 +407,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
         used += a.id
         // an icon at the very end of the taskbar: as close to it as the screen allows
-        p.homeX = a.rect.centerX().within(halfW(p) + 3f * dp, world.width - halfW(p) - 3f * dp)
+        p.homeX = a.rect.centerX().within(halfW(p) * 1.3f + 4f * dp, world.width - halfW(p) * 1.3f - 4f * dp) // ears and tails too
         p.homeY = a.rect.top + 5f * dp
         p.homeSurf = Surf.ICON; p.homeId = a.id
         p.homeValid = true

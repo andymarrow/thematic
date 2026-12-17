@@ -79,7 +79,6 @@ object WinScreen {
     private const val WS_EX_TOOLWINDOW = 0x00000080L
     private const val WS_EX_APPWINDOW = 0x00040000L
     private const val WS_EX_NOREDIRECTIONBITMAP = 0x00200000L
-    private val ownPid = ProcessHandle.current().pid().toInt()
 
     /** Classes that are never "a window to sit on": the desktop, the taskbars, Windows' own layers. */
     private val skipClasses = setOf(
@@ -123,7 +122,7 @@ object WinScreen {
         ProcessHandle.of(pid.toLong()).flatMap { it.info().command() }.map { java.io.File(it).nameWithoutExtension }.orElse("")
     }.also { if (exeNames.size > 200) exeNames.clear() }
 
-    /** The windows people use, front to back, in points: visible, not minimised, not a tool window, not ours. */
+    /** The windows people use, front to back, in points: visible, not minimised, not a tool window. */
     fun windows(scale: Float): List<WinRaw> {
         if (!realWindows) return emptyList()
         val out = ArrayList<WinRaw>()
@@ -138,8 +137,9 @@ object WinScreen {
                     if (cloaked(h)) return@runCatching
                     val t = title(h)
                     if (t.isEmpty()) return@runCatching
+                    // Floofs' own window counts, as on a Mac (they sit on it, and it covers what's behind it); its
+                    // floof windows and menu are tool windows, left out above
                     val pid = IntByReference().also { User32.INSTANCE.GetWindowThreadProcessId(h, it) }.value
-                    if (pid == ownPid) return@runCatching
                     val r = frame(h) ?: return@runCatching
                     out += WinRaw(Pointer.nativeValue(h.pointer), t, c, exeOf(pid), pid, toPoints(r, scale))
                 }
