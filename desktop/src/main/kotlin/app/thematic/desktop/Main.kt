@@ -83,7 +83,7 @@ fun main(args: Array<String>) {
         System.setProperty("apple.awt.enableTemplateImages", "true")
         System.setProperty("apple.awt.application.name", "Floofs")
     }
-    Log.w("start Floofs ${app.thematic.BuildConfig.VERSION_NAME} on ${android.os.Build.DISPLAY} (${System.getProperty("os.arch")}) java ${System.getProperty("java.version")}")
+    Log.w("start Floofs ${app.thematic.BuildConfig.VERSION_NAME} on ${android.os.Build.DISPLAY} (${System.getProperty("os.arch")}) java ${System.getProperty("java.version")} pid ${ProcessHandle.current().pid()}")
     Thread.setDefaultUncaughtExceptionHandler { _, e -> Log.w("crash: ${e.stackTraceToString().take(4000)}") }
     Floofs.start()
     if (isWindows) {
@@ -135,7 +135,8 @@ object Floofs {
             }
             scope.launch {
                 delay(30_000)
-                withContext(Dispatchers.Main) {
+                // on the app's own thread, where the floofs live
+                javax.swing.SwingUtilities.invokeLater {
                     val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
                     runCatching { WinStage.selfCheck(life, ox, oy) }.onFailure { Log.w("check: $it") }
                     Log.w("check: ${report().lines().take(12).joinToString(" | ")}")
