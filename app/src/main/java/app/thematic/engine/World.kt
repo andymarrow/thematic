@@ -41,6 +41,11 @@ class World {
     /** Everything else drawn in the status bar (notification icons, alarm, VPN…): never sit on these. */
     var statusExtras: List<RectF> = emptyList()
     var appIcons: List<Anchor> = emptyList()
+    /**
+     * The clock, battery and Wi-Fi live in a bar along the bottom (a Windows taskbar), not a status bar up top: they
+     * are in [appIcons] with their own kinds, and whoever lives on them sits on top, the way others sit on app icons.
+     */
+    var trayBelow = false
     /** Flat tops to walk along besides the floor and icons: the windows on a computer screen (empty on a phone). */
     var shelves: List<Anchor> = emptyList()
     var keyboardTop: Float? = null

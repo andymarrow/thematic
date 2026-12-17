@@ -50,12 +50,16 @@ open class Context {
     }
 }
 
-/** Where the Mac app keeps its things: ~/Library/Application Support/Floofs. */
+/** Where the computer app keeps its things: ~/Library/Application Support/Floofs on a Mac, %APPDATA%\Floofs on Windows. */
 object Dirs {
     val root: File by lazy {
         val home = System.getProperty("user.home")
-        val mac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
-        (if (mac) File(home, "Library/Application Support/Floofs") else File(home, ".floofs")).also { it.mkdirs() }
+        val os = System.getProperty("os.name").orEmpty().lowercase()
+        when {
+            os.contains("mac") -> File(home, "Library/Application Support/Floofs")
+            os.startsWith("windows") -> File(System.getenv("APPDATA") ?: home, "Floofs")
+            else -> File(home, ".floofs")
+        }.also { it.mkdirs() }
     }
     val files: File by lazy { File(root, "files").also { it.mkdirs() } }
     val cache: File by lazy { File(root, "cache").also { it.mkdirs() } }
@@ -237,7 +241,7 @@ object Intents {
     fun open(intent: Intent) {
         if (intent.action == Intent.ACTION_SEND) { onShare?.invoke(intent); return }
         // the app's "turn on Accessibility" buttons: macOS's own prompt and its Privacy & Security page
-        if (intent.action == "floofs.mac.accessibility") { app.thematic.desktop.MacScreen.askForAccess(); return }
+        if (intent.action == "floofs.mac.accessibility") { if (app.thematic.desktop.isMac) app.thematic.desktop.MacScreen.askForAccess(); return }
         val u = intent.data?.toString() ?: return
         if (!(u.startsWith("http://") || u.startsWith("https://") || u.startsWith("mailto:"))) return
         runCatching {

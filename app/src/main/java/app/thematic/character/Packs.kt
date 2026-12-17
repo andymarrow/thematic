@@ -1,14 +1,26 @@
 package app.thematic.character
 
 /** Where on the phone a character likes to hang out. */
-enum class Spot(val label: String, val emoji: String, val blurb: String) {
-    BATTERY("Battery", "🔋", "Hangs off your battery icon"),
+/**
+ * Where a character lives. On Windows the same places have their PC names: the tray's icons are sat on rather than
+ * hung from, the app icons are the taskbar's, and with no camera on a PC's screen the camera one has the Start button.
+ */
+enum class Spot(
+    private val phoneLabel: String, private val phoneEmoji: String, private val phoneBlurb: String,
+    private val pc: Triple<String, String, String>? = null,
+) {
+    BATTERY("Battery", "🔋", "Hangs off your battery icon", Triple("Battery", "🔋", "Sits on your battery icon")),
     CLOCK("Clock", "🕒", "Naps on top of the clock"),
-    SIGNAL("Signal", "📶", "Swings from the Wi-Fi & signal bars"),
+    SIGNAL("Signal", "📶", "Swings from the Wi-Fi & signal bars", Triple("Wi-Fi", "📶", "Sits on the Wi-Fi icon")),
     NOTIFICATIONS("Notifications", "🔔", "Delivers every new notification"),
-    CAMERA("Camera hole", "📷", "Plays with the front camera cut-out"),
-    APPS("App icons", "📱", "Sits on your apps on the home screen"),
+    CAMERA("Camera hole", "📷", "Plays with the front camera cut-out", Triple("Start button", "🏁", "Keeps the Start button company")),
+    APPS("App icons", "📱", "Sits on your apps on the home screen", Triple("Taskbar apps", "📌", "Sits on your apps on the taskbar")),
     ROAM("Free roam", "🐾", "Wanders, climbs walls, explores"),
+    ;
+
+    val label: String get() = if (app.thematic.ui.IS_WINDOWS && pc != null) pc.first else phoneLabel
+    val emoji: String get() = if (app.thematic.ui.IS_WINDOWS && pc != null) pc.second else phoneEmoji
+    val blurb: String get() = if (app.thematic.ui.IS_WINDOWS && pc != null) pc.third else phoneBlurb
 }
 
 enum class Personality(val label: String) {

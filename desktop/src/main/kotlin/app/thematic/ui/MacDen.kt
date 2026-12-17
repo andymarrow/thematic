@@ -68,8 +68,12 @@ import kotlin.math.abs
  * dragged and thrown.
  */
 
-/** The traffic lights' strip: the window's title bar is see-through and the den goes under it. */
-private val TOP = 30.dp
+/** The traffic lights' strip: the window's title bar is see-through and the den goes under it. On Windows the title
+ *  bar is Windows' own (coloured to match, see [denTop]), so the den starts right under it. */
+private val TOP = if (IS_WINDOWS) 6.dp else 30.dp
+
+/** The colour at the top of the den, for a Windows title bar painted to match. */
+val denTop = androidx.compose.runtime.mutableStateOf(androidx.compose.ui.graphics.Color.Unspecified)
 /** The den above the tabs, title bar strip included. */
 private val DEN = 136.dp
 private val TAB_H = 48.dp
@@ -85,7 +89,9 @@ private const val DEN_SCALE = 1.6f
 fun MacDen(show: Boolean, items: List<Tabs.Item>, selId: String, onSelect: (String) -> Unit, content: @Composable () -> Unit) {
     // the page slides down to make room for the den the first time it shows (after the welcome)
     val top by animateDpAsState(if (show) DEN + TAB_H else TOP, tween(480, easing = FastOutSlowInEasing))
-    Box(Modifier.fillMaxSize().background(if (show) Ink.strong else Ink.cream)) {
+    val topColor = if (show) Ink.strong else Ink.cream
+    androidx.compose.runtime.SideEffect { denTop.value = topColor }
+    Box(Modifier.fillMaxSize().background(topColor)) {
         if (show) Den(items, selId, onSelect)
         val enter = remember { Animatable(1f) }
         LaunchedEffect(selId) { enter.snapTo(0f); enter.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }

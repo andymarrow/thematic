@@ -119,6 +119,10 @@ class Fx {
         for (p in items) drawParticle(c, p)
     }
 
+    /** How many particles are out, and one of them on its own (for a host that gives each its own little window). */
+    val count get() = items.size
+    fun drawOne(c: Canvas, i: Int) { items.getOrNull(i)?.let { drawParticle(c, it) } }
+
     private fun fade(p: Particle): Float {
         val t = p.life / p.max
         val inT = (p.life / 0.12f).coerceAtMost(1f)

@@ -3,16 +3,17 @@ package android.os
 import java.io.File
 import javax.swing.SwingUtilities
 
-/** A Mac, described the way the phone code asks about a device. */
+/** A Mac or a Windows PC, described the way the phone code asks about a device. */
 object Build {
-    @JvmField val MANUFACTURER = "Apple"
-    @JvmField val BRAND = "Apple"
-    @JvmField val MODEL = "Mac"
-    @JvmField val DEVICE = "mac"
-    @JvmField val PRODUCT = "mac"
+    private val win = app.thematic.desktop.isWindows
+    @JvmField val MANUFACTURER = if (win) "PC" else "Apple"
+    @JvmField val BRAND = if (win) "Windows" else "Apple"
+    @JvmField val MODEL = if (win) "Windows PC" else "Mac"
+    @JvmField val DEVICE = if (win) "windows" else "mac"
+    @JvmField val PRODUCT = if (win) "windows" else "mac"
     @JvmField val HARDWARE = System.getProperty("os.arch").orEmpty()
-    @JvmField val FINGERPRINT = "apple/mac/${System.getProperty("os.version")}"
-    @JvmField val DISPLAY = "macOS ${System.getProperty("os.version")}"
+    @JvmField val FINGERPRINT = (if (win) "microsoft/windows/" else "apple/mac/") + System.getProperty("os.version")
+    @JvmField val DISPLAY = (if (win) "Windows " else "macOS ") + System.getProperty("os.version")
 
     object VERSION {
         @JvmField val SDK_INT = 36

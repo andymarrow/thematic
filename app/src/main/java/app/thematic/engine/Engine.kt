@@ -283,6 +283,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 p.homeValid = true
                 continue
             }
+            if (world.trayBelow && p.spot != Spot.APPS && p.spot != Spot.ROAM) {
+                planTray(p, usedIcons)
+                if (p.homeValid) applyRoam(p, usedIcons)
+                continue
+            }
             when (p.spot) {
                 Spot.BATTERY -> planHang(p, listOf(AnchorKind.BATTERY, AnchorKind.SIGNAL, AnchorKind.WIFI), usedAnchors)
                 Spot.SIGNAL -> planHang(p, listOf(AnchorKind.WIFI, AnchorKind.SIGNAL, AnchorKind.BATTERY), usedAnchors)
@@ -299,6 +304,26 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (p.homeValid) applyRoam(p, usedIcons)
         }
         spreadHangers()
+        if (world.trayBelow) spreadTray()
+    }
+
+    /**
+     * Windows' Wi-Fi, volume and battery icons sit shoulder to shoulder, narrower than a floof: keep the rightmost
+     * on its icon and move each of the others over to the taskbar's edge just beside it, side by side.
+     */
+    private fun spreadTray() {
+        val ss = pets.filter { p ->
+            p.homeValid && p.roam == null && p.homeSurf == Surf.ICON &&
+                world.anchor(p.homeId)?.kind?.let { it != AnchorKind.APP_ICON } == true
+        }.sortedByDescending { it.homeX }
+        for (i in 1 until ss.size) {
+            val a = ss[i - 1]; val b = ss[i]
+            val need = (halfW(a, a.homeSize) + halfW(b, b.homeSize)) * 1.05f + 2f * dp
+            if (a.homeX - b.homeX >= need) continue
+            b.homeX = (a.homeX - need).within(halfW(b, b.homeSize) + 3f * dp, world.width)
+            b.homeY = world.floorY()
+            b.homeSurf = Surf.FLOOR; b.homeId = null
+        }
     }
 
     /**
@@ -350,6 +375,41 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             }
             else -> p.roam = null
         }
+    }
+
+    /**
+     * A taskbar along the bottom (Windows): the clock, battery and Wi-Fi are in it, so whoever lives on them sits on
+     * top of theirs (the clock one naps there). Someone for the notifications takes the clock if it's free, else the
+     * taskbar just beside it. Nothing found: wait on the taskbar's edge near the right-hand corner.
+     */
+    private fun planTray(p: Pet, used: HashSet<String>) {
+        val kinds = when (p.spot) {
+            Spot.BATTERY -> listOf(AnchorKind.BATTERY, AnchorKind.WIFI, AnchorKind.SIGNAL)
+            Spot.SIGNAL -> listOf(AnchorKind.WIFI, AnchorKind.SIGNAL, AnchorKind.BATTERY)
+            Spot.NOTIFICATIONS -> listOf(AnchorKind.NOTIFS, AnchorKind.CLOCK)
+            // a PC has no camera hole: the Start button is the camera floof's seat
+            Spot.CAMERA -> listOf(AnchorKind.CAMERA)
+            else -> listOf(AnchorKind.CLOCK)
+        }
+        val tray = world.appIcons.filter { it.kind != AnchorKind.APP_ICON }
+        val a = kinds.firstNotNullOfOrNull { k -> tray.firstOrNull { it.kind == k && it.id !in used } }
+        p.homeSize = sitSize(p)
+        p.perch = if (p.spot == Spot.CLOCK) Perch.NAP else Perch.SIT
+        p.iconId = null
+        if (a == null) {
+            // beside the clock (or the right-hand end of the taskbar) on the taskbar's top edge
+            val ref = tray.firstOrNull { it.kind == AnchorKind.CLOCK }?.rect?.left ?: (world.width - 60f * dp)
+            p.homeX = (ref - halfW(p) - 6f * dp).within(halfW(p) + 4f * dp, world.width - halfW(p) - 4f * dp)
+            p.homeY = world.floorY()
+            p.homeSurf = Surf.FLOOR; p.homeId = null
+            p.homeValid = true
+            return
+        }
+        used += a.id
+        p.homeX = a.rect.centerX()
+        p.homeY = a.rect.top + 5f * dp
+        p.homeSurf = Surf.ICON; p.homeId = a.id
+        p.homeValid = true
     }
 
     /** Hang from an icon in the status bar (battery, Wi-Fi, signal). */
@@ -468,7 +528,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
 
     private fun planIcon(p: Pet, used: HashSet<String>) {
         val size = sitSize(p)
-        val shown = world.appIcons.filter { !covered(it) }
+        val shown = world.appIcons.filter { !covered(it) && it.kind == AnchorKind.APP_ICON }
         if (shown.isEmpty()) { p.iconId?.let { used.remove(it) }; p.iconId = null; planFloor(p); return }
         p.homeSize = size
         p.perch = Perch.SIT
@@ -943,7 +1003,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             return
         }
         p.roam = when {
-            r < (if (climby) 0.34f else 0.18f) -> Goal(Surf.CEIL, world.width * (0.14f + Random.nextFloat() * 0.72f), world.ceilY())
+            // a swing from the bar up top (there is none when the bar is a taskbar along the bottom)
+            !world.trayBelow && r < (if (climby) 0.34f else 0.18f) -> Goal(Surf.CEIL, world.width * (0.14f + Random.nextFloat() * 0.72f), world.ceilY())
             r < 0.78f && icons.isNotEmpty() -> icons.random().let { Goal(Surf.ICON, it.rect.centerX(), it.rect.top + 5f * dp, it.id) }
             else -> Goal(Surf.FLOOR, world.width * (0.1f + Random.nextFloat() * 0.8f), world.floorY())
         }
@@ -2639,7 +2700,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         m.bx += dx; m.spin += dx / ballR(); m.by = world.floorY() - ballR()
     }
 
-    private fun drawMeet(c: Canvas) {
+    /** The shared thing two friends are doing (a ball, a pot, a coffee pot), drawn over both. */
+    fun drawMeet(c: Canvas) {
         val m = meet ?: return
         if (m.phase == 0) return
         val s = sitSize(m.a, m.b); val floor = world.floorY()
@@ -2754,7 +2816,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             Perch.SIT -> when {
                 p.iconId != null && go && r < 0.3f -> {
                     // hop over to another app
-                    val others = world.appIcons.filter { it.id != p.iconId && pets.none { q -> q.iconId == it.id } }
+                    val others = world.appIcons.filter { it.kind == AnchorKind.APP_ICON && it.id != p.iconId && pets.none { q -> q.iconId == it.id } }
                     // a deliberate hop: jump there (wandered), never the fade used when the screen itself changes
                     others.randomOrNull()?.let { p.iconId = it.id; p.wandered = true; lastPlan = -1 }
                 }
@@ -4020,7 +4082,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         drawGifted(c, p, drawY(p), s * p.giftScale)
     }
 
-    private fun drawBubbleOf(c: Canvas, p: Pet) {
+    fun drawBubbleOf(c: Canvas, p: Pet) {
         if (p.mode == Mode.HIDDEN || p.vis < 0.95f) return
         // bubbles for things the character can't hold
         val needBubble = p.actProp != Prop.NONE && p.pose.prop == Prop.NONE && p.act != Act.IDLE

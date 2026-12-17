@@ -53,6 +53,13 @@ object MacPrefs {
         }
     }
 
+    /** True the first time it's asked about [what], false ever after. */
+    fun once(what: String): Boolean {
+        if (sp.getBoolean("once_$what", false)) return false
+        sp.edit().putBoolean("once_$what", true).apply()
+        return true
+    }
+
     private var accessChecks = 0
 
     /**

@@ -102,10 +102,10 @@ fun SquadScreen(onBrowse: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (settings.live) onMac("Out on your phone", "Out on your Mac") else "Hiding in the app", style = Type.h3, color = if (settings.live) Ink.onStrong else Ink.ink)
+                    Text(if (settings.live) onMac("Out on your phone", "Out on your Mac", "Out on your PC") else "Hiding in the app", style = Type.h3, color = if (settings.live) Ink.onStrong else Ink.ink)
                     val sub = when {
                         !settings.live -> "Flip the switch to let them out"
-                        mode == "accessibility" -> onMac("Full mode · sitting on real icons", "On your Dock, menu bar and windows")
+                        mode == "accessibility" -> onMac("Full mode · sitting on real icons", "On your Dock, menu bar and windows", "On your taskbar and windows")
                         mode == "overlay" -> onMac("Backup mode · turn on Accessibility for the full magic", "On your windows · turn on Accessibility for the Dock and menu bar")
                         else -> "Waiting for permission…"
                     }
@@ -113,7 +113,7 @@ fun SquadScreen(onBrowse: () -> Unit) {
                 }
                 Toggle(settings.live, Ink.mint, interactive = false) { on -> flipLive(ctx, on) { nav.navigate("setup") } }
             }
-            if (!perms.a11y && settings.a11yWanted && !IS_MAC) {
+            if (!perms.a11y && settings.a11yWanted && !IS_DESKTOP) {
                 SpacerH(10.dp)
                 SwitchedOffCard()
             } else if (!perms.a11y) {
@@ -192,11 +192,11 @@ private fun MacSquad(settings: Settings, running: Boolean, mode: String?, a11y: 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(if (settings.live) "Out on your Mac" else "Hiding in the app", style = Type.h3, color = if (settings.live) Ink.onStrong else Ink.ink)
+                Text(if (settings.live) onMac("", "Out on your Mac", "Out on your PC") else "Hiding in the app", style = Type.h3, color = if (settings.live) Ink.onStrong else Ink.ink)
                 Text(
                     when {
                         !settings.live -> "Flip the switch to let them out"
-                        mode == "accessibility" -> "On your Dock, menu bar and windows"
+                        mode == "accessibility" -> onMac("", "On your Dock, menu bar and windows", "On your taskbar and windows")
                         mode == "overlay" -> "On your windows for now"
                         else -> "Waiting for permission…"
                     },
@@ -309,7 +309,7 @@ internal fun DebugCard(mode: String?) {
     var copied by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
         Text("Something look off?", style = Type.h3, color = Ink.ink)
-        Text(onMac("Copy a short report of what the characters saw on your phone and paste it to us. It stays on your phone until you paste it.", "Copy a short report of what the characters saw on your Mac and paste it to us. It stays on your Mac until you paste it."), style = Type.small, color = Ink.soft)
+        Text(onMac("Copy a short report of what the characters saw on your phone and paste it to us. It stays on your phone until you paste it.", "Copy a short report of what the characters saw on your Mac and paste it to us. It stays on your Mac until you paste it.", "Copy a short report of what the characters saw on your PC and paste it to us. It stays on your PC until you paste it."), style = Type.small, color = Ink.soft)
         SpacerH(12.dp)
         Chip(if (copied) "✓ Copied" else "📋 Copy report", copied, color = Ink.accent) {
             val p = DeviceProfile.get(ctx)
@@ -621,16 +621,16 @@ internal fun LookCard(s: Settings) {
 @Composable
 internal fun BehaviourCard(s: Settings) {
     Column(Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card).padding(18.dp)) {
-        if (!IS_MAC) {
+        if (!IS_DESKTOP) {
             ToggleRow("📱", "Sit on my app icons", s.onAppIcons) { v -> Store.update { it.copy(onAppIcons = v) } }
             ToggleRow("💌", "React to notifications", s.reactNotifications) { v -> Store.update { it.copy(reactNotifications = v) } }
             ToggleRow("📳", "Shake to scatter them", s.shakeToScatter) { v -> Store.update { it.copy(shakeToScatter = v) } }
             ToggleRow("🎢", "Tilt physics", s.tiltPhysics) { v -> Store.update { it.copy(tiltPhysics = v) } }
         }
         ToggleRow("🌙", "Sleepy at night", s.nightMode) { v -> Store.update { it.copy(nightMode = v) } }
-        if (!IS_MAC) ToggleRow("⏳", "Doomscroll nudges", s.doomscrollNudge) { v -> Store.update { it.copy(doomscrollNudge = v) } }
+        if (!IS_DESKTOP) ToggleRow("⏳", "Doomscroll nudges", s.doomscrollNudge) { v -> Store.update { it.copy(doomscrollNudge = v) } }
         ToggleRow("🔋", "Battery saver (calmer animations)", s.batterySaver) { v -> Store.update { it.copy(batterySaver = v) } }
-        if (IS_MAC) MacToggles()
+        if (IS_DESKTOP) MacToggles()
     }
 }
 

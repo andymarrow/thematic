@@ -14,7 +14,8 @@ import app.thematic.character.Wilds
 import app.thematic.core.Settings
 import app.thematic.core.Store
 import app.thematic.engine.Engine
-import app.thematic.ui.IS_MAC
+import app.thematic.ui.IS_DESKTOP
+import app.thematic.ui.IS_WINDOWS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -65,8 +66,10 @@ object Pass {
     private var checkedAt = 0L
     private var lookedAt = 0L
 
-    private val NEWER = if (IS_MAC) "macNewer" else "newer"
-    private val NEWER_CODE = if (IS_MAC) "macNewerCode" else "newerCode"
+    /** Which app the website's version line is for: the phone's, the Mac's ("mac") or Windows' ("windows"). */
+    private val LINE = if (IS_WINDOWS) "windows" else "mac"
+    private val NEWER = if (IS_DESKTOP) LINE + "Newer" else "newer"
+    private val NEWER_CODE = if (IS_DESKTOP) LINE + "NewerCode" else "newerCode"
 
     /** Where the website says whether the pass is on sale and which app version is the latest. */
     var shopUrl = "$SITE/app.json"
@@ -105,7 +108,7 @@ object Pass {
             }.getOrNull()
         } ?: run { lookedAt = now - 11 * 3600_000L; return }   // try again in an hour
         // the Mac has its own line in the note: "mac": { "version", "code" }
-        val app = if (IS_MAC) j.optJSONObject("mac") ?: JSONObject() else j
+        val app = if (IS_DESKTOP) j.optJSONObject(LINE) ?: JSONObject() else j
         val code = app.optInt("code", 0)
         val name = app.optString("version").takeIf { it.isNotBlank() && code > BuildConfig.VERSION_CODE }
         selling = j.optBoolean("selling", false)

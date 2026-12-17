@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -65,18 +67,33 @@ import java.awt.Desktop
 import java.awt.MouseInfo
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 private const val OVERLAY = "Floofs overlay"
 
 /** How much bigger the app's screens are drawn on a Mac than on a phone. */
 private const val UI_ZOOM = 1.1f
 
-fun main() {
-    System.setProperty("apple.awt.enableTemplateImages", "true")
-    System.setProperty("apple.awt.application.name", "Floofs")
-    Log.w("start Floofs ${app.thematic.BuildConfig.VERSION_NAME} on macOS ${System.getProperty("os.version")} (${System.getProperty("os.arch")}) java ${System.getProperty("java.version")}")
+fun main(args: Array<String>) {
+    // Windows: one Floofs at a time. Opening it again, or a floofs:// link from the browser, goes to the one running.
+    if (isWindows && !WinLink.claim(args) { link ->
+            javax.swing.SwingUtilities.invokeLater { if (link != null) Floofs.link(link) else Floofs.show() }
+        }) return
+    if (isMac) {
+        System.setProperty("apple.awt.enableTemplateImages", "true")
+        System.setProperty("apple.awt.application.name", "Floofs")
+    }
+    Log.w("start Floofs ${app.thematic.BuildConfig.VERSION_NAME} on ${android.os.Build.DISPLAY} (${System.getProperty("os.arch")}) java ${System.getProperty("java.version")}")
     Thread.setDefaultUncaughtExceptionHandler { _, e -> Log.w("crash: ${e.stackTraceToString().take(4000)}") }
     Floofs.start()
+    if (isWindows) {
+        WinScreen.registerLinks()
+        WinTaskbar.start()
+        WinStage.start()
+        // opened at sign-in: out on the desktop, the window stays closed
+        if ("--login" in args) Floofs.windowOpen.value = false
+        args.firstOrNull { it.startsWith("floofs:") }?.let { Floofs.link(it) }
+    }
     application { FloofsApp() }
 }
 
@@ -84,7 +101,7 @@ fun main() {
 object Floofs {
     val display by lazy { Display.main() }
     val life by lazy { Life() }
-    private val probe = Probe()
+    private val probe: (Display) -> Desk by lazy { if (isWindows) WinProbe()::read else Probe()::read }
     private val latest = AtomicReference<Desk?>(null)
     private var applied: Desk? = null
     private var sinceUpdate = 0f
@@ -92,6 +109,10 @@ object Floofs {
 
     /** The Floofs window is open (the floofs on the desktop stay either way). */
     val windowOpen = MutableStateFlow(true)
+    /** Counts "come to the front" requests (opening Floofs again while its window is already open). */
+    val raise = MutableStateFlow(0)
+
+    fun show() { windowOpen.value = true; raise.value++ }
     var dragging = false
     private var through = true
     private var hiddenUntil = 0L
@@ -103,10 +124,26 @@ object Floofs {
         Account.init(ctx)
         MacPrefs.load()
         MacSound.init()
-        runCatching { app.thematic.core.Diag.attach(ctx.filesDir, "mac-" + app.thematic.BuildConfig.VERSION_NAME) }
+        runCatching { app.thematic.core.Diag.attach(ctx.filesDir, (if (isWindows) "win-" else "mac-") + app.thematic.BuildConfig.VERSION_NAME) }
         Store.serviceRunning.value = true
+        // Windows lets any app see the taskbar and the windows: nothing to switch on
+        if (isWindows) Store.overlayMode.value = "accessibility"
+        // the build's launch check on a fresh Windows: a starter squad out, then Windows asked where clicks land
+        if (isWindows && System.getenv("FLOOFS_CHECK") == "1") {
+            if (!Store.settings.value.onboarded) Store.update { s ->
+                s.copy(onboarded = true, themePicked = true, live = true, squad = Life.starterSquad().map { app.thematic.core.SquadSlot(it.id, it.spot) })
+            }
+            scope.launch {
+                delay(30_000)
+                withContext(Dispatchers.Main) {
+                    val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
+                    runCatching { WinStage.selfCheck(life, ox, oy) }.onFailure { Log.w("check: $it") }
+                    Log.w("check: ${report().lines().take(12).joinToString(" | ")}")
+                }
+            }
+        }
         // "accessibility" when macOS lets them see the Dock and menu bar, "overlay" (still out, on the windows) otherwise
-        scope.launch {
+        if (isMac) scope.launch {
             while (true) {
                 val ok = MacScreen.trusted()
                 Store.overlayMode.value = if (ok) "accessibility" else "overlay"
@@ -132,7 +169,7 @@ object Floofs {
     fun link(s: String) {
         Log.w("link ${s.substringBefore('?')}")
         val uri = android.net.Uri.parse(s)
-        windowOpen.value = true
+        show()
         if (Supa.isReturn(uri)) {
             if (!app.thematic.ui.Unlock.showing) Store.openRoute.value = "tab:collect"
             scope.launch { runCatching { SignIn.finish(uri) }.onFailure { Log.w("sign in: $it") } }
@@ -150,21 +187,26 @@ object Floofs {
 
     /** What Floofs sees and what everyone is doing, for when something looks wrong on a real Mac. */
     fun report(): String = buildString {
-        appendLine("Floofs for Mac report")
-        appendLine("macOS ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), java ${System.getProperty("java.version")}")
+        appendLine(if (isWindows) "Floofs for Windows report" else "Floofs for Mac report")
+        appendLine("${android.os.Build.DISPLAY} (${System.getProperty("os.arch")}), java ${System.getProperty("java.version")}, ${app.thematic.BuildConfig.VERSION_NAME}")
         appendLine("display ${display.box} scale ${display.scale} insets top ${display.top} bottom ${display.bottom}")
-        appendLine("can see the Dock and menu bar: ${MacScreen.trusted()}")
+        if (isWindows) {
+            appendLine("taskbar ${WinScreen.taskbar(display.scale)}, floof windows ${WinStage.describe()}")
+            WinTaskbar.latest?.let { r -> appendLine("taskbar buttons ${r.buttons.size}, clock ${r.clock != null}, wifi ${r.wifi != null}, battery ${r.battery != null}") }
+                ?: appendLine("taskbar buttons: not read yet")
+        } else appendLine("can see the Dock and menu bar: ${MacScreen.trusted()}")
         appendLine("signed in: ${Supa.session.value != null}, pass: ${Pass.has}")
         applied?.let { d ->
-            appendLine("menu bar ${d.menuBar}, notch ${d.notch}, dock ${d.dock} with ${d.dockIcons.size} icons")
-            appendLine("menu bar items: " + d.barItems.joinToString { "${it.kind}@${it.box.l.toInt()}-${it.box.r.toInt()}" })
+            if (isWindows) appendLine("taskbar ${d.dock} with ${d.dockIcons.size} buttons, tray below ${d.trayBelow}")
+            else appendLine("menu bar ${d.menuBar}, notch ${d.notch}, dock ${d.dock} with ${d.dockIcons.size} icons")
+            appendLine((if (isWindows) "tray: " else "menu bar items: ") + d.barItems.joinToString { "${it.kind}@${it.box.l.toInt()}-${it.box.r.toInt()}" })
             appendLine("windows: " + d.windows.take(8).joinToString { "${it.app} ${it.box.l.toInt()},${it.box.t.toInt()} ${it.box.w.toInt()}x${it.box.h.toInt()}" })
             appendLine("shelves: ${DeskMap.shelves(d).size}, front ${d.frontApp}, full screen ${d.fullScreen}, battery ${d.battery} ${if (d.charging) "charging" else ""}")
         }
         appendLine("out ${life.live}, tucked ${life.hidden}, size ${life.size}")
         for (p in life.engine.pets) appendLine("${p.member.name}/${p.spot}: ${p.mode} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} -> ${p.homeSurf} ${p.act}")
         appendLine("--- log")
-        runCatching { java.io.File(System.getProperty("user.home"), "Library/Logs/Floofs.log").readLines().takeLast(40).forEach { appendLine(it) } }
+        runCatching { Log.path?.readLines()?.takeLast(40)?.forEach { appendLine(it) } }
     }
 
     fun copyReport() {
@@ -176,7 +218,7 @@ object Floofs {
     /** A fresh look at the screen, ten times a second, on a background thread. */
     suspend fun probeLoop() = withContext(Dispatchers.IO) {
         while (isActive) {
-            runCatching { latest.set(probe.read(display)) }.onFailure { Log.w("probe: $it") }
+            runCatching { latest.set(probe(display)) }.onFailure { Log.w("probe: $it") }
             delay(100)
         }
     }
@@ -189,14 +231,46 @@ object Floofs {
         if (life.hidden && hiddenUntil in 1..System.currentTimeMillis()) tuck(false)
         // "Get together", "Snack" and the rest from the Squad page play on the floofs out here
         Bridge.stage?.let { st -> Bridge.nextPoke()?.let { runCatching { it(st) } } }
+        // Windows: the floofs' own windows heard the clicks; turn them into taps and drags
+        val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
+        if (isWindows) WinStage.handle(life, ox, oy)
         MouseInfo.getPointerInfo()?.location?.let { m ->
             val x = (m.x - display.box.l) * display.scale
             val y = (m.y - display.box.t) * display.scale
             life.pointer(x, y, dt)
-            val over = dragging || life.petAt(x, y) != null
-            if (over == through) { through = !over; AppKit.passClicks(OVERLAY, through) }
+            // on a Mac the one big layer has to be told when to let clicks through; Windows' small ones know by themselves
+            if (isMac) {
+                val over = dragging || life.petAt(x, y) != null
+                if (over == through) { through = !over; AppKit.passClicks(OVERLAY, through) }
+            }
         }
-        return life.frame(dt)
+        val wait = life.frame(dt)
+        if (isWindows) {
+            WinStage.render(life.engine, life.world.width, life.world.height, ox, oy)
+            if (WinStage.holding) return minOf(wait, 1f / 60f)
+        }
+        return wait
+    }
+
+    /**
+     * Windows: the floofs' clock. Each step moves and paints them; then it waits as long as they asked (a sleeping
+     * squad asks for a few frames a second, a busy one for the screen's own pace), or less when one is clicked.
+     */
+    suspend fun windowsLoop() {
+        val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        WinStage.onPress = { wake.trySend(Unit) }
+        var last = System.nanoTime()
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val now = System.nanoTime()
+            val dt = ((now - last) / 1e9f).coerceIn(0f, 0.25f)
+            last = now
+            val wait = runCatching { tick(dt) }.onFailure { Log.w("tick: ${it.stackTraceToString().take(2000)}") }.getOrDefault(0.1f)
+            if (wait <= 1f / 45f) {
+                // in step with the screen, like the Mac's frame clock (Windows' timers are too coarse for 60 a second)
+                val paced = withContext(Dispatchers.IO) { WinScreen.nextFrame() }
+                if (!paced) delay(8)
+            } else kotlinx.coroutines.withTimeoutOrNull((wait * 1000f).toLong()) { wake.receive() }
+        }
     }
 }
 
@@ -210,26 +284,51 @@ fun ApplicationScope.FloofsApp() {
     LaunchedEffect(settings) { Floofs.life.apply(settings) }
     LaunchedEffect(Unit) { Bridge.stage = Stage(Floofs.life.engine) }
 
-    Overlay()
+    if (isWindows) {
+        LaunchedEffect(Unit) { Floofs.probeLoop() }
+        LaunchedEffect(Unit) { Floofs.windowsLoop() }
+        DisposableEffect(Unit) {
+            WinTray.install(onOpen = { Floofs.show() })
+            onDispose { WinTray.remove() }
+        }
+        val menu by WinTray.menuAt.collectAsState()
+        menu?.let { at ->
+            WinTrayMenu(at, trayLines(
+                tucked = tucked, atLogin = atLogin,
+                onOpen = { Floofs.show() },
+                onCall = { Floofs.life.callThemOver() },
+                onSnack = { Bridge.feedAll() },
+                onTuck = { tucked = !tucked; Floofs.tuck(tucked) },
+                onLogin = { atLogin = !atLogin; LoginItem.set(atLogin) },
+                onReport = { Floofs.copyReport() },
+                onExit = { WinTray.remove(); exitApplication() },
+            ), onClose = { WinTray.menuAt.value = null })
+        }
+    } else {
+        Overlay()
+        Tray(
+            icon = remember { BitmapPainter(pawIcon()) },
+            tooltip = "Floofs",
+            menu = {
+                Item("Open Floofs", onClick = { Floofs.windowOpen.value = true })
+                Separator()
+                Item("Call them over", onClick = { Floofs.life.callThemOver() })
+                Item("Snack time", onClick = { Bridge.feedAll() })
+                Item(if (tucked) "Bring them back" else "Hide for an hour", onClick = { tucked = !tucked; Floofs.tuck(tucked) })
+                Separator()
+                CheckboxItem("Open when I log in", atLogin, onCheckedChange = { atLogin = it; LoginItem.set(it) })
+                Item("Copy report", onClick = { Floofs.copyReport() })
+                Separator()
+                Item("Quit Floofs", onClick = ::exitApplication)
+            },
+        )
+    }
 
-    Tray(
-        icon = remember { BitmapPainter(pawIcon()) },
-        tooltip = "Floofs",
-        menu = {
-            Item("Open Floofs", onClick = { Floofs.windowOpen.value = true })
-            Separator()
-            Item("Call them over", onClick = { Floofs.life.callThemOver() })
-            Item("Snack time", onClick = { Bridge.feedAll() })
-            Item(if (tucked) "Bring them back" else "Hide for an hour", onClick = { tucked = !tucked; Floofs.tuck(tucked) })
-            Separator()
-            CheckboxItem("Open when I log in", atLogin, onCheckedChange = { atLogin = it; LoginItem.set(it) })
-            Item("Copy report", onClick = { Floofs.copyReport() })
-            Separator()
-            Item("Quit Floofs", onClick = ::exitApplication)
-        },
-    )
-
-    if (open) AppWindow(onClose = { Floofs.windowOpen.value = false })
+    if (open) AppWindow(onClose = {
+        Floofs.windowOpen.value = false
+        // Windows: the first time, say where Floofs went (it's still out on the desktop)
+        if (isWindows) WinTray.firstClose()
+    })
 }
 
 /** The Floofs app itself, in a Mac window. */
@@ -244,12 +343,28 @@ private fun AppWindow(onClose: () -> Unit) {
     )
     Window(onCloseRequest = onClose, title = "Floofs", state = state, icon = remember { BitmapPainter(appIcon()) }) {
         LaunchedEffect(Unit) {
-            // the den goes right up under the traffic lights: a see-through title bar, no title
-            window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
-            window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
-            window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+            if (isMac) {
+                // the den goes right up under the traffic lights: a see-through title bar, no title
+                window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+                window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+                window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+            }
             window.minimumSize = java.awt.Dimension(860, 600)
-            AppKit.activate(); window.toFront()
+            if (isMac) AppKit.activate()
+            window.toFront()
+        }
+        if (isWindows) {
+            // Windows keeps its own title bar (so Snap and the edges work as people expect), painted in the den's
+            // colour with no title on it, so it reads as one piece with the den, as on a Mac
+            val top by app.thematic.ui.denTop
+            LaunchedEffect(top) {
+                if (top != Color.Unspecified) {
+                    val rgb = ((top.red * 255f + 0.5f).toInt() shl 16) or ((top.green * 255f + 0.5f).toInt() shl 8) or (top.blue * 255f + 0.5f).toInt()
+                    WinScreen.titleBar(window, rgb, dark = top.luminance() < 0.5f)
+                }
+            }
+            val raise by Floofs.raise.collectAsState()
+            LaunchedEffect(raise) { if (raise > 0) { WinScreen.foreground(window); window.toFront(); window.requestFocus() } }
         }
         // a Mac screen is seen from further away than a phone: everything a little bigger
         val base = LocalDensity.current
@@ -402,8 +517,8 @@ private fun pawIcon(): androidx.compose.ui.graphics.ImageBitmap {
     return s.makeImageSnapshot().toComposeImageBitmap()
 }
 
-/** The app icon (from the Mac app's icon file), for the window. */
+/** The app icon, for the window (and on Windows its taskbar button): the Mac's tile, or Windows' plain Mochi. */
 private fun appIcon(): androidx.compose.ui.graphics.ImageBitmap =
     runCatching {
-        Floofs::class.java.getResourceAsStream("/Floofs.png")!!.use { org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap() }
+        Floofs::class.java.getResourceAsStream(if (isWindows) "/Floofs-win.png" else "/Floofs.png")!!.use { org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap() }
     }.getOrElse { pawIcon() }

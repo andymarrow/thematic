@@ -1,0 +1,47 @@
+# Puts the newest Windows installer (Floofs-Setup.exe, built and test-installed by the Windows workflow) behind the
+# website's "Download for Windows" button: a GitHub release named for the Windows version, like windows-1.0.0, with
+# Floofs-Setup.exe on it. Run it from the Actions tab (Windows download → Run workflow) once a Windows build has
+# passed. Running it again for the same version replaces the file.
+name: Windows download
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The newest installer from the Windows workflow
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Floofs-windows-installer&per_page=1" --jq '.artifacts[0].id // empty')
+          if [ -z "$id" ]; then echo "::error::No Windows installer yet: let the Windows workflow finish first."; exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > installer.zip
+          unzip -o installer.zip
+          sha256sum -c Floofs-Setup.exe.sha256
+
+      - name: Publish it
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^val winVersion = "\(.*\)"/\1/p' desktop/build.gradle.kts)
+          tag="windows-$V"
+          sum=$(cut -d' ' -f1 Floofs-Setup.exe.sha256)
+          printf '%s\n\n%s\n\n%s\n' \
+            "Floofs for Windows $V. For Windows 10 and 11: it installs Floofs for you (no administrator needed), adds it to Start and opens it." \
+            "Download page: https://floofs-world.miheretab.space/download#windows" \
+            "SHA-256 of Floofs-Setup.exe: $sum" > notes.md
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" Floofs-Setup.exe --clobber
+            gh release edit "$tag" --notes-file notes.md
+          else
+            gh release create "$tag" Floofs-Setup.exe --title "Floofs for Windows $V" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
+          fi
+          echo "::notice title=Windows download is live::https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Floofs-Setup.exe (SHA-256 $sum)"

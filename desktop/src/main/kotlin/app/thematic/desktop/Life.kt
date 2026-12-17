@@ -115,13 +115,16 @@ class Life(
 
     /**
      * Where someone lives on a Mac: the phone's battery, Wi-Fi, clock and camera friends keep their spots. Everyone
-     * else roams: a big screen is for exploring (the Dock's icons are one of the places they visit).
+     * else roams: a big screen is for exploring (the Dock's icons are one of the places they visit). The camera one
+     * has the notch on a Mac, the Start button on Windows, and roams when there's neither.
      */
     private fun spotOnMac(spot: Spot): Spot = when (spot) {
         Spot.BATTERY, Spot.SIGNAL, Spot.CLOCK -> spot
-        Spot.CAMERA -> if (desk?.notch != null) Spot.CAMERA else Spot.ROAM
+        Spot.CAMERA -> if (cameraSeat(desk)) Spot.CAMERA else Spot.ROAM
         Spot.APPS, Spot.NOTIFICATIONS, Spot.ROAM -> Spot.ROAM
     }
+
+    private fun cameraSeat(d: Desk?): Boolean = d != null && (d.notch != null || d.barItems.any { it.kind == BarItem.START })
 
     /** A fresh look at the display. [dt]: seconds since the last one. */
     fun update(d: Desk, dt: Float) {
@@ -130,7 +133,7 @@ class Life(
             DeskMap.apply(d, world, dpScale)
             world.hideAll = d.fullScreen || hidden || !live
             world.version++
-            if (before?.notch != d.notch) applied?.let { s -> engine.pets.forEach { p -> s.squad.firstOrNull { it.memberId == p.id }?.let { p.spot = spotOnMac(it.spot) } } }
+            if (cameraSeat(before) != cameraSeat(d)) applied?.let { s -> engine.pets.forEach { p -> s.squad.firstOrNull { it.memberId == p.id }?.let { p.spot = spotOnMac(it.spot) } } }
         }
         desk = d
         engine.setShelves(DeskMap.shelfAnchors(d), dt.coerceAtLeast(1f / 120f))
@@ -233,6 +236,13 @@ class Life(
             "quicktime player" to AppCategory.VIDEO, "iina" to AppCategory.VIDEO, "vlc" to AppCategory.VIDEO,
             "preview" to AppCategory.READING, "books" to AppCategory.READING, "figma" to AppCategory.ART,
             "photos" to AppCategory.ART, "steam" to AppCategory.GAMES, "system settings" to AppCategory.SETTINGS,
+            // the same apps on Windows, by their program's name
+            "chrome" to AppCategory.BROWSER, "msedge" to AppCategory.BROWSER, "brave" to AppCategory.BROWSER,
+            "opera" to AppCategory.BROWSER, "vivaldi" to AppCategory.BROWSER, "zoom" to AppCategory.PHONE,
+            "ms-teams" to AppCategory.PHONE, "teams" to AppCategory.PHONE, "acrobat" to AppCategory.READING,
+            "acrord32" to AppCategory.READING, "sumatrapdf" to AppCategory.READING, "systemsettings" to AppCategory.SETTINGS,
+            "microsoft.photos" to AppCategory.ART, "photoshop" to AppCategory.ART, "wmplayer" to AppCategory.VIDEO,
+            "video.ui" to AppCategory.VIDEO, "epicgameslauncher" to AppCategory.GAMES,
         )
 
         fun categoryOf(app: String): AppCategory = macApps[app.lowercase()] ?: AppCategory.of(app)

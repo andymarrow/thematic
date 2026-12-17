@@ -45,12 +45,18 @@ fun setting(prop: String, env: String): String =
 val macVersion = "1.1.3"
 // the Mac app's update number: one more each release (the website's app.json "mac" line says the newest)
 val macCode = 5
+// the same for Windows (app.json's "windows" line); the Windows app is built on Windows, the Mac app on a Mac
+val winVersion = "1.0.0"
+val winCode = 1
+val onWindows = System.getProperty("os.name").lowercase().startsWith("windows")
+val appVersion = if (onWindows) winVersion else macVersion
+val appCode = if (onWindows) winCode else macCode
 
 val buildConfig by tasks.registering {
     val out = layout.buildDirectory.dir("generated/buildconfig/app/thematic")
     val url = setting("supabase.url", "SUPABASE_URL")
     val key = setting("supabase.anonKey", "SUPABASE_ANON_KEY")
-    inputs.property("url", url); inputs.property("key", key); inputs.property("version", macVersion); inputs.property("code", macCode)
+    inputs.property("url", url); inputs.property("key", key); inputs.property("version", appVersion); inputs.property("code", appCode)
     outputs.dir(out)
     doLast {
         val f = out.get().file("BuildConfig.kt").asFile
@@ -60,8 +66,8 @@ val buildConfig by tasks.registering {
                 "object BuildConfig {\n" +
                 "    const val SUPABASE_URL = \"$url\"\n" +
                 "    const val SUPABASE_KEY = \"$key\"\n" +
-                "    const val VERSION_NAME = \"$macVersion\"\n" +
-                "    const val VERSION_CODE = $macCode\n" +
+                "    const val VERSION_NAME = \"$appVersion\"\n" +
+                "    const val VERSION_CODE = $appCode\n" +
                 "    const val DEBUG = false\n" +
                 "    const val APPLICATION_ID = \"app.thematic\"\n" +
                 "}\n",
@@ -91,8 +97,8 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "app.thematic.desktop.MainKt"
-        // to find the AppKit window under a Java window (the floofs' see-through layer)
-        jvmArgs += listOf(
+        // to find the AppKit window under a Java window (the floofs' see-through layer); Windows needs none of it
+        if (!onWindows) jvmArgs += listOf(
             "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
             "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED",
             "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
@@ -100,10 +106,17 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Floofs"
-            packageVersion = macVersion
+            packageVersion = appVersion
             copyright = "Floofs"
-            description = "Little animals that live on your Mac"
+            description = if (onWindows) "Little animals that live on your PC" else "Little animals that live on your Mac"
             vendor = "Floofs"
+            // Windows: Floofs.exe's own icon (the installer is made by desktop/installer/windows/Floofs.iss)
+            windows {
+                iconFile.set(project.file("icon/Floofs.ico"))
+                menuGroup = "Floofs"
+                perUserInstall = true
+                upgradeUuid = "CDE87443-5153-4085-B28B-E6103FFF1C41"
+            }
             macOS {
                 iconFile.set(project.file("icon/Floofs.icns"))
                 bundleID = "app.thematic.mac"

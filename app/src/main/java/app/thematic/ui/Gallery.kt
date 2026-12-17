@@ -123,9 +123,9 @@ fun Gallery() {
         if (wide) item(span = StaggeredGridItemSpan.FullLine) {
             Row(Modifier.padding(top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 28.dp)) {
-                    Text(hd("Who's moving into your Mac?"), style = Type.hero, color = Ink.ink)
+                    Text(hd(if (IS_WINDOWS) "Who's moving into your PC?" else "Who's moving into your Mac?"), style = Type.hero, color = Ink.ink)
                     SpacerH(6.dp)
-                    Text("Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock.", style = Type.body, color = Ink.soft)
+                    Text(if (IS_WINDOWS) "Pick a pack. They'll nap on the clock, sit on your taskbar, ride your windows and keep you company." else "Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock.", style = Type.body, color = Ink.soft)
                     if (settings.packId != null && settings.squad.isNotEmpty()) { SpacerH(12.dp); LiveCard(settings.packId!!) }
                 }
                 SoulBanner(Modifier.width(440.dp))
@@ -134,7 +134,7 @@ fun Gallery() {
         if (!wide) item(span = StaggeredGridItemSpan.FullLine) {
             Column(Modifier.statusBarsPadding().padding(top = 18.dp, start = 6.dp, end = 6.dp)) {
                 // the Mac's den already says floofs, in big letters, right above
-                if (!IS_MAC) {
+                if (!IS_DESKTOP) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(hd("floofs"), style = Type.h2, color = Ink.accentText)
                         SpacerW(8.dp)
@@ -142,9 +142,9 @@ fun Gallery() {
                     }
                     SpacerH(6.dp)
                 }
-                Text(hd(onMac("Who's moving into\nyour phone?", "Who's moving into\nyour Mac?")), style = Type.hero, color = Ink.ink)
+                Text(hd(onMac("Who's moving into\nyour phone?", "Who's moving into\nyour Mac?", "Who's moving into\nyour PC?")), style = Type.hero, color = Ink.ink)
                 SpacerH(8.dp)
-                Text(onMac("Pick a pack. They'll hang off your battery, nap on the clock, deliver your notifications and sit on your apps.", "Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock."), style = Type.body, color = Ink.soft)
+                Text(onMac("Pick a pack. They'll hang off your battery, nap on the clock, deliver your notifications and sit on your apps.", "Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock.", "Pick a pack. They'll nap on the clock, sit on your taskbar, ride your windows and keep you company."), style = Type.body, color = Ink.soft)
                 SpacerH(14.dp)
                 if (settings.packId != null && settings.squad.isNotEmpty()) LiveCard(settings.packId!!)
                 SoulBanner(Modifier.padding(bottom = 6.dp))
@@ -191,7 +191,7 @@ private fun LiveCard(packId: String) {
         Box(Modifier.graphicsLayer { alpha = if (running) pulse.value else 1f }) { Dot(if (running) Ink.mint else Ink.peach, 10.dp) }
         SpacerW(10.dp)
         Column(Modifier.weight(1f)) {
-            Text(if (running) onMac("Live on your phone", "Out on your Mac") else "Not running yet", style = Type.tiny, color = if (running) Ink.mint else Ink.peach)
+            Text(if (running) onMac("Live on your phone", "Out on your Mac", "Out on your PC") else "Not running yet", style = Type.tiny, color = if (running) Ink.mint else Ink.peach)
             Text(pack.name, style = Type.h3, color = Ink.onStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text("→", style = Type.h2, color = Ink.onStrongAccent)

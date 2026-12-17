@@ -158,12 +158,12 @@ fun PackDetail(packId: String) {
                             }
                         }
                         Column {
-                            SectionTitle("How big?", sub = "Live in the preview, and on your Mac")
+                            SectionTitle("How big?", sub = onMac("", "Live in the preview, and on your Mac", "Live in the preview, and on your PC"))
                             SpacerH(10.dp)
                             SizePicker(settings.scale) { v -> Store.update { it.copy(scale = v) } }
                         }
                         Column {
-                            SectionTitle("Make something happen", sub = "Every reaction they do on your Mac")
+                            SectionTitle("Make something happen", sub = onMac("", "Every reaction they do on your Mac", "Every reaction they do on your PC"))
                             SpacerH(12.dp)
                             EventSimulator(rig)
                         }
@@ -240,14 +240,14 @@ fun PackDetail(packId: String) {
             }
             item {
                 Column(Modifier.padding(horizontal = 18.dp).offset(y = (-56).dp)) {
-                    SectionTitle("How big?", sub = onMac("Live in the preview above, and on your phone", "Live in the preview above, and on your Mac"))
+                    SectionTitle("How big?", sub = onMac("Live in the preview above, and on your phone", "Live in the preview above, and on your Mac", "Live in the preview above, and on your PC"))
                     SpacerH(10.dp)
                     SizePicker(settings.scale) { v -> Store.update { it.copy(scale = v) } }
                 }
             }
             item {
                 Column(Modifier.padding(horizontal = 18.dp).offset(y = (-50).dp)) {
-                    SectionTitle("Make something happen", sub = onMac("Every reaction they do on your real phone", "Every reaction they do on your Mac"))
+                    SectionTitle("Make something happen", sub = onMac("Every reaction they do on your real phone", "Every reaction they do on your Mac", "Every reaction they do on your PC"))
                     SpacerH(12.dp)
                     EventSimulator(rig)
                 }

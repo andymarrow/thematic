@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
  */
 
 /** A Mac window wide enough for pages side by side. */
-val wideMac: Boolean @Composable get() = IS_MAC && LocalWide.current
+val wideMac: Boolean @Composable get() = IS_DESKTOP && LocalWide.current
 
 private val GAP = 20.dp
 

@@ -16,7 +16,8 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
         kotlin.math.abs(r - o.r) <= slack && kotlin.math.abs(b - o.b) <= slack
 }
 
-enum class BarItem { BATTERY, WIFI, CLOCK, OTHER }
+/** What sits in the menu bar, or on Windows in the taskbar's tray (and its Start button, the camera floof's seat). */
+enum class BarItem { BATTERY, WIFI, CLOCK, NOTIFS, START, OTHER }
 
 data class MenuItem(val kind: BarItem, val box: Box)
 data class DockIcon(val id: String, val label: String, val box: Box)
@@ -40,6 +41,11 @@ data class Desk(
     val battery: Int? = null,
     val charging: Boolean = false,
     val online: Boolean = true,
+    /**
+     * Windows: no menu bar up top; the clock, battery and Wi-Fi ([barItems]) are in the taskbar along the bottom
+     * ([dock], with its buttons in [dockIcons]), and the floofs who live on them sit on top of them.
+     */
+    val trayBelow: Boolean = false,
 )
 
 /** Turns what the Mac reports into the engine's world: pixels, relative to the display's top-left corner. */
@@ -99,13 +105,25 @@ object DeskMap {
                 BarItem.BATTERY -> AnchorKind.BATTERY
                 BarItem.WIFI -> AnchorKind.WIFI
                 BarItem.CLOCK -> AnchorKind.CLOCK
+                BarItem.NOTIFS -> AnchorKind.NOTIFS
+                // no camera on a PC's screen: the camera floof keeps the Start button company instead
+                BarItem.START -> AnchorKind.CAMERA
                 BarItem.OTHER -> null
             }
             if (kind == null) extras += px(m.box) else anchors += Anchor("bar$i-${m.kind}", kind, px(m.box))
         }
-        world.statusAnchors = anchors
-        world.statusExtras = extras
-        world.appIcons = d.dockIcons.map { Anchor("dock:${it.id}", AnchorKind.APP_ICON, px(it.box), pkg = it.id, label = it.label) }
+        val dock = d.dockIcons.map { Anchor("dock:${it.id}", AnchorKind.APP_ICON, px(it.box), pkg = it.id, label = it.label) }
+        world.trayBelow = d.trayBelow
+        if (d.trayBelow) {
+            // Windows: the tray is part of the taskbar; its clock, battery and Wi-Fi are seats like the app buttons
+            world.statusAnchors = emptyList()
+            world.statusExtras = emptyList()
+            world.appIcons = dock + anchors
+        } else {
+            world.statusAnchors = anchors
+            world.statusExtras = extras
+            world.appIcons = dock
+        }
         world.onHomeScreen = true
         world.knowsForeground = false
         world.hideAll = d.fullScreen
@@ -124,5 +142,5 @@ object DeskMap {
     /** Whether anything the engine plans around changed (not just the windows). */
     fun sameLayout(a: Desk?, b: Desk): Boolean = a != null && a.screen == b.screen && a.scale == b.scale &&
         a.menuBar == b.menuBar && a.dock == b.dock && a.dockIcons == b.dockIcons && a.barItems == b.barItems &&
-        a.notch == b.notch && a.fullScreen == b.fullScreen
+        a.notch == b.notch && a.fullScreen == b.fullScreen && a.trayBelow == b.trayBelow
 }

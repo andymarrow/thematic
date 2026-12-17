@@ -9,9 +9,10 @@ object LoginItem {
     private fun bundle(): String? = ProcessHandle.current().info().command().orElse(null)
         ?.let { c -> c.indexOf(".app/").takeIf { it > 0 }?.let { c.substring(0, it + 4) } }
 
-    fun on(): Boolean = isMac && plist.exists()
+    fun on(): Boolean = if (isWindows) WinScreen.opensAtSignIn() else isMac && plist.exists()
 
     fun set(on: Boolean) {
+        if (isWindows) { WinScreen.openAtSignIn(on); return }
         if (!isMac) return
         runCatching {
             if (!on) { plist.delete(); return }

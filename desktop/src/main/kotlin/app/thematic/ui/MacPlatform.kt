@@ -17,11 +17,14 @@ fun androidx.compose.ui.graphics.Canvas.asAndroid(): android.graphics.Canvas = a
 /** The phone's `arguments?.getString(key)` on a page's navigation arguments. */
 fun androidx.savedstate.SavedState.getString(key: String): String? = read { getStringOrNull(key) }
 
-/** This copy runs on a Mac. */
-const val IS_MAC = true
+/** This copy is the computer app (a Mac or Windows). */
+const val IS_DESKTOP = true
 
-/** The words for this device: the Mac's. */
-fun onMac(@Suppress("UNUSED_PARAMETER") phone: String, mac: String): String = mac
+/** This copy runs on Windows. */
+val IS_WINDOWS: Boolean = app.thematic.desktop.isWindows
+
+/** The words for this device: the Mac's, or Windows' where they differ. */
+fun onMac(@Suppress("UNUSED_PARAMETER") phone: String, mac: String, win: String = mac): String = if (IS_WINDOWS) win else mac
 
 /** The Mac's own settings: their little sounds (off, only when you play, or all) and how loud. */
 @androidx.compose.runtime.Composable

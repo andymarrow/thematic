@@ -70,8 +70,8 @@ fun SettingsScreen() {
         section("Look & feel", "Change these any time. Your characters stay the same.")
         item { LookCard(s); SpacerH(12.dp); SizeCard(s) }
 
-        if (!IS_MAC) section("Where they go", "Home screen, inside apps, and when to step out of the way.")
-        if (!IS_MAC) item {
+        if (!IS_DESKTOP) section("Where they go", "Home screen, inside apps, and when to step out of the way.")
+        if (!IS_DESKTOP) item {
             Card {
                 Text("On your home screen", style = Type.h3, color = Ink.ink)
                 Text("Free roam lets them wander off and explore. They always find their own way home.", style = Type.small, color = Ink.soft)
@@ -87,16 +87,19 @@ fun SettingsScreen() {
         section("Outfits & events", "Seasonal clothes for the whole squad. Each character's wardrobe is on its Care page.")
         item { WardrobeCard(s) }
 
-        section("Behaviour", onMac("How they react to you and your phone.", "How they react to you and your Mac."))
+        section("Behaviour", onMac("How they react to you and your phone.", "How they react to you and your Mac.", "How they react to you and your PC."))
         item { BehaviourCard(s) }
 
-        section("Permissions", onMac("What Android lets them do on your phone.", "What macOS lets them see."))
-        item { PermissionsCard() }
+        // Windows lets them see the taskbar and windows without asking: nothing to switch on
+        if (!IS_WINDOWS) {
+            section("Permissions", onMac("What Android lets them do on your phone.", "What macOS lets them see."))
+            item { PermissionsCard() }
+        }
 
         if (app.thematic.net.Account.available) item { AccountCard() }
 
-        if (!IS_MAC) section("Fix-its", "For phones that put things in unusual places.")
-        if (!IS_MAC) item {
+        if (!IS_DESKTOP) section("Fix-its", "For phones that put things in unusual places.")
+        if (!IS_DESKTOP) item {
             StayOnCard(s)
             SpacerH(12.dp)
             CalibrateCard(s)
@@ -124,7 +127,7 @@ private fun LiveSwitch(s: Settings, mode: String?) {
             Text(if (s.live) "Squad is out" else "Squad is resting", style = Type.h3, color = if (s.live) Ink.onStrong else Ink.ink)
             Text(
                 when {
-                    !s.live -> onMac("Flip to let them onto your phone", "Flip to let them onto your Mac")
+                    !s.live -> onMac("Flip to let them onto your phone", "Flip to let them onto your Mac", "Flip to let them onto your PC")
                     mode == "accessibility" -> "Full mode"
                     mode == "overlay" -> onMac("Backup mode · see Permissions below", "On your windows · see Permissions below")
                     else -> "Waiting for permission…"
@@ -194,7 +197,7 @@ private fun PermissionsCard() {
     var st by remember { mutableStateOf(permState(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { st = permState(ctx) }
     fun go(i: Intent) = try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {}
-    if (IS_MAC) {
+    if (IS_DESKTOP) {
         Card {
             PermRow("🔑", "Accessibility", if (st.a11y) "They can find your Dock, menu bar and clock" else "Lets them find your Dock, menu bar and clock", st.a11y) {
                 A11yConsent.open(ctx)

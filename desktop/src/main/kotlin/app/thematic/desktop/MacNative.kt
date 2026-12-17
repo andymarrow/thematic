@@ -17,18 +17,34 @@ import com.sun.jna.ptr.PointerByReference
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 
+/** Tests set floofs.os to "windows" or "mac" to see the other system's screens; the real apps never do. */
+private val pretendOs: String? = System.getProperty("floofs.os")
+
 /** True when running on a Mac (everything in this file is a no-op elsewhere). */
-val isMac: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+val isMac: Boolean = pretendOs?.let { it == "mac" } ?: System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+
+/** True when running on Windows. */
+val isWindows: Boolean = pretendOs?.let { it == "windows" } ?: System.getProperty("os.name").orEmpty().lowercase().startsWith("windows")
+
+/** True only on a real Windows PC, where the Windows libraries can be called (false when a test pretends). */
+val realWindows: Boolean = System.getProperty("os.name").orEmpty().lowercase().startsWith("windows")
 
 /** A tiny log next to the other apps' logs, for when something on a real Mac misbehaves. */
 object Log {
     private val file: File? by lazy {
-        if (!isMac) null else File(System.getProperty("user.home"), "Library/Logs/Floofs.log").also { it.parentFile.mkdirs() }
+        when {
+            isMac -> File(System.getProperty("user.home"), "Library/Logs/Floofs.log")
+            isWindows -> File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Floofs/Floofs.log")
+            else -> null
+        }?.also { it.parentFile.mkdirs() }
     }
+    /** Where the log is kept (the report shows its last lines). */
+    val path: File? get() = file
+
     @Synchronized fun w(msg: String) {
         val line = "${java.time.LocalDateTime.now().withNano(0)} $msg\n"
         runCatching { file?.let { if (it.length() > 2_000_000) it.writeText(""); it.appendText(line) } }
-        if (!isMac) print(line)
+        if (!isMac && !isWindows) print(line)
     }
 }
 
@@ -115,11 +131,11 @@ object MacScreen {
 
     /** Has the person let Floofs see other apps (System Settings > Privacy & Security > Accessibility)? */
     /** Seconds since you last touched the keyboard, the pointer or the trackpad. */
-    fun sinceInput(): Double = if (!isMac) 0.0 else
+    fun sinceInput(): Double = if (realWindows) WinScreen.sinceInput() else if (!isMac) 0.0 else
         runCatching { CoreGraphics.lib.CGEventSourceSecondsSinceLastEventType(CoreGraphics.COMBINED_SESSION, CoreGraphics.ANY_INPUT) }.getOrDefault(0.0)
 
     /** Seconds since you last pressed a key. */
-    fun sinceKey(): Double = if (!isMac) 1e9 else
+    fun sinceKey(): Double = if (realWindows) WinScreen.sinceKey() else if (!isMac) 1e9 else
         runCatching { CoreGraphics.lib.CGEventSourceSecondsSinceLastEventType(CoreGraphics.COMBINED_SESSION, CoreGraphics.KEY_DOWN) }.getOrDefault(1e9)
 
     fun trusted(): Boolean = isMac && runCatching { AppServices.lib.AXIsProcessTrusted().toInt() != 0 }.getOrDefault(false)

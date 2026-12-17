@@ -85,7 +85,7 @@ private val slide = tween<IntOffset>(SLIDE_MS, easing = FastOutSlowInEasing)
 val LocalWide = staticCompositionLocalOf { false }
 private val WIDE = 760.dp
 /** The pages' width on a wide window (wider on a Mac, where the den frames them). */
-private val COLUMN = if (IS_MAC) 800.dp else 640.dp
+private val COLUMN = if (IS_DESKTOP) 800.dp else 640.dp
 
 class Nav(val controller: NavHostController) {
     /** A page is sliding in or out right now. */
@@ -142,7 +142,7 @@ fun App() {
             else -> "settings"
         }
         MacDen(
-            show = IS_MAC && wide && route != null && route != "onboard" && route != "setup",
+            show = IS_DESKTOP && wide && route != null && route != "onboard" && route != "setup",
             items = denTabs, selId = denTab,
             onSelect = { id -> Store.openTab.value = id; if (route != "main") nav.popBackStack("main", inclusive = false) },
         ) {
@@ -248,7 +248,7 @@ private fun MainTabs() {
                 }
             }
         }
-        if (LocalWide.current && IS_MAC) {
+        if (LocalWide.current && IS_DESKTOP) {
             // the Mac's den has the tabs, above the page
             screen()
         } else if (LocalWide.current) {
@@ -297,7 +297,7 @@ private fun Page(name: String, full: Boolean = false, content: @Composable () ->
     Box(Modifier.fillMaxSize().background(Ink.cream).testTag(name), contentAlignment = Alignment.TopCenter) {
         // on a wide window a page sits in a calm column; on a phone it's the whole screen, as before;
         // on a Mac the pages with a wide layout of their own (Wide.kt) get the whole width
-        if (full || !LocalWide.current || (IS_MAC && name in MAC_WIDE)) content()
+        if (full || !LocalWide.current || (IS_DESKTOP && name in MAC_WIDE)) content()
         else Box(Modifier.widthIn(max = COLUMN).fillMaxHeight()) { content() }
     }
 }

@@ -5,11 +5,14 @@ import androidx.compose.ui.graphics.nativeCanvas
 /** The drawing code's canvas, from a Compose canvas (the Mac app has its own version of this file). */
 fun androidx.compose.ui.graphics.Canvas.asAndroid(): android.graphics.Canvas = nativeCanvas
 
-/** This copy runs on a Mac (the Mac app's version of this file says true). */
-const val IS_MAC = false
+/** This copy is the computer app, on a Mac or Windows (the computer app's version of this file says true). */
+const val IS_DESKTOP = false
 
-/** The words for this device: the phone's here, the Mac's in the Mac app. */
-fun onMac(phone: String, @Suppress("UNUSED_PARAMETER") mac: String): String = phone
+/** This copy runs on Windows (the computer app decides when it starts). */
+const val IS_WINDOWS = false
+
+/** The words for this device: the phone's here; the Mac's or Windows' ([win], when it differs) in the computer app. */
+fun onMac(phone: String, @Suppress("UNUSED_PARAMETER") mac: String, @Suppress("UNUSED_PARAMETER") win: String = mac): String = phone
 
 /** The Mac lays out its own pretend desktop in the previews (the phone uses Mock.kt's home screen). */
 fun macMockLayout(world: app.thematic.engine.World, w: Float, h: Float, strip: Boolean): Boolean = false

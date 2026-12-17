@@ -59,7 +59,7 @@ object FakeMac {
         val font = Font(null, 26f)
         p.color = 0xFF1D1D1F.toInt()
         for (m in d.barItems) {
-            val label = when (m.kind) { BarItem.CLOCK -> "Tue 15 Dec  9:41"; BarItem.BATTERY -> "▭"; BarItem.WIFI -> "◠"; BarItem.OTHER -> "•" }
+            val label = when (m.kind) { BarItem.CLOCK -> "Tue 15 Dec  9:41"; BarItem.BATTERY -> "▭"; BarItem.WIFI -> "◠"; BarItem.NOTIFS, BarItem.START, BarItem.OTHER -> "•" }
             c.drawString(label, m.box.l * k + 8f, d.menuBar * k * 0.66f, font, p)
         }
         d.dock?.let { b ->

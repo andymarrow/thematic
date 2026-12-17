@@ -55,11 +55,54 @@ private object Pretend {
     )
 }
 
+/**
+ * The previews on Windows show a pretend Windows 11 laptop: windows with their buttons on the right, the taskbar
+ * along the bottom with the app buttons in the middle and, at the right-hand end, Wi-Fi, volume, battery and the
+ * clock (time over date). Same size as the pretend Mac, so every preview keeps its shape.
+ */
+private object PretendWin {
+    const val W = 1147f
+    const val H = 745f
+    const val BAR = 48f
+    val taskbar = DBox(0f, H - BAR, W, H)
+    val buttons = (0 until 9).map { i -> val x = W / 2f - 9 * 22f + i * 44f; DockIcon("app$i", "App $i", DBox(x + 2f, H - 44f, x + 42f, H - 4f)) }
+    val wifi = DBox(916f, H - 40f, 940f, H - 8f)
+    val volume = DBox(940f, H - 40f, 964f, H - 8f)
+    val battery = DBox(964f, H - 40f, 992f, H - 8f)
+    val clock = DBox(1000f, H - 44f, 1080f, H - 4f)
+    val windows = listOf(Win(2, "Notepad", DBox(650f, 270f, 1010f, 600f)), Win(1, "Edge", DBox(110f, 90f, 740f, 520f)))
+    val stripWindows = listOf(Win(1, "Edge", DBox(120f, H - 172f, 780f, H)))
+
+    /** Everything is laid out against the bottom edge, so a shorter preview (the strip on the Squad page) shows
+     *  the taskbar and the bottom of a window, never the top of the screen. [tall] is the preview's height. */
+    fun desk(strip: Boolean, tall: Float): Desk {
+        val dy = H - tall
+        fun up(b: DBox) = DBox(b.l, b.t - dy, b.r, b.b - dy)
+        return Desk(
+            screen = DBox(0f, 0f, W, tall), scale = 1f, menuBar = 0f,
+            dock = up(taskbar),
+            // the first of the middle group is the Start button, the camera floof's seat
+            barItems = listOf(MenuItem(BarItem.WIFI, up(wifi)), MenuItem(BarItem.BATTERY, up(battery)), MenuItem(BarItem.CLOCK, up(clock)), MenuItem(BarItem.START, up(buttons[0].box))),
+            dockIcons = buttons.drop(1).map { it.copy(box = up(it.box)) },
+            windows = (if (strip) stripWindows else windows).map { it.copy(box = up(it.box)) },
+            trayBelow = true,
+        )
+    }
+}
+
 private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
 private val text = Paint(Paint.ANTI_ALIAS_FLAG).also { it.textAlign = Paint.Align.RIGHT }
 
 /** Lays the pretend Mac out on a w×h preview. Returns true (the phone's version of this does nothing). */
 fun macMockLayout(world: World, w: Float, h: Float, strip: Boolean): Boolean {
+    if (app.thematic.desktop.isWindows) {
+        val k = w / PretendWin.W
+        val sized = PretendWin.desk(strip, h / k).copy(scale = k)
+        DeskMap.apply(sized, world, dpScale = Pretend.GROW)
+        world.shelves = DeskMap.shelfAnchors(sized)
+        world.version++
+        return true
+    }
     val d = Pretend.desk(strip)
     val k = w / Pretend.W
     DeskMap.apply(d.copy(scale = k, screen = d.screen.copy(b = h / k)), world, dpScale = Pretend.GROW)
@@ -71,6 +114,7 @@ fun macMockLayout(world: World, w: Float, h: Float, strip: Boolean): Boolean {
 /** Paints the pretend Mac under the floofs. Returns true (the phone's version of this does nothing). */
 @Suppress("UNUSED_PARAMETER")
 fun macMockDraw(c: Canvas, world: World, battery: Int, charging: Boolean, night: Boolean, strip: Boolean, typeface: Typeface?, wall: Int): Boolean {
+    if (app.thematic.desktop.isWindows) return winMockDraw(c, world, battery, charging, night, strip, typeface, wall)
     val w = world.width; val h = world.height
     val k = w / Pretend.W
     fun r(b: DBox) = RectF(b.l * k, b.t * k, b.r * k, b.b * k)
@@ -146,4 +190,65 @@ fun MacScreenPreview(rig: PreviewRig, modifier: Modifier, width: Dp, interactive
             },
         )
     }
+}
+
+/** Paints the pretend Windows laptop under the floofs. */
+private fun winMockDraw(c: Canvas, world: World, battery: Int, charging: Boolean, night: Boolean, strip: Boolean, typeface: Typeface?, wall: Int): Boolean {
+    val w = world.width; val h = world.height
+    val k = w / PretendWin.W
+    val dy = PretendWin.H - h / k
+    fun r(b: DBox) = RectF(b.l * k, (b.t - dy) * k, b.r * k, (b.b - dy) * k)
+    pen.color = if (night) 0xFF20213A.toInt() else wall
+    c.drawRect(0f, 0f, w, h, pen)
+    val glyph = if (night) 0xFFE8E8E8.toInt() else 0xFF3A3A3A.toInt()
+    for (win in (if (strip) PretendWin.stripWindows else PretendWin.windows).reversed()) {
+        val b = r(win.box)
+        pen.color = if (night) 0xFF2B2B2B.toInt() else 0xFFFBFBFB.toInt()
+        c.drawRoundRect(b, 8f * k, 8f * k, pen)
+        pen.color = if (night) 0xFF202020.toInt() else 0xFFF0F0F0.toInt()
+        c.drawRoundRect(RectF(b.left, b.top, b.right, b.top + 32f * k), 8f * k, 8f * k, pen)
+        c.drawRect(RectF(b.left, b.top + 16f * k, b.right, b.top + 32f * k), pen)
+        // minimise, maximise, close: thin glyphs on the right
+        pen.color = glyph; pen.style = Paint.Style.STROKE; pen.strokeWidth = 1.2f * k
+        val cy = b.top + 16f * k
+        c.drawLine(b.right - 124f * k, cy, b.right - 114f * k, cy, pen)
+        c.drawRect(RectF(b.right - 79f * k, cy - 5f * k, b.right - 69f * k, cy + 5f * k), pen)
+        c.drawLine(b.right - 33f * k, cy - 5f * k, b.right - 23f * k, cy + 5f * k, pen)
+        c.drawLine(b.right - 33f * k, cy + 5f * k, b.right - 23f * k, cy - 5f * k, pen)
+        pen.style = Paint.Style.FILL
+    }
+    // the taskbar, full width along the bottom
+    pen.color = if (night) 0xF21C1C1C.toInt() else 0xF2EEF1F5.toInt()
+    c.drawRect(r(PretendWin.taskbar), pen)
+    val tints = intArrayOf(0xFF0078D4.toInt(), 0xFFFFB900.toInt(), 0xFF107C10.toInt(), 0xFFE81123.toInt(), 0xFF5C2D91.toInt(), 0xFF00B7C3.toInt())
+    for ((i, ic) in PretendWin.buttons.withIndex()) {
+        val b = r(ic.box)
+        pen.color = tints[i % tints.size]
+        c.drawRoundRect(RectF(b.left + 7f * k, b.top + 7f * k, b.right - 7f * k, b.bottom - 7f * k), 6f * k, 6f * k, pen)
+    }
+    val ink = if (night) 0xFFF2F2F2.toInt() else 0xFF1B1B1B.toInt()
+    // Wi-Fi arcs, a speaker, the battery
+    val wb = r(PretendWin.wifi)
+    pen.style = Paint.Style.STROKE; pen.strokeCap = Paint.Cap.ROUND; pen.strokeWidth = 1.6f * k; pen.color = ink
+    for (i in 0..2) {
+        val rad = (3f + i * 3.5f) * k
+        c.drawArc(RectF(wb.centerX() - rad, wb.centerY() + 5f * k - rad, wb.centerX() + rad, wb.centerY() + 5f * k + rad), 225f, 90f, false, pen)
+    }
+    val vb = r(PretendWin.volume)
+    c.drawRect(RectF(vb.centerX() - 6f * k, vb.centerY() - 3f * k, vb.centerX() - 2f * k, vb.centerY() + 3f * k), pen)
+    c.drawArc(RectF(vb.centerX() - 3f * k, vb.centerY() - 6f * k, vb.centerX() + 5f * k, vb.centerY() + 6f * k), -50f, 100f, false, pen)
+    val bb = r(PretendWin.battery)
+    val bx = RectF(bb.left + 3f * k, bb.centerY() - 5f * k, bb.right - 6f * k, bb.centerY() + 5f * k)
+    c.drawRoundRect(bx, 2f * k, 2f * k, pen)
+    pen.style = Paint.Style.FILL; pen.strokeCap = Paint.Cap.BUTT
+    pen.color = if (charging) 0xFF107C10.toInt() else ink
+    c.drawRect(RectF(bx.left + 2f * k, bx.top + 2f * k, bx.left + 2f * k + (bx.width() - 4f * k) * battery.coerceIn(5, 100) / 100f, bx.bottom - 2f * k), pen)
+    // the clock: time over date, right-aligned
+    val cb = r(PretendWin.clock)
+    val now = java.time.LocalDateTime.now()
+    text.color = ink; text.typeface = typeface ?: Typeface.DEFAULT
+    text.textSize = 12f * k
+    c.drawText("%d:%02d %s".format(now.hour % 12 + if (now.hour % 12 == 0) 12 else 0, now.minute, if (now.hour < 12) "AM" else "PM"), cb.right - 6f * k, cb.centerY() - 2f * k, text)
+    c.drawText("%d/%d/%d".format(now.monthValue, now.dayOfMonth, now.year), cb.right - 6f * k, cb.centerY() + 13f * k, text)
+    return true
 }
