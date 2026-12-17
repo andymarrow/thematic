@@ -77,4 +77,34 @@ class WinReviewScreensTest {
             shot("den-small-$i")
         }
     }
+
+    /** The den on Windows (it now keeps the Mac's 30dp strip): "Call them over" from the den's own button, frames. */
+    @Test
+    fun denCallThemOver() = runDesktopComposeUiTest(910, 641) {
+        Store.init(MacContext)
+        Store.overlayMode.value = "accessibility"
+        Store.update { s -> s.copy(onboarded = true, themePicked = true, live = true, squad = Life.starterSquad().map { SquadSlot(it.id, it.spot) }) }
+        mainClock.autoAdvance = false
+        setContent { MacHost { ThematicTheme { App() } } }
+        repeat(10) { mainClock.advanceTimeBy(500); Thread.sleep(40) }
+        shot("den-call-0")
+        tapLabel("Call them over")
+        for (i in 1..8) { repeat(3) { mainClock.advanceTimeBy(500); Thread.sleep(40) }; shot("den-call-$i") }
+    }
+
+    /** The pretend PC on the Squad page with floofs of every art style (line, soft and pixel ones aren't shifted there). */
+    @Test
+    fun squadPreviewEveryStyle() = runDesktopComposeUiTest(1180, 820) {
+        Store.init(MacContext)
+        Store.overlayMode.value = "accessibility"
+        val squad = app.thematic.character.ArtStyle.values().map { st -> app.thematic.character.Packs.allMembers.first { it.look.style == st && it.spot == app.thematic.character.Spot.ROAM || it.look.style == st } }
+        Store.update { s -> s.copy(onboarded = true, themePicked = true, live = true, squad = squad.map { SquadSlot(it.id, it.spot) }) }
+        mainClock.autoAdvance = false
+        setContent { MacHost { ThematicTheme { App() } } }
+        mainClock.advanceTimeBy(600)
+        if (!tapLabel("Squad")) return@runDesktopComposeUiTest
+        repeat(16) { mainClock.advanceTimeBy(500); Thread.sleep(50) }
+        shot("squad-preview-styles")
+        println("preview squad: " + squad.joinToString { "${it.name} ${it.look.style} ${it.spot}" })
+    }
 }

@@ -118,16 +118,15 @@ object DeskMap {
         }
         val dock = d.dockIcons.map { Anchor("dock:${it.id}", AnchorKind.APP_ICON, px(it.box), pkg = it.id, label = it.label) }
         world.trayBelow = d.trayBelow
+        world.footShift = if (d.trayBelow) DeskFeet::shift else null
         if (d.trayBelow) {
             // Windows: the tray is part of the taskbar; its clock, battery and Wi-Fi are seats like the app buttons.
             // A taskbar's icons sit inside it, a little below its top edge, unlike the Dock's: a floof on one would
             // sink into the taskbar. Each seat is the taskbar's top edge above its icon, level with the floor the
-            // others stand on. And a taskbar is solid, unlike the see-through Dock: a sitting floof's outline reaches
-            // a few points below its feet, so the floor is lifted 2 more, leaving the outline on the edge itself.
-            // (A seat is its top plus 5; the floor is 2 above the floor line.)
+            // others stand on (a seat is its top plus 5; the floor line is 2 above the edge). Each floof's drawing
+            // is then placed so its lowest edge meets the taskbar's edge exactly (DeskFeet).
             val edge = d.dock?.let { it.t * k } ?: Float.NaN
-            if (!edge.isNaN()) world.navBarH += 2f * world.dp
-            fun onEdge(a: Anchor): Anchor = if (edge.isNaN()) a else a.copy(rect = RectF(a.rect.left, edge - 9f * world.dp, a.rect.right, a.rect.bottom))
+            fun onEdge(a: Anchor): Anchor = if (edge.isNaN()) a else a.copy(rect = RectF(a.rect.left, edge - 7f * world.dp, a.rect.right, a.rect.bottom))
             world.statusAnchors = emptyList()
             world.statusExtras = emptyList()
             world.appIcons = dock.map(::onEdge) + anchors.map(::onEdge)
@@ -144,13 +143,32 @@ object DeskMap {
 
     fun shelfAnchors(d: Desk, headroom: Float = 0f): List<Anchor> {
         val k = d.scale
-        return shelves(d, headroom).map { w ->
-            // only the part of the top that's on screen: a window hanging over the edge doesn't lead off it
-            val l = max(w.box.l, d.screen.l); val r = min(w.box.r, d.screen.r)
+        return shelves(d, headroom).mapNotNull { w ->
+            // only the part of the top that's on screen and not behind a window in front: its longest visible stretch
+            val (l, r) = visibleTop(d, w) ?: return@mapNotNull null
             Anchor("win:${w.id}", AnchorKind.APP_ICON,
                 RectF((l - d.screen.l) * k, (w.box.t - d.screen.t) * k, (r - d.screen.l) * k, (w.box.b - d.screen.t) * k),
                 pkg = w.app, label = w.app)
         }
+    }
+
+    /** The longest stretch of [w]'s top edge that's on screen and not hidden behind a window in front of it. */
+    private fun visibleTop(d: Desk, w: Win): Pair<Float, Float>? {
+        val y = w.box.t
+        val l = max(w.box.l, d.screen.l); val r = min(w.box.r, d.screen.r)
+        val covers = ArrayList<FloatArray>()
+        for (f in d.windows) {
+            if (f === w || f.id == w.id) break // windows are front to back: only those before it are in front
+            if (f.box.t <= y && f.box.b > y && f.box.r > l && f.box.l < r) covers += floatArrayOf(max(f.box.l, l), min(f.box.r, r))
+        }
+        covers.sortBy { it[0] }
+        var best: Pair<Float, Float>? = null
+        var x = l
+        for (c in covers + listOf(floatArrayOf(r, r))) {
+            if (c[0] - x > (best?.let { it.second - it.first } ?: 0f)) best = x to c[0]
+            x = max(x, c[1])
+        }
+        return best?.takeIf { it.second - it.first >= 160f }
     }
 
     /** Whether anything the engine plans around changed (not just the windows). */

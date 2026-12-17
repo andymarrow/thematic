@@ -166,16 +166,19 @@ private fun DenTab(item: Tabs.Item, on: Boolean, color: Color, modifier: Modifie
     val shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
     var m = modifier.height(h).clip(shape).background(bg)
     if (Ink.hard && !on) m = m.border(2.dp, Ink.line, shape)
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         m.hoverable(hover).pointerHoverIcon(PointerIcon.Hand).squishy(onClick = onClick)
-            .semantics { contentDescription = item.label }.padding(horizontal = 14.dp),
+            .semantics { contentDescription = item.label },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(item.emoji, style = Type.body)
+        // a narrow window: the whole name, without its emoji, rather than a cut-off one
+        val narrow = maxWidth < 122.dp
+        val small = maxWidth < 92.dp
+        Row(Modifier.padding(horizontal = if (narrow) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!narrow) Text(item.emoji, style = Type.body)
             Text(
-                hd(item.label), style = Type.body.copy(fontSize = 15.sp), color = if (on) Ink.ink else inkOn(color),
-                maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.padding(start = 8.dp),
+                hd(item.label), style = Type.body.copy(fontSize = if (small) 13.sp else 15.sp), color = if (on) Ink.ink else inkOn(color),
+                maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.padding(start = if (narrow) 0.dp else 8.dp),
             )
         }
     }

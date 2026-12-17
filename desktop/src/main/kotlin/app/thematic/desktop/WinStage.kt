@@ -280,36 +280,11 @@ object WinStage {
         screenW = w; screenH = h
         val parts = ArrayList<Part>()
         val pets = engine.pets
-        for (i in pets.indices) {
-            val p = pets[i]
-            val shift = onTheEdge(engine, p)
-            record(0, i, parts) { c ->
-                if (shift != 0f) { c.save(); c.translate(0f, shift) }
-                engine.drawPet(c, p)
-                if (shift != 0f) c.restore()
-            }
-        }
+        for (i in pets.indices) { val p = pets[i]; record(0, i, parts) { engine.drawPet(it, p) } }
         record(1, -1, parts) { engine.drawMeet(it) }
         for (i in pets.indices) { val p = pets[i]; record(2, -1, parts) { engine.drawBubbleOf(it, p) } }
         for (i in 0 until engine.fx.count) record(3, -1, parts) { engine.fx.drawOne(it, i) }
         return parts
-    }
-
-    /**
-     * On the taskbar, a floof's lowest drawn edge should meet the taskbar's top edge exactly: the taskbar is solid, so
-     * a few points too low reads as sinking into it, too high as floating. How far a drawing reaches below the feet
-     * depends on its style (measured: sticker about 4 points with its white border, line art and soft about 1.3,
-     * pixel 0); the floor line suits sticker, the others come down to it.
-     */
-    internal fun onTheEdge(engine: Engine, p: Pet): Float {
-        val w = engine.world
-        if (!w.trayBelow || (p.mode != app.thematic.engine.Mode.PERCH && p.mode != app.thematic.engine.Mode.WALK)) return 0f
-        if (p.surface != app.thematic.engine.Surf.FLOOR && p.surface != app.thematic.engine.Surf.ICON) return 0f
-        return w.dp * when (p.member.look.style) {
-            app.thematic.character.ArtStyle.STICKER -> 0f
-            app.thematic.character.ArtStyle.LINE, app.thematic.character.ArtStyle.SOFT -> 2.5f
-            else -> 4f
-        }
     }
 
     /** The window's rectangle for a group, in the floofs' pixels: the group plus a little room, kept on screen. */
@@ -367,9 +342,11 @@ object WinStage {
         for (p in parts) p.pic.close()
         drawNanos += System.nanoTime() - t0; drawFrames++
 
-        // the taskbar comes to the front of the "always on top" windows when it's clicked: step back in front of it
+        // the taskbar comes to the front of the "always on top" windows when it's clicked: step back in front of it.
+        // Not while Floofs' own menu is open (it stays on top), nor while a taskbar that hides itself has slid up
+        // (it covers them, as it would anything, rather than they its buttons).
         val now = System.currentTimeMillis()
-        if (now - raisedAt > 750) {
+        if (now - raisedAt > 750 && WinTray.menuAt.value == null && !barOver) {
             raisedAt = now
             for (s in slots) if (s.shown) User32.INSTANCE.SetWindowPos(s.hwnd, TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_NOOWNERZORDER)
         }
@@ -452,6 +429,9 @@ object WinStage {
 
     private var hold: Hold? = null
     private var lastTap = 0L
+
+    /** A taskbar that hides itself is showing just now (the pointer brought it up). */
+    @Volatile var barOver = false
 
     /** The build's tour writes what happens to the log. */
     @Volatile var verbose = false

@@ -138,10 +138,10 @@ object Lab {
         val top = tb != null && pc.top
         val bottom = tb != null && !pc.top
         val work = Box(s.l, s.t + if (top) tb!!.h else 0f, s.r, s.b - if (bottom) tb!!.h else 0f)
-        return real.filter { w ->
-            w.box.w > 40f && w.box.h > 40f && s.contains(w.box.l + w.box.w / 2, w.box.t + 8f) &&
-                !(w.box.near(work, 3f) || (w.box.t <= work.t + 2f && w.box.w >= work.w - 4f))
-        }.map { Win(it.id, it.app, it.box) }
+        // round 2 (WinProbe at 4c65c03): every window, maximised ones too
+        @Suppress("UNUSED_VARIABLE") val unused = work
+        return real.filter { w -> w.box.w > 40f && w.box.h > 40f && s.contains(w.box.l + w.box.w / 2, w.box.t + 8f) }
+            .map { Win(it.id, it.app, it.box) }
     }
 
     /** The Desk WinProbe would build for this PC and these windows. */
@@ -153,10 +153,11 @@ object Lab {
         val tray = ArrayList<MenuItem>()
         if (l.taskbar != null) {
             l.wifi?.let { tray += MenuItem(BarItem.WIFI, it) }
-            if (l.battery != null) tray += MenuItem(BarItem.BATTERY, l.battery) else if (pc.batteryOnBell && l.bell != null) tray += MenuItem(BarItem.BATTERY, l.bell)
+            // round 2: a battery only on a PC that has one, never the bell (the build machine's misreading is dropped)
+            if (l.battery != null && pc.battery) tray += MenuItem(BarItem.BATTERY, l.battery)
             l.clock?.let { tray += MenuItem(BarItem.CLOCK, it) }
             l.bell?.let { tray += MenuItem(BarItem.NOTIFS, it) }
-            l.start?.let { tray += MenuItem(BarItem.START, it) }
+            if (bottom) l.start?.let { tray += MenuItem(BarItem.START, it) }
         }
         val wins = probeWindows(pc, real)
         return Desk(
@@ -166,9 +167,11 @@ object Lab {
             dockIcons = if (bottom) l.apps.mapIndexed { i, b -> DockIcon("b$i", "App $i", b) } else emptyList(),
             barItems = tray,
             windows = wins, frontApp = real.firstOrNull()?.app,
-            fullScreen = fullScreen || (real.firstOrNull()?.box?.near(s, 2f) == true),
+            // round 2: a maximised window with a title bar is never full screen
+            fullScreen = fullScreen || (real.firstOrNull()?.let { it.box.near(s, 2f) && !it.maxed } == true),
             battery = if (pc.battery) 72 else null, charging = false,
-            trayBelow = bottom,
+            // round 2: the taskbar anywhere but along the top (bottom, side, hiding itself) is below the floofs
+            trayBelow = !top,
         )
     }
 
@@ -370,10 +373,15 @@ object Lab {
         val life = Life(idle = { idle }, keys = { 1e9 })
         var t = 0f
         private var sinceLook = 0f
+        private var lastWins: List<Win>? = null
+        /** As Floofs.probeLoop at 4c65c03: a window moving, the next look comes three times as soon. */
+        private var lookEvery = 0.1f
         var fullScreen = false
         var desk = if (mac) FakeMac.desk(real.map { Win(it.id, it.app, it.box) }) else desk(pc, real)
         val notes = ArrayList<String>()
         val k get() = pc.scale
+        /** Runs after every frame, whoever steps the run (so a motion check sees every frame). */
+        var onFrame: ((Run) -> Unit)? = null
 
         init {
             life.engine.note = { s -> notes += "%.1fs %s".format(t, s) }
@@ -384,6 +392,7 @@ object Lab {
 
         fun look(dt: Float) {
             desk = if (mac) FakeMac.desk(real.map { Win(it.id, it.app, it.box) }).copy(fullScreen = fullScreen) else desk(pc, real, fullScreen)
+            if (!mac) { val moving = lastWins != null && desk.windows != lastWins && desk.windows.size == lastWins!!.size; lookEvery = if (moving) 0.033f else 0.1f; lastWins = desk.windows }
             life.update(desk, dt)
         }
 
@@ -393,9 +402,10 @@ object Lab {
             var left = s
             while (left > 1e-4f) {
                 sinceLook += dt
-                if (sinceLook >= 0.1f - 1e-4f) { look(sinceLook); sinceLook = 0f }
+                if (sinceLook >= lookEvery - 1e-4f) { look(sinceLook); sinceLook = 0f }
                 life.frame(dt)
                 t += dt; left -= dt
+                onFrame?.invoke(this)
                 each(this)
             }
         }
@@ -408,7 +418,13 @@ object Lab {
     fun shot(run: Run, overlay: ((org.jetbrains.skia.Canvas) -> Unit)? = null): Image {
         val s = Surface.makeRasterN32Premul(run.pc.pxW, run.pc.pxH)
         if (run.mac) FakeMac.paint(s.canvas, run.desk) else paint(s.canvas, run.pc, run.real)
-        run.life.draw(android.graphics.Canvas(s.canvas, s.width, s.height))
+        if (run.mac) run.life.draw(android.graphics.Canvas(s.canvas, s.width, s.height))
+        else {
+            // exactly what the floof windows show on Windows (WinStage: each floof shifted onto the taskbar's edge by style)
+            val parts = WinStage.parts(run.life.engine, s.width.toFloat(), s.height.toFloat())
+            for (pt in parts.sortedWith(compareBy({ it.order }, { it.pet }))) s.canvas.drawPicture(pt.pic)
+            parts.forEach { it.pic.close() }
+        }
         overlay?.invoke(s.canvas)
         return s.makeImageSnapshot()
     }
@@ -479,6 +495,7 @@ object Lab {
         val w = (tmp.width() + 8).toInt().coerceAtLeast(1); val h = (tmp.height() + 8).toInt().coerceAtLeast(1)
         val s = Surface.makeRasterN32Premul(w, h)
         s.canvas.translate(-l.toFloat(), -t.toFloat())
+        // (the engine places each floof on the taskbar's edge itself now: DeskFeet)
         run.life.engine.drawPet(android.graphics.Canvas(s.canvas, run.pc.pxW, run.pc.pxH), p)
         val bm = org.jetbrains.skia.Bitmap().also { it.allocN32Pixels(w, h); s.readPixels(it, 0, 0) }
         val px = bm.readPixels() ?: return null
@@ -511,8 +528,9 @@ object Lab {
                     val tb = l.taskbar
                     val edge = if (tb != null && !run.pc.top) tb.t * k else H.toFloat() - 3f * k
                     val gap = (feet - edge) / k
-                    if (gap > 2.0f) out += "$where SUNK $who ${"%.1f".format(gap)}pt into the taskbar (on ${p.surface} ${p.surfId ?: ""})"
-                    if (gap < -3.0f) out += "$where FLOATING $who ${"%.1f".format(-gap)}pt above the taskbar (on ${p.surface} ${p.surfId ?: ""})"
+                    val tol = if (p.mode == Mode.WALK) 3f else 1.5f
+                    if (gap > tol) out += "$where SUNK $who ${"%.1f".format(gap)}pt into the taskbar (${p.member.look.style} ${p.mode} ${p.stance} on ${p.surface} ${p.surfId ?: ""})"
+                    if (gap < -tol) out += "$where FLOATING $who ${"%.1f".format(-gap)}pt above the taskbar (${p.member.look.style} ${p.mode} ${p.stance} on ${p.surface} ${p.surfId ?: ""}) act=${p.act} feetY-floor=${"%.1f".format((p.y - run.life.world.floorY()) / k)}pt modeT=${"%.2f".format(p.modeT)} travel=${p.travel}"
                     clockText(run.pc)?.let { ct ->
                         var hit = 0
                         for (y in (ct.t * k).toInt() until (ct.b * k).toInt()) for (x in (ct.l * k).toInt() until (ct.r * k).toInt()) if (m.at(x, y)) hit++
@@ -583,12 +601,74 @@ object Lab {
         "${p.member.name}/${p.spot} ${p.mode} ${p.stance} on ${p.surface}${p.surfId?.let { "($it)" } ?: ""} at ${(p.x / run.k).toInt()},${(p.y / run.k).toInt()} act ${p.act}"
     }
 
+    fun dayOut(run: Run, name: String, sheetName: String, total: Float = 200f) {
+        val motion = Motion(run)
+        run.onFrame = { motion.step() }
+        val frames = ArrayList<Pair<org.jetbrains.skia.Image, String>>()
+        val all = ArrayList<String>()
+        var samples = 0
+        var shotT = 0f
+        val events = mutableListOf<Pair<Float, () -> Unit>>(
+            60f to { say("${"%.1f".format(run.t)}s call them over: ${run.life.callThemOver()}") },
+            90f to { run.life.feedAll(); say("${"%.1f".format(run.t)}s snack time") },
+            120f to { run.fullScreen = true; say("${"%.1f".format(run.t)}s a film goes full screen") },
+            126f to { run.fullScreen = false; say("${"%.1f".format(run.t)}s back from full screen") },
+            140f to { run.idle = 900.0; say("${"%.1f".format(run.t)}s nobody at the computer") },
+            175f to { run.idle = 0.0; say("${"%.1f".format(run.t)}s back at the computer") },
+        )
+        // how long each overlapping pair stays overlapped (consecutive samples)
+        val pairRun = HashMap<String, Int>(); val pairLongest = HashMap<String, Int>()
+        while (run.t < total) {
+            while (events.isNotEmpty() && run.t >= events.first().first) events.removeAt(0).second()
+            run.go(0.25f) 
+            samples++
+            if (samples % 2 == 0) {
+                val found = check(run, "[" + name + " " + "%.1f".format(run.t) + "s]")
+                all += found
+                val now = found.filter { it.contains(" OVERLAP ") }.map { it.substringAfter("OVERLAP ").substringBefore(":") }.toSet()
+                for (k in pairRun.keys.toList()) if (k !in now) pairRun.remove(k)
+                for (k in now) { val n = (pairRun[k] ?: 0) + 1; pairRun[k] = n; pairLongest[k] = max(pairLongest[k] ?: 0, n) }
+            }
+            if (run.t - shotT >= 8.33f) {
+                shotT = run.t
+                frames += shot(run) to "%.0fs %s".format(run.t, run.pets.joinToString(" ") { "${it.member.name.take(4)}:${it.mode.name.take(4)}/${it.surface.name.take(4)}" })
+            }
+        }
+        say("== $name: problems seen at ${samples / 2} sampled moments (every 0.5s over ${total.toInt()}s):")
+        val byKind = all.groupBy { it.substringAfter("] ").substringBefore(' ') }
+        for ((kind, lines) in byKind.entries.sortedByDescending { it.value.size }) {
+            say("  ${lines.size}x $kind")
+            // what kind of moments: the mode/surface words in the line
+            val detail = lines.groupBy { l ->
+                when (kind) {
+                    "CUT" -> Regex("\\((\\w+) \\d+px.*\\) (\\w+) on (\\w+)").find(l)?.let { "${it.groupValues[1]} ${it.groupValues[2]} on ${it.groupValues[3]}" } ?: "?"
+                    "OVERLAP" -> (Regex("\\((\\w+)/(\\w+)\\)").find(l)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" } ?: "?") + " " +
+                        (Regex(": (\\d+)%").find(l)?.groupValues?.get(1)?.toInt()?.let { if (it < 10) "<10%" else if (it < 25) "10-25%" else if (it < 50) "25-50%" else ">50%" } ?: "")
+                    "SUNK", "FLOATING" -> Regex("\\((\\w+) (\\w+) (\\w+) on (\\w+)").find(l)?.let { "${it.groupValues[1]} ${it.groupValues[2]} ${it.groupValues[3]} on ${it.groupValues[4]}" } ?: "?"
+                    else -> ""
+                }
+            }
+            for ((d, ls) in detail.entries.sortedByDescending { it.value.size }) say("     ${ls.size}x $d   e.g. ${ls.first()}")
+        }
+        if (pairLongest.isNotEmpty()) say("  overlapping pairs, longest unbroken stretch (in 0.5s samples): " + pairLongest.entries.sortedByDescending { it.value }.take(8).joinToString { "${it.key}=${it.value}" })
+        motion.summary().forEach { say("  motion: $it") }
+        save(sheet(frames, 4, 560), sheetName)
+    }
+
     val report = StringBuilder()
     fun say(s: String) { println(s); report.appendLine(s) }
     fun flush(name: String) { File("build/review").mkdirs(); File("build/review/$name.txt").writeText(report.toString()); report.setLength(0) }
 }
 
 class WinReviewTest {
+    companion object {
+        init {
+            // as on a real PC: Floofs' Windows-only choices (headroom above window tops) apply
+            System.setProperty("floofs.os", "windows")
+            val home = File("build/test-home-winreview-scenes").apply { deleteRecursively(); mkdirs() }
+            System.setProperty("user.home", home.absolutePath)
+        }
+    }
     private val k11 = listOf(
         Lab.Pc("1366x768 100% laptop", 1366, 768, 1f, apps = 5),
         Lab.Pc("1920x1080 125% laptop", 1920, 1080, 1.25f, apps = 7),
@@ -623,7 +703,8 @@ class WinReviewTest {
         for (pc in k11 + k10) for ((sq, label) in listOf(starter to "starter", full to "eight")) {
             val run = Lab.Run(pc, windowsFor(pc), sq)
             val motion = Lab.Motion(run)
-            run.go(25f) { motion.step() }
+            run.onFrame = { motion.step() }
+            run.go(25f) 
             val found = Lab.check(run, "[${pc.name} / $label @25s]")
             val img = Lab.shot(run)
             val tag = pc.name.replace(Regex("[^A-Za-z0-9]+"), "-") + "-" + label
@@ -669,7 +750,8 @@ class WinReviewTest {
         val squad = Lab.squadOf(Spot.CLOCK, Spot.ROAM, Spot.ROAM, Spot.ROAM, Spot.ROAM)
         val run = Lab.Run(pc, listOf(notepad, edge), squad)
         val motion = Lab.Motion(run)
-        run.go(6f) { motion.step() }
+        run.onFrame = { motion.step() }
+        run.go(6f)
         val roamers = run.pets.filter { it.spot == Spot.ROAM }
         sitOn(run, roamers[0], 22, 0.3f); sitOn(run, roamers[1], 22, 0.7f); sitOn(run, roamers[2], 21, 0.5f)
         val frames = ArrayList<Pair<org.jetbrains.skia.Image, String>>()
@@ -688,7 +770,7 @@ class WinReviewTest {
         for (i in 1..60) {
             val dx = i * 4f
             run.real = listOf(notepad.copy(box = notepad.box.copy(l = notepad.box.l + dx, r = notepad.box.r + dx)), edge)
-            run.go(1f / 60f) { motion.step() }
+            run.go(1f / 60f) 
             if (rider.surface == Surf.SHELF) {
                 val lag = (notepad.box.l + dx + x0) - rider.x / pc.scale
                 worstLag = max(worstLag, abs(lag)); sumLag += abs(lag); n++
@@ -696,66 +778,66 @@ class WinReviewTest {
             if (i == 30) snap("Notepad being dragged right (half way)")
         }
         Lab.say("riding a window dragged at 240pt/s: the rider trails its spot on the window by up to ${"%.1f".format(worstLag)}pt (mean ${"%.1f".format(sumLag / max(1, n))}pt) over $n frames")
-        run.go(1.5f) { motion.step() }
+        run.go(1.5f) 
         val np2 = run.real[0]
         snap("Notepad dropped at its new place")
         // Edge to the front, maximised: WinProbe leaves maximised windows out altogether
         run.real = listOf(Lab.maximised(pc, 22, "Edge"), np2)
-        run.go(0.2f) { motion.step() }
+        run.go(0.2f) 
         snap("Edge maximised in front (0.2s)")
-        run.go(6f) { motion.step() }
+        run.go(6f) 
         snap("Edge maximised in front (6s later)")
-        run.go(20f) { motion.step() }
+        run.go(20f) 
         snap("Edge maximised in front (26s later)")
         // restored
         run.real = listOf(edge, np2)
-        run.go(6f) { motion.step() }
+        run.go(6f) 
         sitOn(run, roamers[0], 22, 0.4f)
         snap("Edge restored")
         // snapped to the left half (Win+Left), in front
         run.real = listOf(edge.copy(box = Box(0f, 0f, pc.w / 2f, pc.h - 48f)), np2)
-        run.go(0.3f) { motion.step() }
+        run.go(0.3f) 
         snap("Edge snapped to the left half")
-        run.go(5f) { motion.step() }
+        run.go(5f) 
         // Notepad gets narrower under its rider
         sitOn(run, roamers[2], 21, 0.85f)
         snap("rider near Notepad's right end")
         for (i in 1..30) {
             val r = np2.box.r - i * 8f
             run.real = listOf(run.real[0], np2.copy(box = np2.box.copy(r = r)))
-            run.go(1f / 30f) { motion.step() }
+            run.go(1f / 30f) 
         }
         snap("Notepad resized narrower")
-        run.go(3f) { motion.step() }
+        run.go(3f) 
         // minimise Notepad (gone from the list)
         sitOn(run, roamers[1], 21, 0.4f)
         val beforeMin = run.real
         run.real = listOf(run.real[0])
-        run.go(0.25f) { motion.step() }
+        run.go(0.25f) 
         snap("Notepad minimised (0.25s)")
-        run.go(4f) { motion.step() }
+        run.go(4f) 
         // back, then shaken left and right
         run.real = beforeMin
-        run.go(3f) { motion.step() }
+        run.go(3f) 
         sitOn(run, roamers[1], 21, 0.5f)
         val base = run.real[1]
         for (i in 1..12) {
             val dx = if (i % 2 == 0) 0f else 60f
             run.real = listOf(run.real[0], base.copy(box = base.box.copy(l = base.box.l + dx, r = base.box.r + dx)))
-            run.go(0.1f) { motion.step() }
+            run.go(0.1f) 
             if (i == 7) snap("Notepad shaken")
         }
-        run.go(0.4f) { motion.step() }
+        run.go(0.4f) 
         snap("after the shake")
-        run.go(4f) { motion.step() }
+        run.go(4f) 
         // close Edge with someone on it
         run.real = listOf(edge, base)
-        run.go(4f) { motion.step() }
+        run.go(4f) 
         sitOn(run, roamers[0], 22, 0.5f)
         run.real = listOf(base)
-        run.go(0.2f) { motion.step() }
+        run.go(0.2f) 
         snap("Edge closed (0.2s)")
-        run.go(3f) { motion.step() }
+        run.go(3f) 
         snap("Edge closed (3s)")
         motion.summary().forEach { Lab.say("  motion: $it") }
         Lab.save(Lab.sheet(frames, 3, 640), "sheet-windows")
@@ -818,7 +900,10 @@ class WinReviewTest {
             samples++
             for (p in run.pets) if (p.surface == Surf.SHELF && p.surfId == "win:42" && p.mode == Mode.PERCH) {
                 onBack++
-                if (p.x / pc.scale > front.box.l && p.x / pc.scale < front.box.r) hidden++
+                if (p.x / pc.scale > front.box.l && p.x / pc.scale < front.box.r) {
+                    if (hidden == 0) Lab.save(Lab.crop(Lab.shot(run), 0, 0, pc.pxW, (pc.pxH * 0.6f).toInt()), "covered-edge-natural")
+                    hidden++
+                }
             }
         }
         Lab.say("over 5 minutes, ${run.pets.size} roamers: $onBack floof-samples sitting on Edge's top, $hidden of them on the part hidden behind Notepad")
@@ -828,15 +913,17 @@ class WinReviewTest {
 
     // ------------------------------------------------------------------ drag and throw: what WinStage's trail measures
 
-    /** WinStage.handle/finish, the same arithmetic: times kept as Float milliseconds since 1970. */
+    /** WinStage.handle/finish, the same arithmetic as the code under review (round 2: times since the press). */
     private fun winStageVelocity(samples: List<FloatArray>, t0: Long): FloatArray {
         val trail = ArrayDeque<FloatArray>()
         val first = samples.first()
-        trail.addLast(floatArrayOf(first[0], first[1], (t0 + first[2].toLong()).toFloat()))
+        val since = t0 + first[2].toLong()
+        fun t(at: Long) = (at - since).toFloat()
+        trail.addLast(floatArrayOf(first[0], first[1], 0f))
         for (s in samples.drop(1)) {
             val now = t0 + s[2].toLong()
-            trail.addLast(floatArrayOf(s[0], s[1], now.toFloat()))
-            while (trail.size > 2 && now - trail.first()[2] > 120f) trail.removeFirst()
+            trail.addLast(floatArrayOf(s[0], s[1], t(now)))
+            while (trail.size > 2 && t(now) - trail.first()[2] > 120f) trail.removeFirst()
         }
         val a = trail.first(); val b = trail.last()
         val dt = ((b[2] - a[2]) / 1000f).coerceAtLeast(0.016f)
@@ -927,44 +1014,6 @@ class WinReviewTest {
 
     // ------------------------------------------------------------------ three minutes of a day, Windows next to a Mac
 
-    private fun dayOut(run: Lab.Run, name: String, sheetName: String) {
-        val motion = Lab.Motion(run)
-        val frames = ArrayList<Pair<org.jetbrains.skia.Image, String>>()
-        val counts = HashMap<String, Int>()
-        var samples = 0
-        val firstOf = HashMap<String, String>()
-        var shotT = 0f
-        val total = 200f
-        while (run.t < total) {
-            when {
-                run.t in 60f..60.02f -> { Lab.say("${"%.1f".format(run.t)}s call them over: ${run.life.callThemOver()}") }
-                run.t in 90f..90.02f -> { run.life.feedAll(); Lab.say("${"%.1f".format(run.t)}s snack time") }
-                run.t in 120f..120.02f -> { run.fullScreen = true; Lab.say("${"%.1f".format(run.t)}s a film goes full screen") }
-                run.t in 126f..126.02f -> { run.fullScreen = false; Lab.say("${"%.1f".format(run.t)}s back from full screen") }
-                run.t in 140f..140.02f -> { run.idle = 900.0; Lab.say("${"%.1f".format(run.t)}s nobody at the computer") }
-                run.t in 175f..175.02f -> { run.idle = 0.0; Lab.say("${"%.1f".format(run.t)}s back at the computer") }
-            }
-            run.go(0.25f) { motion.step() }
-            samples++
-            if (samples % 2 == 0) {
-                val found = Lab.check(run, "[" + name + " " + "%.1f".format(run.t) + "s]")
-                for (f in found) {
-                    val kind = f.substringAfter("] ").substringBefore(' ')
-                    counts[kind] = (counts[kind] ?: 0) + 1
-                    firstOf.putIfAbsent(kind, f)
-                }
-            }
-            if (run.t - shotT >= 8.33f) {
-                shotT = run.t
-                frames += Lab.shot(run) to "%.0fs %s".format(run.t, run.pets.joinToString(" ") { "${it.member.name.take(4)}:${it.mode.name.take(4)}/${it.surface.name.take(4)}" })
-            }
-        }
-        Lab.say("== $name: problems seen at ${samples / 2} sampled moments (every 0.5s over ${total.toInt()}s):")
-        counts.entries.sortedByDescending { it.value }.forEach { Lab.say("  ${it.value}x ${it.key}; first: ${firstOf[it.key]}") }
-        motion.summary().forEach { Lab.say("  motion: $it") }
-        Lab.save(Lab.sheet(frames, 4, 560), sheetName)
-    }
-
     @Test
     fun aDayOutOnWindowsAndOnAMac() {
         val squad = Lab.squadOf(Spot.CLOCK, Spot.BATTERY, Spot.SIGNAL, Spot.CAMERA, Spot.APPS, Spot.ROAM, Spot.ROAM, Spot.ROAM)
@@ -974,15 +1023,8 @@ class WinReviewTest {
             Lab.RWin(22, "Edge", Box(120f, 120f, 940f, 640f)),
             Lab.RWin(23, "Explorer", Box(600f, 60f, 1400f, 500f)),
         )
-        dayOut(Lab.Run(pc, wins, squad), "Windows 1920x1080 125%", "sheet-day-windows")
-        val mac = Lab.Pc("Mac 1512x982 @2x", 3024, 1964, 2f)
-        val macWins = listOf(
-            Lab.RWin(21, "Notes", Box(860f, 420f, 1340f, 760f)),
-            Lab.RWin(22, "Safari", Box(140f, 160f, 980f, 760f)),
-            Lab.RWin(23, "Finder", Box(700f, 100f, 1450f, 540f)),
-        )
-        dayOut(Lab.Run(mac, macWins, squad, mac = true), "Mac 1512x982", "sheet-day-mac")
-        Lab.flush("day")
+        Lab.dayOut(Lab.Run(pc, wins, squad), "Windows 1920x1080 125%", "sheet-day-windows")
+        Lab.flush("day-windows")
     }
 
     // ------------------------------------------------------------------ taskbar hidden, on top; big floofs
@@ -1001,7 +1043,8 @@ class WinReviewTest {
         )) {
             val run = Lab.Run(pc, wins, squad, scale = scale)
             val motion = Lab.Motion(run)
-            run.go(30f) { motion.step() }
+            run.onFrame = { motion.step() }
+            run.go(30f) 
             val found = Lab.check(run, "[${pc.name}]")
             Lab.say("== ${pc.name}: ${Lab.describe(run)}")
             found.forEach { Lab.say("  $it") }
@@ -1062,7 +1105,8 @@ class WinReviewTest {
         val wins = listOf(Lab.RWin(21, "Notepad", Box(880f, 330f, 1340f, 640f)), Lab.RWin(22, "Edge", Box(120f, 120f, 940f, 640f)))
         val run = Lab.Run(pc, wins, Life.starterSquad())
         val motion = Lab.Motion(run)
-        run.go(15f) { motion.step() }
+        run.onFrame = { motion.step() }
+        run.go(15f) 
         val frames = ArrayList<Pair<org.jetbrains.skia.Image, String>>()
         fun take(label: String, crop: Boolean = true) {
             val img = Lab.shot(run)
@@ -1072,13 +1116,13 @@ class WinReviewTest {
         }
         take("before")
         Lab.say("call them over -> ${run.life.callThemOver()}")
-        repeat(8) { run.go(1.5f) { motion.step() }; take("called over") }
+        repeat(8) { run.go(1.5f) ; take("called over") }
         run.life.feedAll()
-        repeat(4) { run.go(0.6f) { motion.step() }; take("snack time", crop = it == 0) }
+        repeat(4) { run.go(0.6f) ; take("snack time", crop = it == 0) }
         run.idle = 900.0
-        repeat(5) { run.go(8f) { motion.step() }; take("nobody at the PC") }
+        repeat(5) { run.go(8f) ; take("nobody at the PC") }
         run.idle = 0.0
-        repeat(3) { run.go(1.2f) { motion.step() }; take("back") }
+        repeat(3) { run.go(1.2f) ; take("back") }
         Lab.say("== ${Lab.describe(run)}")
         motion.summary().forEach { Lab.say("  motion: $it") }
         Lab.save(Lab.sheet(frames.filter { it.first.height < 400 }, 2, 960), "sheet-callover")
@@ -1146,6 +1190,7 @@ class WinReviewTest {
         frames += startCrop(shotOn(r2, after)) to "an app opened, 2s later: Start has moved, the floof hasn't (taskbar read every 4s)"
         // the reading arrives
         val motion = Lab.Motion(r2)
+        r2.onFrame = { motion.step() }
         val x0 = cam.x
         r2.real = emptyList()
         val run2 = r2
@@ -1191,5 +1236,172 @@ class WinReviewTest {
         Lab.say("4 minutes, 4 roamers: $on floof-samples on the terminal's top; $cut of them cut by the screen's right edge, $off with their middle past it")
         shot?.let { Lab.save(it, "offscreen-window") }
         Lab.flush("offscreen")
+    }
+
+    // ------------------------------------------------------------------ round 2: art styles on the taskbar, pops at take-off and landing
+
+    private fun ofStyle(st: app.thematic.character.ArtStyle, spot: Spot? = null, not: Set<String> = emptySet()) =
+        Packs.allMembers.first { it.look.style == st && it.id !in not && (spot == null || it.spot == spot) }
+
+    @Test
+    fun artStylesOnTheTaskbarWalkHopAndLand() {
+        val styles = app.thematic.character.ArtStyle.values().toList()
+        val used = HashSet<String>()
+        val squad = ArrayList<Member>()
+        // a clock and a battery floof in two different styles, and one roamer of every style
+        squad += (Packs.allMembers.firstOrNull { it.spot == Spot.CLOCK && it.look.style == app.thematic.character.ArtStyle.PIXEL } ?: ofStyle(app.thematic.character.ArtStyle.PIXEL)).also { used += it.id }
+        squad += (Packs.allMembers.firstOrNull { it.spot == Spot.BATTERY && it.look.style == app.thematic.character.ArtStyle.LINE } ?: ofStyle(app.thematic.character.ArtStyle.LINE)).also { used += it.id }
+        for (st in styles) squad += ofStyle(st, null, used).also { used += it.id }
+        Lab.say("squad: " + squad.joinToString { "${it.name} ${it.look.style} ${it.spot}" })
+        val pc = Lab.Pc("1920x1080 150%", 1920, 1080, 1.5f, apps = 6)
+        val wins = listOf(Lab.RWin(21, "Notepad", Box(700f, 330f, 1150f, 620f)), Lab.RWin(22, "Edge", Box(90f, 150f, 760f, 560f)))
+        val run = Lab.Run(pc, wins, squad)
+        val e = run.life.engine
+        val dp = run.life.world.dp
+        val prev = HashMap<Pet, FloatArray>()
+        val pops = HashMap<String, Int>()
+        val popEx = HashMap<String, String>()
+        val all = ArrayList<String>()
+        var t = 0f
+        run.go(3f)
+        while (run.t < 150f) {
+            run.go(1f / 60f) { r ->
+                for (p in r.pets) {
+                    val shift = DeskFeet.shift(e, p)
+                    val pr = prev[p]
+                    prev[p] = floatArrayOf(shift, p.y, p.mode.ordinal.toFloat(), p.vis)
+                    if (pr == null || p.vis < 0.95f || pr[3] < 0.95f) continue
+                    // the drawing jumps by the change of shift while the body itself barely moved
+                    if (abs(shift - pr[0]) > 0.5f && abs(p.y - pr[1]) < 1.5f * dp) {
+                        val key = "${p.member.look.style} ${Mode.values()[pr[2].toInt()]}->${p.mode} by ${"%.1f".format((shift - pr[0]) / dp)}pt"
+                        pops[key] = (pops[key] ?: 0) + 1
+                        popEx.putIfAbsent(key, "%.2fs %s on %s".format(r.t, p.member.name, p.surface))
+                    }
+                }
+            }
+            if ((run.t * 2f).toInt() != (t * 2f).toInt()) all += Lab.check(run, "[%.1fs]".format(run.t))
+            t = run.t
+        }
+        Lab.say("== drawing pops (the floof's picture jumps while its body stays put), 147s, ${squad.size} floofs:")
+        pops.entries.sortedByDescending { it.value }.forEach { Lab.say("  ${it.value}x ${it.key}   e.g. ${popEx[it.key]}") }
+        val byKind = all.groupBy { it.substringAfter("] ").substringBefore(' ') }
+        for ((k, v) in byKind) Lab.say("  $k ${v.size}x; e.g. ${v.take(3).joinToString(" | ")}")
+        // a pixel floof on the taskbar leaps up onto Notepad: the frames around the take-off, 60 a second, close up
+        val pix = run.pets.first { it.member.look.style == app.thematic.character.ArtStyle.PIXEL && it.spot != Spot.CLOCK }
+        var tries = 0
+        while (!(e.idleSitter(pix) && pix.surface == Surf.FLOOR) && tries++ < 240) run.go(0.25f)
+        val k = pc.scale
+        val frames = ArrayList<Pair<org.jetbrains.skia.Image, String>>()
+        fun grab(label: String) {
+            val img = Lab.shot(run)
+            val cx = pix.x; val cy = (Lab.layout(pc).taskbar!!.t * k)
+            frames += Lab.crop(img, (cx - 70f * k).toInt(), (cy - 90f * k).toInt(), (cx + 70f * k).toInt(), (cy + 20f * k).toInt(), 4f / k) to label
+        }
+        if (pix.surface == Surf.FLOOR) {
+            grab("sitting (PERCH, shifted ${DeskFeet.shift(e, pix) / dp}pt)")
+            val ok = e.leapOnto(pix, "win:21", (900f) * k)
+            Lab.say("leap onto Notepad: $ok")
+            grab("frame 0 of the leap (JUMP crouch, shift ${DeskFeet.shift(e, pix) / dp}pt)")
+            for (i in 1..4) { run.go(1f / 60f); grab("frame $i (${pix.mode}, shift ${DeskFeet.shift(e, pix) / dp}pt)") }
+        }
+        if (frames.isNotEmpty()) Lab.save(Lab.sheet(frames, 3, 420), "sheet-pixel-takeoff")
+        Lab.save(Lab.shot(run), "art-styles-whole")
+        Lab.flush("art-styles")
+    }
+
+    // ------------------------------------------------------------------ round 2: friends meeting on the taskbar
+
+    @Test
+    fun friendsMeetOnTheTaskbar() {
+        val pc = Lab.Pc("1920x1080 125%", 1920, 1080, 1.25f, apps = 7)
+        val frames = ArrayList<Pair<org.jetbrains.skia.Image, String>>()
+        repeat(6) { attempt ->
+            val run = Lab.Run(pc, emptyList(), Life.starterSquad() + Lab.squadOf(Spot.ROAM, Spot.ROAM))
+            run.go(12f)
+            val called = run.life.callThemOver()
+            val pair = run.pets.filter { it.meet != null }
+            val m = pair.firstOrNull()?.meet
+            var phase1At = -1f; var dist1 = -1f
+            var tt = 0f
+            while (tt < 25f && m != null) {
+                run.go(0.1f); tt += 0.1f
+                if (m.phase == 1 && phase1At < 0f) {
+                    phase1At = tt; dist1 = abs(m.a.x - m.b.x)
+                    if (dist1 > 2.5f * m.gap) Lab.save(Lab.shot(run), "meet-far-apart-$attempt")
+                }
+                if (m.phase == 1 && tt - phase1At > 0.8f && frames.size < 12) {
+                    val img = Lab.shot(run)
+                    val k = pc.scale
+                    val cx = (m.a.x + m.b.x) / 2f
+                    frames += Lab.crop(img, (cx - 200f * k).toInt(), ((pc.h - 150f) * k).toInt(), (cx + 200f * k).toInt(), pc.pxH, 1.5f / k) to "${m.kind}: ${m.a.member.name}+${m.b.member.name} ${(abs(m.a.x - m.b.x) / k).toInt()}pt apart (meant ${(2 * m.gap / k).toInt()})"
+                    break
+                }
+            }
+            Lab.say("call #$attempt -> $called: ${m?.kind} ${m?.a?.member?.name}+${m?.b?.member?.name}; meant ${m?.let { (2 * it.gap / pc.scale).toInt() }}pt apart; " +
+                "when it began they were ${if (dist1 >= 0) (dist1 / pc.scale).toInt() else -1}pt apart (after ${"%.1f".format(phase1At)}s)")
+        }
+        Lab.save(Lab.sheet(frames, 2, 700), "sheet-meet-taskbar")
+        Lab.flush("meet-windows")
+    }
+
+    @Test
+    fun bottomProfile() {
+        val pc = Lab.Pc("1366x768 100% laptop", 1366, 768, 1f, apps = 5)
+        val run = Lab.Run(pc, emptyList(), Life.starterSquad() + listOf(ofStyle(app.thematic.character.ArtStyle.PIXEL), ofStyle(app.thematic.character.ArtStyle.LINE), ofStyle(app.thematic.character.ArtStyle.SOFT)))
+        run.go(20f)
+        val edge = Lab.layout(pc).taskbar!!.t
+        for (p in run.pets) {
+            if (p.mode != Mode.PERCH) continue
+            val m = Lab.mask(run, p, 1) ?: continue
+            val e = run.life.engine
+            val r = RectF(); e.visualBounds(p, r)
+            val l = r.left.toInt() - 4; val t = r.top.toInt() - 4; val w = (r.width() + 8).toInt(); val h = (r.height() + 8).toInt()
+            val s = Surface.makeRasterN32Premul(w, h)
+            s.canvas.translate(-l.toFloat(), -t.toFloat())
+            e.drawPet(android.graphics.Canvas(s.canvas, pc.pxW, pc.pxH), p)
+            val bm = org.jetbrains.skia.Bitmap().also { it.allocN32Pixels(w, h); s.readPixels(it, 0, 0) }
+            val px = bm.readPixels()!!
+            val rows = StringBuilder()
+            for (y in (edge - 6f).toInt()..(edge + 6f).toInt()) {
+                val j = y - t; if (j !in 0 until h) continue
+                var mx = 0; var n = 0
+                for (i in 0 until w) { val a = px[(j * w + i) * 4 + 3].toInt() and 0xFF; mx = max(mx, a); if (a > 96) n++ }
+                rows.append(" y${y - edge.toInt()}:max$mx/n$n")
+            }
+            Lab.say("${p.member.name} ${p.member.look.style} ${p.stance} on ${p.surface} feet y=${p.y - edge} shift=${DeskFeet.shift(e, p)}:$rows")
+        }
+        Lab.flush("bottom-profile")
+    }
+
+    // ------------------------------------------------------------------ round 2: walking along the taskbar's edge (floor 2dp higher)
+
+    @Test
+    fun walkingAlongTheTaskbar() {
+        val pc = Lab.Pc("1920x1080 150%", 1920, 1080, 1.5f, apps = 6)
+        val styles = app.thematic.character.ArtStyle.values().toList()
+        val squad = styles.map { ofStyle(it) }
+        val run = Lab.Run(pc, emptyList(), squad)
+        run.go(8f)
+        val k = pc.scale
+        val edge = Lab.layout(pc).taskbar!!.t * k
+        val e = run.life.engine
+        for (p in run.pets) {
+            var tries = 0
+            while (!(e.idleSitter(p) && p.surface == Surf.FLOOR) && tries++ < 80) run.go(0.25f)
+            if (p.surface != Surf.FLOOR) { Lab.say("${p.member.name}: never sat on the taskbar"); continue }
+            val to = if (p.x > pc.pxW / 2f) p.x - 500f * k else p.x + 500f * k
+            if (!e.strollTo(p, to)) { Lab.say("${p.member.name}: wouldn't stroll"); continue }
+            val gaps = ArrayList<Float>()
+            var n = 0
+            while (p.mode == Mode.WALK && n++ < 400) {
+                run.go(1f / 60f)
+                val m = Lab.mask(run, p) ?: continue
+                gaps += (m.feet(p.x, (14f * k).toInt()) - edge) / k
+            }
+            if (gaps.isEmpty()) continue
+            Lab.say("${p.member.name} (${p.member.look.style}) walking along the taskbar ${gaps.size} frames: lowest drawn point from the edge min ${"%.1f".format(gaps.min())}pt max ${"%.1f".format(gaps.max())}pt " +
+                "(negative = above the edge, a gap); frames with a gap of 1.5pt or more: ${gaps.count { it < -1.5f }}")
+        }
+        Lab.flush("walking")
     }
 }

@@ -46,6 +46,11 @@ class World {
      * are in [appIcons] with their own kinds, and whoever lives on them sits on top, the way others sit on app icons.
      */
     var trayBelow = false
+    /**
+     * Where a host wants a floof drawn a little higher or lower than its feet (pixels, down is positive): Windows
+     * uses it so each floof's lowest drawn edge meets its solid taskbar exactly. Nobody else sets it.
+     */
+    var footShift: ((Engine, Pet) -> Float)? = null
     /** Flat tops to walk along besides the floor and icons: the windows on a computer screen (empty on a phone). */
     var shelves: List<Anchor> = emptyList()
     var keyboardTop: Float? = null

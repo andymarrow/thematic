@@ -304,7 +304,26 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (p.homeValid) applyRoam(p, usedIcons)
         }
         spreadHangers()
-        if (world.trayBelow) spreadTray()
+        if (world.trayBelow) { spreadTray(); spreadShelves() }
+    }
+
+    /** Floofs visiting the same window's top sit side by side too; with no room left, the last one goes elsewhere. */
+    private fun spreadShelves() {
+        val meeting = meet?.let { setOf(it.a, it.b) } ?: emptySet()
+        val byShelf = pets.filter { it.homeValid && it.homeSurf == Surf.SHELF && it !in meeting }.groupBy { it.homeId }
+        for ((id, ps) in byShelf) {
+            if (ps.size < 2) continue
+            val s = world.shelf(id) ?: continue
+            val sorted = ps.sortedBy { it.homeX }
+            for (i in 1 until sorted.size) {
+                val a = sorted[i - 1]; val b = sorted[i]
+                val need = (halfW(a, a.homeSize) + halfW(b, b.homeSize)) * 1.45f + 2f * dp
+                if (b.homeX - a.homeX >= need) continue
+                val x = a.homeX + need
+                if (x <= min(s.rect.right - halfW(b, b.homeSize) - 2f * dp, world.width - edgeRoom(b))) b.homeX = x
+                else { b.roam = null; lastPlan = -1 }
+            }
+        }
     }
 
     /**
@@ -312,17 +331,31 @@ class Engine(val world: World, private val apps: AppInfoSource) {
      * on its icon and move each of the others over to the taskbar's edge just beside it, side by side.
      */
     private fun spreadTray() {
-        // everyone whose seat is along the taskbar: on its icons and on its top edge, roamers included. A floof's
-        // drawing (ears, tail, a hat) is about 1.45 times as wide as its body: side by side, never one on another.
-        val ss = pets.filter { p -> p.homeValid && (p.homeSurf == Surf.ICON || p.homeSurf == Surf.FLOOR) }.sortedByDescending { it.homeX }
-        for (i in 1 until ss.size) {
-            val a = ss[i - 1]; val b = ss[i]
-            val need = (halfW(a, a.homeSize) + halfW(b, b.homeSize)) * 1.45f + 2f * dp
-            if (a.homeX - b.homeX >= need) continue
-            b.homeX = (a.homeX - need).within(edgeRoom(b), world.width - edgeRoom(b))
+        // everyone along the taskbar, on its icons or its top edge. A floof's drawing (ears, tail, a hat) is about
+        // 1.45 times as wide as its body: side by side, never one on another. Two friends meeting are left alone.
+        val meeting = meet?.let { setOf(it.a, it.b) } ?: emptySet()
+        val line = pets.filter { p -> p.homeValid && p !in meeting && (p.homeSurf == Surf.ICON || p.homeSurf == Surf.FLOOR) }
+        fun need(a: Pet, b: Pet) = (halfW(a, a.homeSize) + halfW(b, b.homeSize)) * 1.45f + 2f * dp
+        // the tray's own floofs (clock, battery, Wi-Fi, Start...) first, side by side from the right
+        val seated = line.filter { it.spot != Spot.ROAM && it.spot != Spot.APPS }.sortedByDescending { it.homeX }
+        for (i in 1 until seated.size) {
+            val a = seated[i - 1]; val b = seated[i]
+            if (a.homeX - b.homeX >= need(a, b)) continue
+            b.homeX = (a.homeX - need(a, b)).within(edgeRoom(b), world.width - edgeRoom(b))
             b.homeY = world.floorY()
             b.homeSurf = Surf.FLOOR; b.homeId = null
-            b.roam?.let { g -> if (g.surf == Surf.ICON || g.surf == Surf.FLOOR) b.roam = g.copy(x = b.homeX, y = b.homeY, surf = Surf.FLOOR, id = null) }
+        }
+        // visitors step aside, to the free spot along the taskbar nearest to where they meant to be; nobody is
+        // pushed off their seat
+        val placed = ArrayList<Pet>(seated)
+        for (v in line.filter { it.spot == Spot.ROAM || it.spot == Spot.APPS }.sortedBy { it.homeX }) {
+            val blocked = placed.map { floatArrayOf(it.homeX - need(it, v), it.homeX + need(it, v)) }
+            fun free(x: Float) = blocked.none { x > it[0] + 0.5f && x < it[1] - 0.5f }
+            val lo = edgeRoom(v); val hi = world.width - edgeRoom(v)
+            var x = v.homeX.within(lo, hi)
+            if (!free(x)) blocked.flatMap { listOf(it[0], it[1]) }.filter { it in lo..hi && free(it) }.minByOrNull { abs(it - v.homeX) }?.let { x = it }
+            if (abs(x - v.homeX) > 0.5f) { v.homeX = x; v.homeY = world.floorY(); v.homeSurf = Surf.FLOOR; v.homeId = null }
+            placed += v
         }
     }
 
@@ -4080,6 +4113,14 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     }
 
     fun drawPet(c: Canvas, p: Pet) {
+        val shift = world.footShift?.invoke(this, p) ?: 0f
+        if (shift == 0f) { drawPetHere(c, p); return }
+        c.save(); c.translate(0f, shift)
+        drawPetHere(c, p)
+        c.restore()
+    }
+
+    private fun drawPetHere(c: Canvas, p: Pet) {
         if (p.mode == Mode.HIDDEN || p.vis <= 0.01f || p.meetHidden) return
         // fade + a touch of scale and settle: calm, like a widget easing in
         val s = drawSize(p)

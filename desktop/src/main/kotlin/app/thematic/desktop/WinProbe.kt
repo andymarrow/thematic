@@ -34,8 +34,11 @@ class WinProbe {
 
     fun read(s: Display): Desk {
         val now = System.currentTimeMillis()
-        if (now - taskbarAt > 2000) { taskbarAt = now; bar = WinScreen.taskbar(s.scale) }
+        // every two seconds; every look when it hides itself (it slides up and down with the pointer)
+        if (now - taskbarAt > 2000 || bar?.autoHide == true) { taskbarAt = now; bar = WinScreen.taskbar(s.scale) }
         val tb = bar?.takeIf { !it.autoHide && s.box.contains(it.box.l + it.box.w / 2, it.box.t + it.box.h / 2) }
+        // a taskbar that hides itself, slid up into view just now
+        WinStage.barOver = bar?.let { it.autoHide && it.box.t < s.box.b - 6f && it.box.b > s.box.t + 6f } ?: false
         val bottom = tb != null && tb.box.w > tb.box.h && tb.box.t > s.box.t + s.box.h / 2
         val top = tb != null && tb.box.w > tb.box.h && tb.box.b < s.box.t + s.box.h / 2
         // anywhere but along the top (at the bottom, on a side, hiding itself), the taskbar is below the floofs:

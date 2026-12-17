@@ -121,8 +121,11 @@ object WinTaskbar {
 
     private var readAt = 0L
 
-    /** Read the taskbar again within a moment (apps opened or closed and its buttons moved). */
-    fun soon() { readAt = 0L }
+    /** Read the taskbar again in a moment (apps opened or closed and Windows 11 slid its buttons, Start included). */
+    fun soon() {
+        if (!started) return
+        runCatching { worker.schedule({ readAt = 0L; runCatching { read() }.onFailure { Log.w("taskbar read: $it") } }, 350, TimeUnit.MILLISECONDS) }
+    }
 
     private fun read() {
         // reading the taskbar costs about a tenth of a second: every four seconds while someone's at the computer

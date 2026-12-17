@@ -189,8 +189,6 @@ class WinSceneTest {
         for (p in life.engine.pets) {
             if (p.mode != Mode.PERCH || (p.surface != Surf.FLOOR && p.surface != Surf.ICON)) continue
             val s = Surface.makeRasterN32Premul(w, h)
-            // drawn as the floof windows draw it on Windows: each art style's lowest edge on the taskbar's edge
-            s.canvas.translate(0f, WinStage.onTheEdge(life.engine, p))
             life.engine.drawPet(Canvas(s.canvas, w, h), p)
             val bmp = org.jetbrains.skia.Bitmap().also { it.allocN32Pixels(w, h); s.readPixels(it, 0, 0) }
             val px = bmp.readPixels()!!
@@ -270,9 +268,7 @@ class WinSceneTest {
             // one drawing of everything, each floof placed as on Windows (its style's lowest edge on the taskbar)
             val whole = Surface.makeRasterN32Premul(w.toInt(), h.toInt())
             val wc = Canvas(whole.canvas, whole.width, whole.height)
-            for (p in life.engine.pets) {
-                wc.save(); wc.translate(0f, WinStage.onTheEdge(life.engine, p)); life.engine.drawPet(wc, p); wc.restore()
-            }
+            for (p in life.engine.pets) life.engine.drawPet(wc, p)
             life.engine.drawOverlays(wc)
             val parts = WinStage.parts(life.engine, w, h)
             val groups = WinStage.group(parts)
