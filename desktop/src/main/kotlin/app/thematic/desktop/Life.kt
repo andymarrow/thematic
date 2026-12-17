@@ -104,13 +104,21 @@ class Life(
         size = MAC_SCALE * s.scale
         engine.config = s.engineConfig().copy(scale = size, inApps = InApps.FOLLOW, atHome = AtHome.SPOTS, roomy = true)
         if (old == null || old.squad != s.squad || engine.pets.isEmpty()) {
-            for (p in engine.pets) app.thematic.core.Store.saveNeeds(p.id, p.hunger, p.energy, p.joy)
-            engine.setSizes(s.squad.associate { it.memberId to it.size })
-            engine.setSquad(s.squad.mapNotNull { sl -> sl.member?.let { it to spotOnMac(sl.spot) } })
-            for (p in engine.pets) { val n = app.thematic.core.Store.needs(p.id); p.hunger = n[0]; p.energy = n[1]; p.joy = n[2] }
+            // not before the first look at the screen: until then the world is a phone's, with a status bar at the top
+            // to hang from, and a floof placed there would keep holding on to it
+            if (desk != null) placeSquad(s) else squadWaiting = true
         }
         live = s.live
         world.version++
+    }
+
+    private var squadWaiting = false
+
+    private fun placeSquad(s: app.thematic.core.Settings) {
+        for (p in engine.pets) app.thematic.core.Store.saveNeeds(p.id, p.hunger, p.energy, p.joy)
+        engine.setSizes(s.squad.associate { it.memberId to it.size })
+        engine.setSquad(s.squad.mapNotNull { sl -> sl.member?.let { it to spotOnMac(sl.spot) } })
+        for (p in engine.pets) { val n = app.thematic.core.Store.needs(p.id); p.hunger = n[0]; p.energy = n[1]; p.joy = n[2] }
     }
 
     /**
@@ -136,6 +144,7 @@ class Life(
             if (cameraSeat(before) != cameraSeat(d)) applied?.let { s -> engine.pets.forEach { p -> s.squad.firstOrNull { it.memberId == p.id }?.let { p.spot = spotOnMac(it.spot) } } }
         }
         desk = d
+        if (squadWaiting) { squadWaiting = false; applied?.let(::placeSquad) }
         engine.setShelves(DeskMap.shelfAnchors(d), dt.coerceAtLeast(1f / 120f))
 
         d.battery?.let { level ->

@@ -119,7 +119,18 @@ object WinTaskbar {
 
     private class Raw(val name: String, val id: String, val cls: String, val type: Int, val l: Int, val t: Int, val r: Int, val b: Int)
 
+    private var readAt = 0L
+
     private fun read() {
+        // nobody at the computer for a minute: the taskbar hardly changes, look every ten seconds
+        val now = System.currentTimeMillis()
+        if (WinScreen.sinceInput() > 60.0 && now - readAt < 10_000) return
+        readAt = now
+        val t0 = System.nanoTime()
+        try { readNow() } finally { WinCost.taskbar(System.nanoTime() - t0) }
+    }
+
+    private fun readNow() {
         val bar = User32.INSTANCE.FindWindow("Shell_TrayWnd", null) ?: return
         val a = automation() ?: return
         val root = PointerByReference()

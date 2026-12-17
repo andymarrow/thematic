@@ -43,6 +43,18 @@ internal interface User32s : StdCallLibrary {
     }
 }
 
+/** What reading the screen costs, for the build's launch check. */
+object WinCost {
+    @Volatile private var probeNs = 0L
+    @Volatile private var probes = 0
+    @Volatile private var barNs = 0L
+    @Volatile private var bars = 0
+    fun probe(ns: Long) { probeNs += ns; probes++ }
+    fun taskbar(ns: Long) { barNs += ns; bars++ }
+    fun say() = "a look at the screen takes ${"%.2f".format(probeNs / 1e6 / probes.coerceAtLeast(1))} ms ($probes looks), " +
+        "reading the taskbar ${"%.1f".format(barNs / 1e6 / bars.coerceAtLeast(1))} ms ($bars reads)"
+}
+
 /**
  * The floofs on Windows: each floof, or each group of floofs touching, in its own small see-through window that
  * never takes the focus, never shows in the taskbar or Alt+Tab, and stays above other windows.
@@ -396,7 +408,7 @@ object WinStage {
             if (at(x, y) !in ours) through++
         }
         Log.w("check: a click elsewhere goes to the window under it: $through of $spots")
-        Log.w("check: drawing the floofs takes ${"%.2f".format(drawNanos / 1e6 / drawFrames.coerceAtLeast(1))} ms a frame ($drawFrames frames so far)")
+        Log.w("check: drawing the floofs takes ${"%.2f".format(drawNanos / 1e6 / drawFrames.coerceAtLeast(1))} ms a frame ($drawFrames frames so far); ${WinCost.say()}")
         for (p in life.engine.pets) Log.w("check: ${p.member.name}/${p.spot} ${p.mode} ${p.stance} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} home ${p.homeSurf} ${p.homeId} act ${p.act}")
     }
 

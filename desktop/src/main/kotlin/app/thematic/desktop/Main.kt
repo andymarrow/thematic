@@ -222,8 +222,11 @@ object Floofs {
     /** A fresh look at the screen, ten times a second, on a background thread. */
     suspend fun probeLoop() = withContext(Dispatchers.IO) {
         while (isActive) {
+            val t0 = System.nanoTime()
             runCatching { latest.set(probe(display)) }.onFailure { Log.w("probe: $it") }
-            delay(100)
+            WinCost.probe(System.nanoTime() - t0)
+            // Windows: nobody at the computer for a minute, nothing moves the windows: look less often
+            delay(if (isWindows && MacScreen.sinceInput() > 60.0) 400 else 100)
         }
     }
 
