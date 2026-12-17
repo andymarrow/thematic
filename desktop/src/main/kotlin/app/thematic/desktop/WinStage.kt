@@ -425,6 +425,9 @@ object WinStage {
     private var hold: Hold? = null
     private var lastTap = 0L
 
+    /** The build's tour writes what happens to the log. */
+    @Volatile var verbose = false
+
     /** True while a floof is held: the app then draws often, so the floof follows the pointer smoothly. */
     val holding get() = hold != null
 
@@ -437,7 +440,9 @@ object WinStage {
             val p = presses.poll() ?: break
             val x = (p.x - originX).toFloat(); val y = (p.y - originY).toFloat()
             if (p.down) {
-                val pet = life.petAt(x, y) ?: continue
+                val pet = life.petAt(x, y)
+                if (verbose) Log.w("tour: pressed at ${p.x},${p.y}: ${pet?.member?.name ?: "nobody"}")
+                if (pet == null) continue
                 hold = Hold(pet, x, y).also { it.trail.addLast(floatArrayOf(x, y, p.at.toFloat())) }
             } else finish(life, p.at)
         }
@@ -461,6 +466,7 @@ object WinStage {
     private fun finish(life: Life, at: Long) {
         val h = hold ?: return
         hold = null
+        if (verbose) Log.w("tour: let go of ${h.pet.member.name} (${if (h.dragging) "thrown" else "tapped"})")
         if (h.dragging) {
             val first = h.trail.first(); val last = h.trail.last()
             val dt = ((last[2] - first[2]) / 1000f).coerceAtLeast(0.016f)

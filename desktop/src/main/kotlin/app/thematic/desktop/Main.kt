@@ -145,6 +145,23 @@ object Floofs {
                 delay(8_000)
                 javax.swing.SwingUtilities.invokeLater { windowOpen.value = false; Log.w("check: window closed") }
             }
+            // the build's tour of Windows (FLOOFS_TOUR=1): where each floof is, every second, so it can pick one up
+            if (System.getenv("FLOOFS_TOUR") == "1") scope.launch {
+                WinStage.verbose = true
+                val f = java.io.File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Floofs/tour.txt")
+                val r = android.graphics.RectF()
+                while (true) {
+                    delay(1000)
+                    javax.swing.SwingUtilities.invokeLater {
+                        val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
+                        val lines = life.engine.pets.map { p ->
+                            life.engine.visualBounds(p, r)
+                            "${p.member.name} ${ox + r.centerX().roundToInt()} ${oy + r.centerY().roundToInt()} ${p.mode} ${p.surface} ${p.act}"
+                        }
+                        runCatching { f.writeText(lines.joinToString("\n") + "\n") }
+                    }
+                }
+            }
         }
         // "accessibility" when macOS lets them see the Dock and menu bar, "overlay" (still out, on the windows) otherwise
         if (isMac) scope.launch {

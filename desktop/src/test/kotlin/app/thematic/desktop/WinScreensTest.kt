@@ -83,6 +83,21 @@ class WinScreensTest {
         if (tapLabel("Care")) { mainClock.advanceTimeBy(600); val first = Store.settings.value.squad.firstOrNull()?.member?.name; if (first != null && tapText(first)) shot("17-care-detail") }
     }
 
+    /** The den after a while: the floofs have roamed; none hangs from the top, none is cut off or over the buttons. */
+    @Test
+    fun denAfterAWhile() = runDesktopComposeUiTest(1180, 820) {
+        Store.init(MacContext)
+        Store.overlayMode.value = "accessibility"
+        val starter = Life.starterSquad()
+        Store.update { s -> s.copy(onboarded = true, themePicked = true, live = true, squad = starter.map { SquadSlot(it.id, it.spot) }) }
+        mainClock.autoAdvance = false
+        setContent { MacHost { ThematicTheme { App() } } }
+        for (i in 1..6) {
+            repeat(15) { mainClock.advanceTimeBy(1000) }
+            shot("22-den-${i * 15}s")
+        }
+    }
+
     @Test
     fun mall() = runDesktopComposeUiTest(1180, 820) {
         Store.init(MacContext)

@@ -115,10 +115,15 @@ object DeskMap {
         val dock = d.dockIcons.map { Anchor("dock:${it.id}", AnchorKind.APP_ICON, px(it.box), pkg = it.id, label = it.label) }
         world.trayBelow = d.trayBelow
         if (d.trayBelow) {
-            // Windows: the tray is part of the taskbar; its clock, battery and Wi-Fi are seats like the app buttons
+            // Windows: the tray is part of the taskbar; its clock, battery and Wi-Fi are seats like the app buttons.
+            // A taskbar's icons sit inside it, a little below its top edge, unlike the Dock's: a floof on one would
+            // sink into the taskbar. Each seat is the taskbar's top edge above its icon, level with the floor the
+            // others stand on (a seat is its top plus 5, the floor 2 above the edge).
+            val edge = d.dock?.let { it.t * k } ?: Float.NaN
+            fun onEdge(a: Anchor): Anchor = if (edge.isNaN()) a else a.copy(rect = RectF(a.rect.left, edge - 7f * world.dp, a.rect.right, a.rect.bottom))
             world.statusAnchors = emptyList()
             world.statusExtras = emptyList()
-            world.appIcons = dock + anchors
+            world.appIcons = dock.map(::onEdge) + anchors.map(::onEdge)
         } else {
             world.statusAnchors = anchors
             world.statusExtras = extras

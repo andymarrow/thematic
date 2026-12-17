@@ -231,6 +231,9 @@ private class DenRig {
         world.statusBarH = 0f; world.navBarH = (TAB_H.value - LIFT.value) * density; world.cutout = null
         world.statusAnchors = emptyList(); world.statusExtras = emptyList(); world.appIcons = emptyList()
         world.onHomeScreen = true; world.knowsForeground = false; world.hideAll = false; world.landscape = false
+        // Windows: the den starts under Windows' own title bar, painted the same colour, so there's no edge up there
+        // to hang from (a floof would hang from nothing, paws cut off): they keep to the tabs and the wordmark
+        world.trayBelow = IS_WINDOWS
         world.version++
         shelves(density)
     }

@@ -85,6 +85,27 @@ object FakeWin {
 /** On a Windows desktop: the clock, battery and Wi-Fi floofs sit on their tray icons, app ones on taskbar buttons. */
 class WinSceneTest {
 
+    /**
+     * Who is sitting wrong: on the taskbar but sunk into it (or floating above it), or cut off by the screen's edge.
+     * The taskbar is [barTop] points down; seats and the floor are its top edge.
+     */
+    private fun misplaced(life: Life, d: Desk, barTop: Float): List<String> {
+        val k = d.scale; val dp = life.world.dp
+        val out = ArrayList<String>()
+        val r = android.graphics.RectF()
+        for (p in life.engine.pets) {
+            if (p.mode != Mode.PERCH) continue
+            if (p.surface == Surf.ICON || p.surface == Surf.FLOOR) {
+                val feet = p.y
+                if (feet > barTop * k + 0.5f || feet < barTop * k - 4f * dp) out += "${p.member.name} on ${p.surface} with feet at ${feet / k} (taskbar at $barTop)"
+            }
+            life.engine.visualBounds(p, r)
+            val body = r.width() * 0.25f // the generous circle is wider than the floof; a quarter of it may hang over
+            if (r.left < -body || r.right > d.screen.w * k + body) out += "${p.member.name} cut off at the screen's edge (${r.left / k}..${r.right / k})"
+        }
+        return out
+    }
+
     private fun run(life: Life, d: Desk, seconds: Float) {
         var t = 0f
         val dt = 1f / 60f
@@ -113,8 +134,10 @@ class WinSceneTest {
         val s = d.barItems.first { it.kind == BarItem.START }.box
         // seat keepers go on outings now and then (a big screen is for exploring): watch for half a minute
         var onClock = 0; var onStart = 0; var samples = 0
+        val wrong = ArrayList<String>()
         repeat(60) {
             run(life, d, 0.5f)
+            wrong += misplaced(life, d, 720f - FakeWin.BAR)
             samples++
             if (clock.homeSurf == Surf.ICON && clock.homeX / k in c.l..c.r) onClock++
             if (cam.homeSurf == Surf.ICON && cam.homeX / k in s.l..s.r) onStart++
@@ -125,6 +148,7 @@ class WinSceneTest {
         for (p in pets) println("${p.member.name}/${p.spot}: ${p.mode} on ${p.surface} at ${(p.x / k).toInt()},${(p.y / k).toInt()} home ${p.homeSurf} ${p.homeId} roam=${p.roam}")
         println("on the clock $onClock of $samples, on the Start button $onStart of $samples")
         assertTrue(pets.all { !it.x.isNaN() && !it.y.isNaN() }, "nobody broke")
+        assertTrue(wrong.isEmpty(), "everyone sits on the taskbar's top edge, on screen: ${wrong.distinct().take(5)}")
         assertTrue(onClock >= samples / 3, "the clock floof lives on the clock ($onClock of $samples)")
         // the camera one (no camera on a PC) keeps the Start button company
         assertTrue(onStart >= samples / 3, "the camera floof lives on the Start button ($onStart of $samples)")
@@ -182,6 +206,7 @@ class WinSceneTest {
             life.update(full, dt); val wait = life.frame(dt); t += dt
             dt = wait.coerceIn(1f / 60f, 0.25f)
             for (p in life.engine.pets) if (p.stance == app.thematic.engine.Perch.HANG || p.surface == Surf.CEIL) hangers += "${"%.1f".format(t)}s ${p.member.name}/${p.spot} ${p.mode} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} home ${p.homeSurf} roam=${p.roam?.surf}"
+            if (t > 5f) for (w in misplaced(life, full, 720f)) hangers += "${"%.1f".format(t)}s $w"
         }
         FakeWin.shoot(life, full, "win-06-build-machine")
         for (p in life.engine.pets) println("${p.member.name}/${p.spot}: ${p.mode} ${p.stance} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} home ${p.homeSurf} ${p.homeId}")
