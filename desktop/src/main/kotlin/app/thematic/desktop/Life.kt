@@ -175,6 +175,7 @@ class Life(
         }
         notice(dt)
         if (!world.hideAll) { play.step(dt, desk, cx, cy); showOff(dt) }
+        if (world.trayBelow) noHanging()
         val busy = engine.isBusy()
         val fps = when {
             busy -> 60f
@@ -183,6 +184,28 @@ class Life(
             else -> 20f
         }
         return 1f / fps
+    }
+
+    private var saidHanging = false
+
+    /**
+     * Windows has no bar along the top of the screen to hang from: a floof found hanging there (its paws holding on
+     * to nothing) lets go and drops onto the taskbar, then walks home. The first time, the log says how it got there.
+     */
+    private fun noHanging() {
+        for (p in engine.pets) {
+            if (p.mode != Mode.PERCH || (p.surface != app.thematic.engine.Surf.CEIL && p.stance != app.thematic.engine.Perch.HANG)) continue
+            if (!saidHanging) {
+                saidHanging = true
+                Log.w("hanging on Windows: ${p.member.name}/${p.spot} ${p.mode} stance ${p.stance} perch ${p.perch} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} " +
+                    "paws ${p.pawL.on}@${p.pawL.x.toInt()},${p.pawL.y.toInt()} ${p.pawR.on}@${p.pawR.x.toInt()},${p.pawR.y.toInt()} " +
+                    "home ${p.homeSurf} ${p.homeId} ${p.homeX.toInt()},${p.homeY.toInt()} act ${p.act} roam ${p.roam} travel ${p.travel} legs ${p.legs}")
+            }
+            p.pawL.on = false; p.pawR.on = false
+            p.perch = app.thematic.engine.Perch.SIT; p.stance = app.thematic.engine.Perch.SIT
+            p.surface = app.thematic.engine.Surf.AIR
+            engine.fall(p, 0f, 0f)
+        }
     }
 
     /** Eyes follow the pointer when it's close; rest it by a floof for a moment and it waves hello. */

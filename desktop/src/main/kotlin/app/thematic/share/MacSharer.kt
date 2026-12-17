@@ -30,7 +30,11 @@ object Sharer {
 
     fun share(ctx: Context, bmp: Bitmap, name: String, text: String? = null) {
         val f = runCatching { write(bmp, name) }.getOrNull() ?: return
-        runCatching { ProcessBuilder("open", "-R", f.absolutePath).start() }
+        // show the picture where it was saved: Finder on a Mac, File Explorer (with it selected) on Windows
+        runCatching {
+            if (app.thematic.desktop.isWindows) ProcessBuilder("explorer.exe", "/select,", f.absolutePath).start()
+            else ProcessBuilder("open", "-R", f.absolutePath).start()
+        }
         if (text != null) runCatching {
             java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null)
         }

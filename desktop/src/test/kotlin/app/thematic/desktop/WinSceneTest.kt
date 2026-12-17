@@ -133,6 +133,63 @@ class WinSceneTest {
     }
 
     /**
+     * As the real app starts: the squad comes out before the first look at the screen (which takes a moment). Nobody
+     * may end up hanging from nothing, arms stretched to where they first appeared.
+     */
+    @Test
+    fun squadBeforeTheFirstLook() {
+        val life = Life(idle = { 0.0 }, keys = { 1e9 })
+        life.setSquad(squad())
+        run(life, FakeWin.desk(), 0f)
+        repeat(30) { life.frame(1f / 60f) }
+        val d = FakeWin.desk()
+        run(life, d, 20f)
+        FakeWin.shoot(life, d, "win-05-late-look")
+        val k = d.scale
+        for (p in life.engine.pets) println("${p.member.name}/${p.spot}: ${p.mode} ${p.stance} on ${p.surface} at ${(p.x / k).toInt()},${(p.y / k).toInt()} home ${p.homeSurf} ${p.homeId}")
+        assertTrue(life.engine.pets.none { it.stance == app.thematic.engine.Perch.HANG || it.surface == Surf.CEIL }, "nobody hangs on Windows")
+    }
+
+    /**
+     * The build machine's Windows exactly as Floofs read it (1024x768 at 100%, the tray found a second after the
+     * taskbar, notifications on the battery's icon, a terminal wider than the screen): the starter squad, as the
+     * app brings it out. Nobody hangs, nobody's arms reach across the screen.
+     */
+    @Test
+    fun theBuildMachinesDesktop() {
+        // nobody has touched that machine's keyboard or mouse for a long time: the floofs think you're away
+        val life = Life(idle = { 900.0 }, keys = { 1e9 })
+        val bar = Box(0f, 720f, 1024f, 768f)
+        val wins = listOf(Win(31, "WindowsTerminal", Box(51f, 52f, 1081f, 680f)), Win(32, "SystemPropertiesPerformance", Box(318f, 319f, 724f, 504f)))
+        val bare = Desk(screen = Box(0f, 0f, 1024f, 768f), scale = 1f, menuBar = 0f, dock = bar, windows = wins, trayBelow = true)
+        val full = bare.copy(
+            dockIcons = (0 until 4).map { i -> DockIcon("b$i", "App $i", Box(520f + i * 48f, 724f, 564f + i * 48f, 764f)) },
+            barItems = listOf(
+                MenuItem(BarItem.WIFI, Box(854f, 724f, 882f, 764f)), MenuItem(BarItem.CLOCK, Box(910f, 724f, 984f, 764f)),
+                MenuItem(BarItem.BATTERY, Box(984f, 724f, 1012f, 764f)), MenuItem(BarItem.NOTIFS, Box(984f, 724f, 1012f, 764f)),
+                MenuItem(BarItem.START, Box(243f, 724f, 288f, 764f)),
+            ),
+        )
+        val s = app.thematic.core.Settings().copy(onboarded = true, live = true, squad = Life.starterSquad().map { app.thematic.core.SquadSlot(it.id, it.spot) })
+        life.apply(s)
+        repeat(6) { life.frame(1f / 60f) }
+        run(life, bare, 1.2f)
+        val hangers = ArrayList<String>()
+        var t = 0f
+        // paced like the app: each step waits as long as the floofs asked (up to a quarter of a second)
+        var dt = 1f / 60f
+        while (t < 40f) {
+            life.update(full, dt); val wait = life.frame(dt); t += dt
+            dt = wait.coerceIn(1f / 60f, 0.25f)
+            for (p in life.engine.pets) if (p.stance == app.thematic.engine.Perch.HANG || p.surface == Surf.CEIL) hangers += "${"%.1f".format(t)}s ${p.member.name}/${p.spot} ${p.mode} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} home ${p.homeSurf} roam=${p.roam?.surf}"
+        }
+        FakeWin.shoot(life, full, "win-06-build-machine")
+        for (p in life.engine.pets) println("${p.member.name}/${p.spot}: ${p.mode} ${p.stance} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} home ${p.homeSurf} ${p.homeId}")
+        hangers.distinct().take(12).forEach { println("HANG $it") }
+        assertTrue(hangers.isEmpty(), "nobody hangs on Windows (${hangers.size} moments, first: ${hangers.firstOrNull()})")
+    }
+
+    /**
      * On Windows every floof (or group touching) gets its own small window. Put back together, those windows must
      * show exactly what one full-screen drawing shows, in quiet moments and busy ones (everyone gathering, a snack,
      * bubbles and crumbs), and no two windows may overlap.

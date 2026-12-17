@@ -141,6 +141,9 @@ object Floofs {
                     runCatching { WinStage.selfCheck(life, ox, oy) }.onFailure { Log.w("check: $it") }
                     Log.w("check: ${report().lines().take(12).joinToString(" | ")}")
                 }
+                // a moment later the window closes, so the build can see and measure the floofs on their own
+                delay(8_000)
+                javax.swing.SwingUtilities.invokeLater { windowOpen.value = false; Log.w("check: window closed") }
             }
         }
         // "accessibility" when macOS lets them see the Dock and menu bar, "overlay" (still out, on the windows) otherwise

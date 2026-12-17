@@ -295,6 +295,8 @@ object WinStage {
     }
 
     private var raisedAt = 0L
+    private var drawNanos = 0L
+    private var drawFrames = 0
 
     /**
      * Paints the floofs. [originX], [originY]: where the floofs' screen starts, in screen pixels (0, 0 on the main
@@ -302,6 +304,7 @@ object WinStage {
      */
     fun render(engine: Engine, w: Float, h: Float, originX: Int, originY: Int) {
         if (!started || tid == 0) return
+        val t0 = System.nanoTime()
         screenW = w; screenH = h
         val parts = parts(engine, w, h)
         val groups = group(parts)
@@ -325,6 +328,7 @@ object WinStage {
         // only then hide the windows nobody needs, so for one frame two may show the same floof, never none
         for (s in slots) if (s !in used && s.shown) { User32.INSTANCE.ShowWindow(s.hwnd, SW_HIDE); s.shown = false; s.key = -1 }
         for (p in parts) p.pic.close()
+        drawNanos += System.nanoTime() - t0; drawFrames++
 
         // the taskbar comes to the front of the "always on top" windows when it's clicked: step back in front of it
         val now = System.currentTimeMillis()
@@ -392,6 +396,8 @@ object WinStage {
             if (at(x, y) !in ours) through++
         }
         Log.w("check: a click elsewhere goes to the window under it: $through of $spots")
+        Log.w("check: drawing the floofs takes ${"%.2f".format(drawNanos / 1e6 / drawFrames.coerceAtLeast(1))} ms a frame ($drawFrames frames so far)")
+        for (p in life.engine.pets) Log.w("check: ${p.member.name}/${p.spot} ${p.mode} ${p.stance} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} home ${p.homeSurf} ${p.homeId} act ${p.act}")
     }
 
     /** How many floof windows are showing, and how big they are (for the report). */
