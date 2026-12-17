@@ -21,7 +21,9 @@ object MacPrefs {
         private set
 
     fun load() {
-        // only a choice someone made in Settings turns them on
+        // Off for everyone once, whatever an earlier version kept (1.1.1 turned them on for anyone who tried them):
+        // from here on, only a choice made in Settings turns them on.
+        if (sp.getInt("sounds_reset", 0) < 1) sp.edit().remove("sound_mode").putInt("sounds_reset", 1).apply()
         sounds = Sounds.entries.getOrNull(sp.getInt("sound_mode", Sounds.OFF.ordinal)) ?: Sounds.OFF
         volume = sp.getFloat("sound_volume", 0.8f).coerceIn(0f, 1f)
         apply()

@@ -42,9 +42,9 @@ val localProps = Properties().apply {
 }
 fun setting(prop: String, env: String): String =
     (System.getenv(env) ?: localProps.getProperty(prop) ?: "").trim().replace("\"", "")
-val macVersion = "1.1.2"
+val macVersion = "1.1.3"
 // the Mac app's update number: one more each release (the website's app.json "mac" line says the newest)
-val macCode = 4
+val macCode = 5
 
 val buildConfig by tasks.registering {
     val out = layout.buildDirectory.dir("generated/buildconfig/app/thematic")
