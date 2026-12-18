@@ -52,8 +52,13 @@ function init(meta) {}
 function enable() {
     patch(PopupMenu.PopupMenu.prototype, 'open', m => { open.add(m.actor); later(); });
     patch(PopupMenu.PopupMenu.prototype, 'close', m => { open.delete(m.actor); later(); });
-    patch(Tooltips.Tooltip.prototype, 'show', t => { open.add(t._tooltip); later(); });
-    patch(Tooltips.Tooltip.prototype, 'hide', t => { open.delete(t._tooltip); later(); });
+    // every kind of tooltip: the panel's own (its applets', the clock's, the tray's) shows itself its own way
+    for (const k of Object.keys(Tooltips)) {
+        const c = Tooltips[k];
+        if (!/Tooltip$/.test(k) || k === 'TooltipBase' || !c || !c.prototype) continue;
+        if (Object.prototype.hasOwnProperty.call(c.prototype, 'show')) patch(c.prototype, 'show', t => { if (t._tooltip) { open.add(t._tooltip); later(); } });
+        if (Object.prototype.hasOwnProperty.call(c.prototype, 'hide')) patch(c.prototype, 'hide', t => { if (t._tooltip) { open.delete(t._tooltip); later(); } });
+    }
     watchId = Gio.bus_watch_name(Gio.BusType.SESSION, FLOOFS, Gio.BusNameWatcherFlags.NONE,
         () => { present = true; last = ''; send(); }, () => { present = false; });
 }

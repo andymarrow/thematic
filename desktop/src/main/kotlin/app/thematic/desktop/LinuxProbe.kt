@@ -41,6 +41,8 @@ class LinuxProbe {
     /** What Floofs knows about the screen just now: where the floofs' world starts on it (pixels), and its scale. */
     @Volatile var origin: IntArray = intArrayOf(0, 0)
         private set
+    /** A Wayland desktop, Floofs one of its X programs. */
+    private val wayland = System.getenv("WAYLAND_DISPLAY").orEmpty().isNotEmpty() || System.getenv("XDG_SESSION_TYPE") == "wayland"
     @Volatile var latest: Desk? = null
         private set
 
@@ -135,7 +137,9 @@ class LinuxProbe {
                 fullScreen = full in state || (l <= ml && t <= mt && r >= mr && b >= mb && (fe == null || fe.all { it == 0L }))
                 // its title bar: the frame's top (or, drawn by the app itself, its top 46 points)
                 val bar = maxOf(fe?.getOrNull(2)?.toInt() ?: 0, (40 * k).roundToInt())
-                frontBox = LinuxStage.Front(c.topLevel(w).toLong(), l, t, r, t + bar)
+                // under Wayland the X stacking of the floofs' windows means nothing (the desktop keeps them above
+                // every window): a hanger over the title bar is left out rather than stepped behind it
+                frontBox = LinuxStage.Front(if (wayland) 0L else c.topLevel(w).toLong(), l, t, r, t + bar)
             }
             // where its button is on the panel (panels that say so: Xfce, MATE, KDE on X11, Cinnamon)
             c.longs(w, "_NET_WM_ICON_GEOMETRY", 4)?.takeIf { it.size == 4 && it[2] > 4 && it[3] > 4 }?.let { ig ->
@@ -196,6 +200,7 @@ class LinuxProbe {
         val sl = ml + leftPx; val sr = mr - rightPx
         origin = intArrayOf(sl, mt)
         LinuxStage.spill = intArrayOf(leftPx, rightPx)
+        LinuxStage.barCut = if (topPx > 0) mt + topPx else 0
         val screen = Box(sl / k, mt / k, sr / k, mb / k)
         val top = topPx / k
         val bottom = bottomBox?.let { Box(max(it[0], sl) / k, it[1] / k, min(it[2], sr) / k, it[3] / k) }?.takeIf { it.w > 40f }

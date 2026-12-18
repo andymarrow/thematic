@@ -98,14 +98,18 @@ object LinuxHelpers {
     private fun cinnamonAddOn() {
         val dir = File(System.getenv("XDG_DATA_HOME")?.takeIf { it.startsWith("/") } ?: (System.getProperty("user.home") + "/.local/share"), "cinnamon/extensions/$UUID")
         dir.mkdirs()
+        var changed = false
         for (n in listOf("extension.js", "metadata.json")) {
             val body = LinuxHelpers::class.java.getResourceAsStream("/cinnamon/$n")!!.use { String(it.readBytes()) }
-            File(dir, n).let { if (!it.exists() || it.readText() != body) it.writeText(body) }
+            File(dir, n).let { if (!it.exists() || it.readText() != body) { it.writeText(body); changed = true } }
         }
         val list = run("gsettings", "get", "org.cinnamon", "enabled-extensions")
         if (list != null && UUID !in list) {
             val items = Regex("""'([^']*)'""").findAll(list).map { it.groupValues[1] }.toList() + UUID
             run("gsettings", "set", "org.cinnamon", "enabled-extensions", items.joinToString(", ", "[", "]") { "'$it'" })
+        } else if (changed) {
+            // a newer Floofs brought a newer helper: Cinnamon swaps it in without a restart
+            Bus.session()?.call("org.Cinnamon", "/org/Cinnamon", "org.Cinnamon", "ReloadXlet", "ss", UUID, "EXTENSION")
         }
         Log.w("cinnamon: helper in place")
     }

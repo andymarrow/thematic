@@ -317,6 +317,16 @@ internal class XConn private constructor(val d: Pointer) {
         return cur
     }
 
+    /** The root's children, bottom to top (the stacking order). */
+    fun stack(): LongArray {
+        val r = NativeLongByReference(); val p = NativeLongByReference(); val ch = PointerByReference(); val n = IntByReference()
+        if (X.lib.XQueryTree(d, root, r, p, ch, n) == 0) return LongArray(0)
+        val ptr = ch.value ?: return LongArray(0)
+        val out = LongArray(n.value) { ptr.getLong(it * 8L) }
+        X.lib.XFree(ptr)
+        return out
+    }
+
     /** The window's class (WM_CLASS: the program's name, and its class), lowercased and joined. */
     fun wmClass(w: NativeLong): String = text(w, "WM_CLASS", 512, ' ')?.lowercase() ?: ""
 

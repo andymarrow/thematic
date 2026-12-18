@@ -193,8 +193,12 @@ class Life(
         // someone moving, or held, or fading in or out; rather than only a "z" or a heart drifting up from a floof
         // sitting still, which reads as smooth at a third of the pace and costs a third
         val moving = busy && engine.pets.any { it.mode != Mode.HIDDEN && (it.mode != Mode.PERCH || it.act != Act.IDLE && it.act != Act.SLEEP || it.vis < 1f) }
+        // Linux paints floofs that walk, climb, float or play where they sit at half the pace (LinuxStage): only
+        // something quick (a jump, a fall, a throw, one held) needs the clock at full speed
+        val quick = busy && engine.pets.any { it.mode in QUICK || it.mode != Mode.HIDDEN && it.vis < 1f }
         val fps = when {
-            moving -> 60f
+            moving && (quick || !isLinux) -> 60f
+            moving -> 30f
             busy -> 24f
             engine.isDormant() -> 2f
             engine.pets.all { it.mode == Mode.HIDDEN || it.act == Act.SLEEP } -> 8f
@@ -214,7 +218,7 @@ class Life(
             if (p.mode != Mode.PERCH || (p.surface != app.thematic.engine.Surf.CEIL && p.stance != app.thematic.engine.Perch.HANG)) continue
             if (!saidHanging) {
                 saidHanging = true
-                Log.w("hanging on Windows: ${p.member.name}/${p.spot} ${p.mode} stance ${p.stance} perch ${p.perch} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} " +
+                Log.w("hanging with no bar up top: ${p.member.name}/${p.spot} ${p.mode} stance ${p.stance} perch ${p.perch} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} " +
                     "paws ${p.pawL.on}@${p.pawL.x.toInt()},${p.pawL.y.toInt()} ${p.pawR.on}@${p.pawR.x.toInt()},${p.pawR.y.toInt()} " +
                     "home ${p.homeSurf} ${p.homeId} ${p.homeX.toInt()},${p.homeY.toInt()} act ${p.act} roam ${p.roam} travel ${p.travel} legs ${p.legs}")
             }
@@ -224,6 +228,8 @@ class Life(
             engine.fall(p, 0f, 0f)
         }
     }
+
+    private val QUICK = setOf(Mode.JUMP, Mode.FALL, Mode.DRAG, Mode.MANTLE, Mode.ENTER)
 
     /**
      * Linux: nobody settles on the floor behind a small dock ([Desk.keepOut]); a visit or a home there moves to

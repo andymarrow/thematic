@@ -114,7 +114,7 @@ object Themes {
 
     /** Dark HUD: near-black navy, electric cyan, cut corners. Gaming / tech apps. */
     val ARCADE = Palette(
-        id = "arcade", name = "Arcade", tagline = "Dark HUD, neon cyan", dark = true,
+        id = "arcade", name = "Arcade", tagline = "Dark, neon cyan, like a game", dark = true,
         bg = Color(0xFF090D16), paper = Color(0xFF0E1420), card = Color(0xFF131B2A), line = Color(0xFF223049),
         ink = Color(0xFFE8F1FF), soft = Color(0xFF8C9AB3), faint = Color(0xFF4B5870),
         strong = Color(0xFF18233A), onStrong = Color(0xFFE8F1FF),

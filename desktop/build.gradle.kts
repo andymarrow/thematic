@@ -108,7 +108,9 @@ compose.desktop {
             "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
         )
         // Linux: AWT window class + a small heap (the floofs need little; the default heap made it look heavy)
-        if (onLinux) jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED", "-XX:+UseSerialGC", "-Xmx384m")
+        // (a heap that starts small and gives back what it no longer needs: the floofs keep little for long)
+        if (onLinux) jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED", "-XX:+UseSerialGC", "-Xms32m", "-Xmx320m",
+            "-XX:MinHeapFreeRatio=15", "-XX:MaxHeapFreeRatio=35")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Floofs"
