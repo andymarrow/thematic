@@ -91,6 +91,7 @@ internal interface Xrandr : Library {
 
 /** How long since anyone touched the keyboard or the mouse. */
 internal interface Xss : Library {
+    fun XScreenSaverQueryExtension(d: Pointer, event: IntByReference, error: IntByReference): Int
     fun XScreenSaverAllocInfo(): Pointer?
     fun XScreenSaverQueryInfo(d: Pointer, w: NativeLong, info: Pointer): Int
 }
@@ -355,7 +356,7 @@ internal class XEv {
  */
 internal object LinuxIdle {
     private var c: XConn? = null
-    private var info: com.sun.jna.Pointer? = null
+    private var info: Pointer? = null
     private var tried = false
     private var at = 0L
     private var idle = 0.0
@@ -370,13 +371,19 @@ internal object LinuxIdle {
         if (!tried) {
             tried = true
             c = XConn.open()
-            info = X.ss?.let { s -> runCatching { s.XScreenSaverAllocInfo() }.getOrNull() }
+            // the screen saver's count, where X has it (Xwayland often hasn't: then the desktop is asked instead)
+            info = c?.let { conn -> X.ss?.let { s ->
+                runCatching { if (s.XScreenSaverQueryExtension(conn.d, IntByReference(), IntByReference()) != 0) s.XScreenSaverAllocInfo() else null }.getOrNull()
+            } }
+            if (info == null) Log.w("idle: asking the desktop (${busIdle()?.let { "it answers" } ?: "no answer"})")
         }
         val conn = c ?: return
-        val inf = info ?: return
-        if (X.ss!!.XScreenSaverQueryInfo(conn.d, conn.root, inf) == 0) return
-        // XScreenSaverInfo: window 0, state 8, kind 12, til_or_since 16, idle 24 (milliseconds)
-        val ms = inf.getLong(24)
+        val inf = info
+        val ms: Long = if (inf != null) {
+            if (X.ss!!.XScreenSaverQueryInfo(conn.d, conn.root, inf) == 0) return
+            // XScreenSaverInfo: window 0, state 8, kind 12, til_or_since 16, idle 24 (milliseconds)
+            inf.getLong(24)
+        } else busIdle() ?: return
         idle = ms / 1000.0
         val p = conn.pointer()
         if (p != null) {
@@ -387,6 +394,26 @@ internal object LinuxIdle {
             lastX = p[0]; lastY = p[1]
         }
         lastIdleMs = ms
+    }
+
+    private var busWay = -1
+
+    /** Milliseconds since the last input, from the desktop itself: GNOME's idle monitor, or KDE's screen saver. */
+    private fun busIdle(): Long? {
+        val b = Bus.session() ?: return null
+        if (busWay == -1) busWay = when {
+            b.hasOwner("org.gnome.Mutter.IdleMonitor") -> 1
+            b.hasOwner("org.freedesktop.ScreenSaver") -> 2
+            else -> 0
+        }
+        return when (busWay) {
+            1 -> (b.call("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor", "GetIdletime", timeoutMs = 300)
+                ?.body?.firstOrNull() as? Number)?.toLong()
+            // KDE answers in milliseconds, as GNOME does
+            2 -> (b.call("org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetSessionIdleTime", timeoutMs = 300)
+                ?.body?.firstOrNull() as? Number)?.toLong().also { if (it == null) busWay = 0 }
+            else -> null
+        }
     }
 
     fun sinceInput(): Double { look(); return idle }

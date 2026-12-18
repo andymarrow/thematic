@@ -106,6 +106,7 @@ fun main(args: Array<String>) {
     if (isLinux) {
         LinuxDesk.install()
         LinuxStage.start()
+        LinuxKde.start()
         // opened at log in: out on the desktop, the window stays closed
         if ("--login" in args) Floofs.windowOpen.value = false
         args.firstOrNull { it.startsWith("floofs:") }?.let { Floofs.link(it) }
@@ -335,6 +336,7 @@ object Floofs {
         val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
         LinuxStage.onPress = { wake.trySend(Unit) }
         LinuxStage.onDesk = { deskWake.trySend(Unit) }
+        LinuxKde.onChange = { deskWake.trySend(Unit) }
         var last = System.nanoTime()
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
             val now = System.nanoTime()
@@ -392,7 +394,7 @@ fun ApplicationScope.FloofsApp() {
                     onTuck = { tucked = !tucked; Floofs.tuck(tucked) },
                     onLogin = { atLogin = !atLogin; LoginItem.set(atLogin) },
                     onReport = { Floofs.copyReport() },
-                    onExit = { LinuxDesk.untray(); exitApplication() },
+                    onExit = { LinuxDesk.untray(); LinuxKde.stop(); exitApplication() },
                 )
             }, onOpen = { Floofs.show() })
             onDispose { LinuxDesk.untray() }

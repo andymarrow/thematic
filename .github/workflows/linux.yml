@@ -3,9 +3,9 @@
 # Zorin, elementary) and the .rpm (Fedora, openSUSE), kept as an artifact of the run. Then:
 # - installs the .deb and shows it around three desktops on a virtual screen (Xfce, Linux Mint's Cinnamon, and a plain
 #   one with no effects), with pictures, a GIF and what it cost: desktop/installer/linux/ci-desktop.sh;
-# - installs and opens each download on the oldest and newest Linuxes people use (Ubuntu 20.04 to 26.04, Debian 11
-#   and 12, Mint's base, Fedora, openSUSE), so "it works on any Linux" is checked, not hoped.
-# Built on Ubuntu 22.04 with Temurin's Java, so the app runs on Linuxes as old as Ubuntu 20.04 and Debian 11.
+# - installs and opens each download on the oldest and newest Linuxes people use (Ubuntu 20.04 to 26.04, Debian 12
+#   and 13, Mint's base, Fedora, openSUSE), so "it works on any Linux" is checked, not hoped.
+# Built on Ubuntu 22.04 with Temurin's Java, so the app runs on Linuxes as old as Ubuntu 20.04.
 # "Linux download" puts the downloads on the website.
 name: Linux
 
@@ -138,12 +138,12 @@ jobs:
         include:
           - { name: ubuntu-20.04, image: "ubuntu:20.04", kind: deb }
           - { name: ubuntu-26.04, image: "ubuntu:26.04", kind: deb }
-          - { name: debian-11, image: "debian:11", kind: deb }
           - { name: debian-12, image: "debian:12", kind: deb }
+          - { name: debian-13, image: "debian:13", kind: deb }
           - { name: mint-base-24.04, image: "ubuntu:24.04", kind: deb }
           - { name: fedora, image: "fedora:latest", kind: rpm }
           - { name: opensuse, image: "opensuse/tumbleweed", kind: rpm }
-          - { name: appimage-debian-11, image: "debian:11", kind: appimage }
+          - { name: appimage-ubuntu-20.04, image: "ubuntu:20.04", kind: appimage }
           - { name: appimage-fedora, image: "fedora:latest", kind: appimage }
     steps:
       - uses: actions/checkout@v4

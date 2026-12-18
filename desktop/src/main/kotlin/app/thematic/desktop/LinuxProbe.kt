@@ -89,6 +89,19 @@ class LinuxProbe {
         var frontApp: String? = null
         val icons = ArrayList<DockIcon>()
         val seen = HashSet<Long>()
+        // a panel window: along which edge, and how far in (pixels)
+        fun panel(l: Int, t: Int, r: Int, b: Int) {
+            val w = r - l; val h = b - t
+            if (w < 8 || h < 8 || r <= ml || l >= mr || b <= mt || t >= mb) return
+            when {
+                w >= h * 2 && t <= mt + 2 && b < mt + mon[3] / 4 -> topPx = max(topPx, b - mt)
+                // along the bottom: the widest one (a panel across the screen, rather than a small dock over it)
+                w >= h * 2 && b >= mb - 2 && t > mb - mon[3] / 4 ->
+                    if (bottomBox.let { o -> o == null || r - l > o[2] - o[0] }) bottomBox = intArrayOf(l, t, r, mb)
+                h >= w * 2 && l <= ml + 2 && r < ml + mon[2] / 4 -> leftPx = max(leftPx, r - ml)
+                h >= w * 2 && r >= mr - 2 && l > mr - mon[2] / 4 -> rightPx = max(rightPx, mr - l)
+            }
+        }
         // front to back
         for (i in stacking.indices.reversed()) {
             val id = stacking[i]
@@ -101,19 +114,7 @@ class LinuxProbe {
                 now,
             ).also { kinds[id] = it }
             val g = c.rootGeometry(w) ?: continue
-            if (dockType in info.type) {
-                val l = g[0]; val t = g[1]; val r = g[0] + g[2]; val b = g[1] + g[3]
-                if (g[2] < 8 || g[3] < 8 || r <= ml || l >= mr || b <= mt || t >= mb) continue
-                when {
-                    g[2] >= g[3] * 2 && t <= mt + 2 && b < mt + mon[3] / 4 -> topPx = max(topPx, b - mt)
-                    // along the bottom: the widest one (a panel across the screen, rather than a small dock over it)
-                    g[2] >= g[3] * 2 && b >= mb - 2 && t > mb - mon[3] / 4 ->
-                        if (bottomBox.let { o -> o == null || r - l > o[2] - o[0] }) bottomBox = intArrayOf(l, t, r, mb)
-                    g[3] >= g[2] * 2 && l <= ml + 2 && r < ml + mon[2] / 4 -> leftPx = max(leftPx, r - ml)
-                    g[3] >= g[2] * 2 && r >= mr - 2 && l > mr - mon[2] / 4 -> rightPx = max(rightPx, mr - l)
-                }
-                continue
-            }
+            if (dockType in info.type) { panel(g[0], g[1], g[0] + g[2], g[1] + g[3]); continue }
             if (info.type.any { it in skipTypes }) continue
             val desk = c.long(w, "_NET_WM_DESKTOP")
             if (desk != null && desk != cur && desk != 0xFFFFFFFFL) continue
@@ -140,6 +141,22 @@ class LinuxProbe {
         }
         if (kinds.size > seen.size + 64) kinds.keys.retainAll(seen)
 
+        // KDE on Wayland: its window manager says where every window is (Floofs, an X program there, sees only the
+        // other X programs' windows); its boxes are in points already
+        val kde = LinuxKde.latest
+        if (kde != null) {
+            wins.clear(); icons.clear(); frontApp = null; fullScreen = false
+            for (w in kde.windows.asReversed()) {
+                if (w.dock) { panel((w.box.l * k).roundToInt(), (w.box.t * k).roundToInt(), (w.box.r * k).roundToInt(), (w.box.b * k).roundToInt()); continue }
+                if (w.min || !w.here || w.box.w < 40f || w.box.h < 40f) continue
+                if (w.front) {
+                    frontApp = w.cls.ifBlank { null }
+                    fullScreen = w.full || (w.box.l * k <= ml && w.box.t * k <= mt && w.box.r * k >= mr && w.box.b * k >= mb)
+                }
+                wins += Win(w.id.hashCode().toLong(), w.cls, w.box)
+            }
+        }
+
         // panels the desktop draws itself: the strips windows are kept out of
         work(c, cur, mon)?.let { wa ->
             val gt = wa[1] - mt; val gb = mb - (wa[1] + wa[3]); val gl = wa[0] - ml; val gr = mr - (wa[0] + wa[2])
@@ -155,7 +172,9 @@ class LinuxProbe {
         val screen = Box(sl / k, mt / k, sr / k, mb / k)
         val top = topPx / k
         val bottom = bottomBox?.let { Box(max(it[0], sl) / k, it[1] / k, min(it[2], sr) / k, it[3] / k) }?.takeIf { it.w > 40f }
-        val below = top <= 0f && bottom != null
+        // no bar along the top (a panel along the bottom, or none at all): nothing up there to hang from; the floofs
+        // sit on the panel, or on the screen's bottom edge
+        val below = top <= 0f
 
         if (now - battAt > 20_000) { battAt = now; batt = battery() }
         if (now - netAt > 5_000) { netAt = now; online = online() }

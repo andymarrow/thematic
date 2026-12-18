@@ -55,7 +55,12 @@ class Bus private constructor(private val ch: SocketChannel) {
         if (!send(1, 0, s, path, iface, member, dest, null, 0, sig, args.toList())) { pending.remove(s); return null }
         val r = runCatching { f.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrNull()
         pending.remove(s)
-        if (r != null && r.type == 3) { if (r.error?.endsWith("UnknownMethod") != true && r.error?.endsWith("ServiceUnknown") != true) Log.w("bus: $member: ${r.error} ${r.body.firstOrNull() ?: ""}"); return null }
+        if (r != null && r.type == 3) {
+            // "not here" answers are expected while finding the way (KWin 5 or 6, GNOME or KDE): only others are news
+            val quiet = listOf("UnknownMethod", "ServiceUnknown", "UnknownObject", "NotSupported", "UnknownInterface").any { r.error?.endsWith(it) == true }
+            if (!quiet) Log.w("bus: $member: ${r.error} ${r.body.firstOrNull() ?: ""}")
+            return null
+        }
         return r
     }
 
