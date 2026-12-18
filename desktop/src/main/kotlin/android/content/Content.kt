@@ -50,7 +50,10 @@ open class Context {
     }
 }
 
-/** Where the computer app keeps its things: ~/Library/Application Support/Floofs on a Mac, %APPDATA%\Floofs on Windows. */
+/**
+ * Where the computer app keeps its things: ~/Library/Application Support/Floofs on a Mac, %APPDATA%\Floofs on Windows,
+ * ~/.local/share/floofs on Linux (or wherever XDG_DATA_HOME points).
+ */
 object Dirs {
     val root: File by lazy {
         val home = System.getProperty("user.home")
@@ -58,6 +61,7 @@ object Dirs {
         when {
             os.contains("mac") -> File(home, "Library/Application Support/Floofs")
             os.startsWith("windows") -> File(System.getenv("APPDATA") ?: home, "Floofs")
+            os.contains("linux") -> File(System.getenv("XDG_DATA_HOME")?.takeIf { it.startsWith("/") } ?: "$home/.local/share", "floofs")
             else -> File(home, ".floofs")
         }.also { it.mkdirs() }
     }

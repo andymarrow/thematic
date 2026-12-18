@@ -74,7 +74,7 @@ internal fun UpdateRow() {
     Row(
         Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.sun)
             .squishy {
-                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("${Pass.SITE}/download" + if (IS_WINDOWS) "#windows" else if (IS_DESKTOP) "#mac" else ""))) }
+                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("${Pass.SITE}/download" + if (IS_LINUX) "#linux" else if (IS_WINDOWS) "#windows" else if (IS_DESKTOP) "#mac" else ""))) }
             }.padding(horizontal = 18.dp, vertical = 16.dp).testTag("update-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {

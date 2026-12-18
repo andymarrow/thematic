@@ -47,7 +47,7 @@ object KeepOn {
 class ThematicAccessibilityService private constructor() {
     companion object {
         @Volatile var instance: ThematicAccessibilityService? = null
-        fun isEnabled(@Suppress("UNUSED_PARAMETER") ctx: Context): Boolean = (app.thematic.desktop.isWindows || app.thematic.desktop.MacScreen.trusted())
+        fun isEnabled(@Suppress("UNUSED_PARAMETER") ctx: Context): Boolean = (app.thematic.desktop.isPc || app.thematic.desktop.MacScreen.trusted())
     }
 }
 

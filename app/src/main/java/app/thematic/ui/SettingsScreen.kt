@@ -90,8 +90,8 @@ fun SettingsScreen() {
         section("Behaviour", onMac("How they react to you and your phone.", "How they react to you and your Mac.", "How they react to you and your PC."))
         item { BehaviourCard(s) }
 
-        // Windows lets them see the taskbar and windows without asking: nothing to switch on
-        if (!IS_WINDOWS) {
+        // Windows and Linux let them see the taskbar or panel and the windows without asking: nothing to switch on
+        if (!IS_PC) {
             section("Permissions", onMac("What Android lets them do on your phone.", "What macOS lets them see."))
             item { PermissionsCard() }
         }
@@ -128,7 +128,7 @@ private fun LiveSwitch(s: Settings, mode: String?) {
             Text(
                 when {
                     !s.live -> onMac("Flip to let them onto your phone", "Flip to let them onto your Mac", "Flip to let them onto your PC")
-                    mode == "accessibility" -> if (IS_WINDOWS) "On your taskbar and windows" else "Full mode"
+                    mode == "accessibility" -> if (IS_PC) onMac("", "", "On your taskbar and windows") else "Full mode"
                     mode == "overlay" -> onMac("Backup mode · see Permissions below", "On your windows · see Permissions below")
                     else -> "Waiting for permission…"
                 },
@@ -146,8 +146,8 @@ private fun MacSettings(s: Settings, mode: String?) {
         WideRow {
             WideCol(1f) {
                 LiveSwitch(s, mode)
-                // Windows lets them see the taskbar and windows without asking: nothing to switch on
-                if (!IS_WINDOWS) PermissionsCard()
+                // Windows and Linux let them see the taskbar or panel and the windows without asking: nothing to switch on
+                if (!IS_PC) PermissionsCard()
                 if (app.thematic.net.Pass.newer != null) UpdateRow()
                 if (app.thematic.net.Supa.ready) {
                     if (app.thematic.net.Pass.on || app.thematic.net.Pass.selling) PassCard()

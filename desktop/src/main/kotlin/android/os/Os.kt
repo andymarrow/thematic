@@ -3,17 +3,24 @@ package android.os
 import java.io.File
 import javax.swing.SwingUtilities
 
-/** A Mac or a Windows PC, described the way the phone code asks about a device. */
+/** A Mac, a Windows PC or a Linux PC, described the way the phone code asks about a device. */
 object Build {
     private val win = app.thematic.desktop.isWindows
-    @JvmField val MANUFACTURER = if (win) "PC" else "Apple"
-    @JvmField val BRAND = if (win) "Windows" else "Apple"
-    @JvmField val MODEL = if (win) "Windows PC" else "Mac"
-    @JvmField val DEVICE = if (win) "windows" else "mac"
-    @JvmField val PRODUCT = if (win) "windows" else "mac"
+    private val linux = app.thematic.desktop.isLinux
+    @JvmField val MANUFACTURER = if (win || linux) "PC" else "Apple"
+    @JvmField val BRAND = if (win) "Windows" else if (linux) "Linux" else "Apple"
+    @JvmField val MODEL = if (win) "Windows PC" else if (linux) "Linux PC" else "Mac"
+    @JvmField val DEVICE = if (win) "windows" else if (linux) "linux" else "mac"
+    @JvmField val PRODUCT = DEVICE
     @JvmField val HARDWARE = System.getProperty("os.arch").orEmpty()
-    @JvmField val FINGERPRINT = (if (win) "microsoft/windows/" else "apple/mac/") + System.getProperty("os.version")
-    @JvmField val DISPLAY = (if (win) "Windows " else "macOS ") + System.getProperty("os.version")
+    @JvmField val FINGERPRINT = (if (win) "microsoft/windows/" else if (linux) "linux/${distro()}/" else "apple/mac/") + System.getProperty("os.version")
+    @JvmField val DISPLAY = if (win) "Windows " + System.getProperty("os.version") else if (linux) distro() else "macOS " + System.getProperty("os.version")
+
+    /** "Ubuntu 24.04.1 LTS", "Linux Mint 22", "Fedora Linux 43 (Workstation Edition)": what /etc/os-release calls it. */
+    private fun distro(): String = runCatching {
+        File("/etc/os-release").readLines().firstOrNull { it.startsWith("PRETTY_NAME=") }
+            ?.substringAfter('=')?.trim()?.trim('"')?.takeIf { it.isNotBlank() }
+    }.getOrNull() ?: ("Linux " + System.getProperty("os.version"))
 
     object VERSION {
         @JvmField val SDK_INT = 36

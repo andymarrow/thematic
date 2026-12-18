@@ -15,6 +15,7 @@ import app.thematic.core.Settings
 import app.thematic.core.Store
 import app.thematic.engine.Engine
 import app.thematic.ui.IS_DESKTOP
+import app.thematic.ui.IS_LINUX
 import app.thematic.ui.IS_WINDOWS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,8 +67,8 @@ object Pass {
     private var checkedAt = 0L
     private var lookedAt = 0L
 
-    /** Which app the website's version line is for: the phone's, the Mac's ("mac") or Windows' ("windows"). */
-    private val LINE = if (IS_WINDOWS) "windows" else "mac"
+    /** Which app the website's version line is for: the phone's, the Mac's ("mac"), Windows' ("windows") or Linux' ("linux"). */
+    private val LINE = if (IS_LINUX) "linux" else if (IS_WINDOWS) "windows" else "mac"
     private val NEWER = if (IS_DESKTOP) LINE + "Newer" else "newer"
     private val NEWER_CODE = if (IS_DESKTOP) LINE + "NewerCode" else "newerCode"
 

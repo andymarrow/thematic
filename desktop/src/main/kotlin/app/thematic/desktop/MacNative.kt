@@ -17,7 +17,7 @@ import com.sun.jna.ptr.PointerByReference
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 
-/** Tests set floofs.os to "windows" or "mac" to see the other system's screens; the real apps never do. */
+/** Tests set floofs.os to "windows", "linux" or "mac" to see that system's screens; the real apps never do. */
 private val pretendOs: String? = System.getProperty("floofs.os")
 
 /** True when running on a Mac (everything in this file is a no-op elsewhere). */
@@ -29,12 +29,23 @@ val isWindows: Boolean = pretendOs?.let { it == "windows" } ?: System.getPropert
 /** True only on a real Windows PC, where the Windows libraries can be called (false when a test pretends). */
 val realWindows: Boolean = System.getProperty("os.name").orEmpty().lowercase().startsWith("windows")
 
+/** True when running on Linux (any desktop: GNOME, KDE, Cinnamon, Xfce...). */
+val isLinux: Boolean = pretendOs?.let { it == "linux" } ?: System.getProperty("os.name").orEmpty().lowercase().contains("linux")
+
+/** True only on a real Linux computer, where its libraries can be called (false when a test pretends). */
+val realLinux: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
+
+/** A PC (Windows or Linux): no permissions to ask for, a panel or taskbar instead of a Dock, a tray icon. */
+val isPc: Boolean get() = isWindows || isLinux
+
 /** A tiny log next to the other apps' logs, for when something on a real Mac misbehaves. */
 object Log {
     private val file: File? by lazy {
         when {
             isMac -> File(System.getProperty("user.home"), "Library/Logs/Floofs.log")
             isWindows -> File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Floofs/Floofs.log")
+            // the real app only (tests on a Linux build machine print instead)
+            isLinux && pretendOs == null -> File(System.getenv("XDG_STATE_HOME")?.takeIf { it.startsWith("/") } ?: (System.getProperty("user.home") + "/.local/state"), "floofs/Floofs.log")
             else -> null
         }?.also { it.parentFile.mkdirs() }
     }
@@ -44,7 +55,7 @@ object Log {
     @Synchronized fun w(msg: String) {
         val line = "${java.time.LocalDateTime.now().withNano(0)} $msg\n"
         runCatching { file?.let { if (it.length() > 2_000_000) it.writeText(""); it.appendText(line) } }
-        if (!isMac && !isWindows) print(line)
+        if (file == null) print(line)
     }
 }
 
@@ -131,11 +142,11 @@ object MacScreen {
 
     /** Has the person let Floofs see other apps (System Settings > Privacy & Security > Accessibility)? */
     /** Seconds since you last touched the keyboard, the pointer or the trackpad. */
-    fun sinceInput(): Double = if (realWindows) WinScreen.sinceInput() else if (!isMac) 0.0 else
+    fun sinceInput(): Double = if (realWindows) WinScreen.sinceInput() else if (realLinux && isLinux) LinuxIdle.sinceInput() else if (!isMac) 0.0 else
         runCatching { CoreGraphics.lib.CGEventSourceSecondsSinceLastEventType(CoreGraphics.COMBINED_SESSION, CoreGraphics.ANY_INPUT) }.getOrDefault(0.0)
 
     /** Seconds since you last pressed a key. */
-    fun sinceKey(): Double = if (realWindows) WinScreen.sinceKey() else if (!isMac) 1e9 else
+    fun sinceKey(): Double = if (realWindows) WinScreen.sinceKey() else if (realLinux && isLinux) LinuxIdle.sinceKey() else if (!isMac) 1e9 else
         runCatching { CoreGraphics.lib.CGEventSourceSecondsSinceLastEventType(CoreGraphics.COMBINED_SESSION, CoreGraphics.KEY_DOWN) }.getOrDefault(1e9)
 
     fun trusted(): Boolean = isMac && runCatching { AppServices.lib.AXIsProcessTrusted().toInt() != 0 }.getOrDefault(false)

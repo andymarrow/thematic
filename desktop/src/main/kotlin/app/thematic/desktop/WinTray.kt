@@ -112,8 +112,8 @@ object WinTray {
     }.onFailure { Log.w("tray picture: $it") }.getOrNull()
 }
 
-/** One line of the menu. */
-private class Line(val label: String, val bold: Boolean = false, val ticked: Boolean? = null, val act: () -> Unit)
+/** One line of the menu (Linux hands the same lines to its panel's own menu). */
+internal class Line(val label: String, val bold: Boolean = false, val ticked: Boolean? = null, val act: () -> Unit)
 
 /** The tray's menu: opens above the pointer, closes when you pick something, click elsewhere or press Esc. */
 @Composable
@@ -201,8 +201,8 @@ fun trayLines(
     Line("Snack time", act = onSnack),
     Line(if (tucked) "Bring them back" else "Hide for an hour", act = onTuck),
     null,
-    Line("Open when I sign in", ticked = atLogin, act = onLogin),
+    Line(if (isLinux) "Open when I log in" else "Open when I sign in", ticked = atLogin, act = onLogin),
     Line("Copy report", act = onReport),
     null,
-    Line("Exit", act = onExit),
+    Line(if (isLinux) "Quit" else "Exit", act = onExit),
 )

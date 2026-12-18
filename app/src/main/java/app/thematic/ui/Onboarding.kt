@@ -92,9 +92,9 @@ fun Onboarding(onDone: () -> Unit) {
         ) { p ->
             when (p) {
                 0 -> ThemePickerPage { page = 1 }
-                // Windows asks for nothing: from the hello straight to the packs
+                // Windows and Linux ask for nothing: from the hello straight to the packs
                 1 -> Welcome {
-                    if (IS_WINDOWS) { Store.update { it.copy(onboarded = true) }; onDone() } else page = if (IS_DESKTOP) 3 else 2
+                    if (IS_PC) { Store.update { it.copy(onboarded = true) }; onDone() } else page = if (IS_DESKTOP) 3 else 2
                 }
                 2 -> DeviceScan { Store.update { it.copy(deviceScanned = true) }; page = 3 }
                 else -> Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {

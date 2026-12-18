@@ -123,9 +123,9 @@ fun Gallery() {
         if (wide) item(span = StaggeredGridItemSpan.FullLine) {
             Row(Modifier.padding(top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 28.dp)) {
-                    Text(hd(if (IS_WINDOWS) "Who's moving into your PC?" else "Who's moving into your Mac?"), style = Type.hero, color = Ink.ink)
+                    Text(hd(onMac("Who's moving into your phone?", "Who's moving into your Mac?", "Who's moving into your PC?")), style = Type.hero, color = Ink.ink)
                     SpacerH(6.dp)
-                    Text(if (IS_WINDOWS) "Pick a pack. They'll nap on the clock, sit on your taskbar, ride your windows and keep you company." else "Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock.", style = Type.body, color = Ink.soft)
+                    Text(onMac("Pick a pack. They'll hang off your battery, nap on the clock, deliver your notifications and sit on your apps.", "Pick a pack. They'll hang off your menu bar, nap by the clock, ride your windows and sit on your Dock.", "Pick a pack. They'll nap on the clock, sit on your taskbar, ride your windows and keep you company."), style = Type.body, color = Ink.soft)
                     if (settings.packId != null && settings.squad.isNotEmpty()) { SpacerH(12.dp); LiveCard(settings.packId!!) }
                 }
                 SoulBanner(Modifier.width(440.dp))

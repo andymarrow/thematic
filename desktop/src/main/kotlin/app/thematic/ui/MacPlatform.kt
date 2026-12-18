@@ -17,14 +17,35 @@ fun androidx.compose.ui.graphics.Canvas.asAndroid(): android.graphics.Canvas = a
 /** The phone's `arguments?.getString(key)` on a page's navigation arguments. */
 fun androidx.savedstate.SavedState.getString(key: String): String? = read { getStringOrNull(key) }
 
-/** This copy is the computer app (a Mac or Windows). */
+/** This copy is the computer app (a Mac, Windows or Linux). */
 const val IS_DESKTOP = true
 
 /** This copy runs on Windows. */
 val IS_WINDOWS: Boolean = app.thematic.desktop.isWindows
 
-/** The words for this device: the Mac's, or Windows' where they differ. */
-fun onMac(@Suppress("UNUSED_PARAMETER") phone: String, mac: String, win: String = mac): String = if (IS_WINDOWS) win else mac
+/** This copy runs on Linux. */
+val IS_LINUX: Boolean = app.thematic.desktop.isLinux
+
+/** A PC, Windows or Linux: nothing to switch on first, a taskbar or panel instead of a Dock. */
+val IS_PC: Boolean = IS_WINDOWS || IS_LINUX
+
+/** The words for this device: the Mac's, or Windows' where they differ (Linux says them its own way, [linuxWords]). */
+fun onMac(@Suppress("UNUSED_PARAMETER") phone: String, mac: String, win: String = mac): String =
+    if (IS_LINUX) linuxWords(win) else if (IS_WINDOWS) win else mac
+
+/**
+ * Windows' words as Linux people say them: a computer rather than a PC, the panel rather than the taskbar (every
+ * Linux desktop has one, along the top or the bottom), the menu button rather than Start.
+ */
+fun linuxWords(win: String): String = win
+    .replace(PCS, "computer's")
+    .replace(PC, "computer")
+    .replace("Taskbar", "Panel").replace("taskbar", "panel")
+    .replace(START, "Menu button").replace("Start button", "menu button")
+
+private val START = Regex("^Start button")
+private val PCS = Regex("""\bPC's\b""")
+private val PC = Regex("""\bPC\b""")
 
 /** The Mac's own settings: their little sounds (off, only when you play, or all) and how loud. */
 @androidx.compose.runtime.Composable

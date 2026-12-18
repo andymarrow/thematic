@@ -48,9 +48,13 @@ val macCode = 5
 // the same for Windows (app.json's "windows" line); the Windows app is built on Windows, the Mac app on a Mac
 val winVersion = "1.0.0"
 val winCode = 1
+// the same for Linux (app.json's "linux" line); the Linux app is built on Linux
+val linuxVersion = "1.0.0"
+val linuxCode = 1
 val onWindows = System.getProperty("os.name").lowercase().startsWith("windows")
-val appVersion = if (onWindows) winVersion else macVersion
-val appCode = if (onWindows) winCode else macCode
+val onLinux = System.getProperty("os.name").lowercase().contains("linux")
+val appVersion = if (onWindows) winVersion else if (onLinux) linuxVersion else macVersion
+val appCode = if (onWindows) winCode else if (onLinux) linuxCode else macCode
 
 val buildConfig by tasks.registering {
     val out = layout.buildDirectory.dir("generated/buildconfig/app/thematic")
@@ -98,11 +102,13 @@ compose.desktop {
     application {
         mainClass = "app.thematic.desktop.MainKt"
         // to find the AppKit window under a Java window (the floofs' see-through layer); Windows needs none of it
-        if (!onWindows) jvmArgs += listOf(
+        if (!onWindows && !onLinux) jvmArgs += listOf(
             "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
             "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED",
             "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
         )
+        // Linux: to give the app's windows their name (Floofs), for the panel and the dock
+        if (onLinux) jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Floofs"
@@ -142,4 +148,9 @@ compose.desktop {
 
 // Each test class starts the app afresh, as a real launch does: the app keeps its settings, wardrobe and pass in
 // singletons, and one class's leftovers (a squad, a worn hat, an account) shouldn't steer the next one's floofs.
-tasks.withType<Test>().configureEach { forkEvery = 1 }
+tasks.withType<Test>().configureEach {
+    forkEvery = 1
+    // on a Linux build machine the tests see the Mac's screens, as before Linux had its own (a test that wants
+    // Windows' or Linux' sets floofs.os itself)
+    if (onLinux) systemProperty("floofs.os", "none")
+}

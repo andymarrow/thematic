@@ -75,10 +75,19 @@ private const val OVERLAY = "Floofs overlay"
 private const val UI_ZOOM = 1.1f
 
 fun main(args: Array<String>) {
-    // Windows: one Floofs at a time. Opening it again, or a floofs:// link from the browser, goes to the one running.
-    if (isWindows && !WinLink.claim(args) { link ->
+    // Windows and Linux: one Floofs at a time. Opening it again, or a floofs:// link from the browser, goes to the
+    // one running.
+    if (isPc && !WinLink.claim(args) { link ->
             javax.swing.SwingUtilities.invokeLater { if (link != null) Floofs.link(link) else Floofs.show() }
         }) return
+    if (isLinux) {
+        // the app's windows say they're Floofs (Java would call them "app-thematic-desktop-MainKt"): the panel
+        // and the dock then show Floofs' own name and icon for them
+        runCatching {
+            val tk = java.awt.Toolkit.getDefaultToolkit()
+            tk.javaClass.getDeclaredField("awtAppClassName").also { it.isAccessible = true }.set(tk, "Floofs")
+        }.onFailure { Log.w("linux: window class: $it") }
+    }
     if (isMac) {
         System.setProperty("apple.awt.enableTemplateImages", "true")
         System.setProperty("apple.awt.application.name", "Floofs")
@@ -94,6 +103,13 @@ fun main(args: Array<String>) {
         if ("--login" in args) Floofs.windowOpen.value = false
         args.firstOrNull { it.startsWith("floofs:") }?.let { Floofs.link(it) }
     }
+    if (isLinux) {
+        LinuxDesk.install()
+        LinuxStage.start()
+        // opened at log in: out on the desktop, the window stays closed
+        if ("--login" in args) Floofs.windowOpen.value = false
+        args.firstOrNull { it.startsWith("floofs:") }?.let { Floofs.link(it) }
+    }
     application { FloofsApp() }
 }
 
@@ -102,7 +118,10 @@ object Floofs {
     val display by lazy { Display.main() }
     val life by lazy { Life() }
     private val winProbe by lazy { WinProbe() }
-    private val probe: (Display) -> Desk by lazy { if (isWindows) winProbe::read else Probe()::read }
+    val linuxProbe by lazy { LinuxProbe() }
+    private val probe: (Display) -> Desk by lazy { if (isWindows) winProbe::read else if (isLinux) linuxProbe::read else Probe()::read }
+    /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
+    private val deskWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val latest = AtomicReference<Desk?>(null)
     private var applied: Desk? = null
     private var sinceUpdate = 0f
@@ -125,12 +144,12 @@ object Floofs {
         Account.init(ctx)
         MacPrefs.load()
         MacSound.init()
-        runCatching { app.thematic.core.Diag.attach(ctx.filesDir, (if (isWindows) "win-" else "mac-") + app.thematic.BuildConfig.VERSION_NAME) }
+        runCatching { app.thematic.core.Diag.attach(ctx.filesDir, (if (isWindows) "win-" else if (isLinux) "linux-" else "mac-") + app.thematic.BuildConfig.VERSION_NAME) }
         Store.serviceRunning.value = true
-        // Windows lets any app see the taskbar and the windows: nothing to switch on
-        if (isWindows) Store.overlayMode.value = "accessibility"
-        // the build's launch check on a fresh Windows: a starter squad out, then Windows asked where clicks land
-        if (isWindows && System.getenv("FLOOFS_CHECK") == "1") {
+        // Windows and Linux let any app see the taskbar or panel and the windows: nothing to switch on
+        if (isPc) Store.overlayMode.value = "accessibility"
+        // the build's launch check on a fresh Windows or Linux: a starter squad out, then asked where clicks land
+        if (isPc && System.getenv("FLOOFS_CHECK") == "1") {
             if (!Store.settings.value.onboarded) Store.update { s ->
                 s.copy(onboarded = true, themePicked = true, live = true, squad = Life.starterSquad().map { app.thematic.core.SquadSlot(it.id, it.spot) })
             }
@@ -139,22 +158,23 @@ object Floofs {
                 // on the app's own thread, where the floofs live
                 javax.swing.SwingUtilities.invokeLater {
                     val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
-                    runCatching { WinStage.selfCheck(life, ox, oy) }.onFailure { Log.w("check: $it") }
+                    runCatching { if (isLinux) LinuxStage.selfCheck(life, linuxProbe.origin[0], linuxProbe.origin[1]) else WinStage.selfCheck(life, ox, oy) }.onFailure { Log.w("check: $it") }
                     Log.w("check: ${report().lines().take(12).joinToString(" | ")}")
                 }
                 // a moment later the window closes, so the build can see and measure the floofs on their own
                 delay(8_000)
                 javax.swing.SwingUtilities.invokeLater { windowOpen.value = false; Log.w("check: window closed") }
             }
-            // the build's tour of Windows (FLOOFS_TOUR=1): where each floof is, every second, so it can pick one up
+            // the build's tour (FLOOFS_TOUR=1): where each floof is, every second, so it can pick one up
             if (System.getenv("FLOOFS_TOUR") == "1") scope.launch {
-                WinStage.verbose = true
-                val f = java.io.File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Floofs/tour.txt")
+                WinStage.verbose = true; LinuxStage.verbose = true
+                val f = if (isLinux) java.io.File(Log.path?.parentFile ?: android.content.Dirs.root, "tour.txt")
+                    else java.io.File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Floofs/tour.txt")
                 val r = android.graphics.RectF()
                 while (true) {
                     delay(1000)
                     javax.swing.SwingUtilities.invokeLater {
-                        val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
+                        val (ox, oy) = origin()
                         val lines = life.engine.pets.map { p ->
                             life.engine.visualBounds(p, r)
                             "${p.member.name} ${ox + r.centerX().roundToInt()} ${oy + r.centerY().roundToInt()} ${p.mode} ${p.surface} ${p.act}"
@@ -210,21 +230,30 @@ object Floofs {
         life.hidden = hide
     }
 
+    /** Where the floofs' world starts on screen, in pixels (on Linux, beside a dock down the side). */
+    private fun origin(): Pair<Int, Int> =
+        if (isLinux) linuxProbe.origin.let { it[0] to it[1] }
+        else (display.box.l * display.scale).roundToInt() to (display.box.t * display.scale).roundToInt()
+
     /** What Floofs sees and what everyone is doing, for when something looks wrong on a real Mac. */
     fun report(): String = buildString {
-        appendLine(if (isWindows) "Floofs for Windows report" else "Floofs for Mac report")
+        appendLine(if (isWindows) "Floofs for Windows report" else if (isLinux) "Floofs for Linux report" else "Floofs for Mac report")
         appendLine("${android.os.Build.DISPLAY} (${System.getProperty("os.arch")}), java ${System.getProperty("java.version")}, ${app.thematic.BuildConfig.VERSION_NAME}")
         appendLine("display ${display.box} scale ${display.scale} insets top ${display.top} bottom ${display.bottom}")
         if (isWindows) {
             appendLine("taskbar ${WinScreen.taskbar(display.scale)}, floof windows ${WinStage.describe()}")
             WinTaskbar.latest?.let { r -> appendLine("taskbar buttons ${r.buttons.size}, clock ${r.clock != null}, wifi ${r.wifi != null}, battery ${r.battery != null}") }
                 ?: appendLine("taskbar buttons: not read yet")
+        } else if (isLinux) {
+            appendLine("desktop ${linuxProbe.desktop.ifBlank { "?" }}, session ${System.getenv("XDG_SESSION_TYPE") ?: "?"}, floof windows ${LinuxStage.describe()}, covered ${LinuxStage.covered}")
+            appendLine("tray ${LinuxDesk.trayState()}")
         } else appendLine("can see the Dock and menu bar: ${MacScreen.trusted()}")
         appendLine("signed in: ${Supa.session.value != null}, pass: ${Pass.has}")
         applied?.let { d ->
             if (isWindows) appendLine("taskbar ${d.dock} with ${d.dockIcons.size} buttons, tray below ${d.trayBelow}")
+            else if (isLinux) appendLine("screen ${d.screen} scale ${d.scale}, top bar ${d.menuBar}, bottom ${d.dock} with ${d.dockIcons.size} buttons, sit on it ${d.trayBelow}")
             else appendLine("menu bar ${d.menuBar}, notch ${d.notch}, dock ${d.dock} with ${d.dockIcons.size} icons")
-            appendLine((if (isWindows) "tray: " else "menu bar items: ") + d.barItems.joinToString { "${it.kind}@${it.box.l.toInt()}-${it.box.r.toInt()}" })
+            appendLine((if (isWindows) "tray: " else if (isLinux) "panel items: " else "menu bar items: ") + d.barItems.joinToString { "${it.kind}@${it.box.l.toInt()}-${it.box.r.toInt()}" })
             appendLine("windows: " + d.windows.take(8).joinToString { "${it.app} ${it.box.l.toInt()},${it.box.t.toInt()} ${it.box.w.toInt()}x${it.box.h.toInt()}" })
             appendLine("shelves: ${DeskMap.shelves(d).size}, front ${d.frontApp}, full screen ${d.fullScreen}, battery ${d.battery} ${if (d.charging) "charging" else ""}")
         }
@@ -248,6 +277,12 @@ object Floofs {
             WinCost.probe(System.nanoTime() - t0)
             // Windows: a window moving, look three times as often (whoever rides it keeps up); nobody at the computer
             // for a minute, nothing moves the windows: look less often
+            if (isLinux) {
+                // Linux says when the windows change: look then (at most 30 times a second), or every second anyway
+                delay(if (linuxProbe.moving) 33L else 50L)
+                kotlinx.coroutines.withTimeoutOrNull(if (MacScreen.sinceInput() > 60.0) 2000L else 1000L) { deskWake.receive() }
+                continue
+            }
             delay(when {
                 isWindows && winProbe.moving -> 33L
                 isWindows && MacScreen.sinceInput() > 60.0 -> 400L
@@ -264,10 +299,13 @@ object Floofs {
         if (life.hidden && hiddenUntil in 1..System.currentTimeMillis()) tuck(false)
         // "Get together", "Snack" and the rest from the Squad page play on the floofs out here
         Bridge.stage?.let { st -> Bridge.nextPoke()?.let { runCatching { it(st) } } }
-        // Windows: the floofs' own windows heard the clicks; turn them into taps and drags
-        val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
+        // Windows and Linux: the floofs' own windows heard the clicks; turn them into taps and drags
+        val (ox, oy) = origin()
         if (isWindows) WinStage.handle(life, ox, oy)
-        MouseInfo.getPointerInfo()?.location?.let { m ->
+        if (isLinux) {
+            LinuxStage.handle(life, ox, oy)
+            LinuxStage.pointer()?.let { m -> life.pointer((m[0] - ox).toFloat(), (m[1] - oy).toFloat(), dt) }
+        } else MouseInfo.getPointerInfo()?.location?.let { m ->
             val x = (m.x - display.box.l) * display.scale
             val y = (m.y - display.box.t) * display.scale
             life.pointer(x, y, dt)
@@ -282,7 +320,31 @@ object Floofs {
             WinStage.render(life.engine, life.world.width, life.world.height, ox, oy)
             if (WinStage.holding) return minOf(wait, 1f / 60f)
         }
+        if (isLinux) {
+            LinuxStage.render(life.engine, life.world.width, life.world.height, ox, oy)
+            if (LinuxStage.holding) return minOf(wait, 1f / 60f)
+        }
         return wait
+    }
+
+    /**
+     * Linux: the floofs' clock, as on Windows: each step moves and paints them, then waits as long as they asked, or
+     * less when one is clicked. Frames come at the screen's usual pace (60 a second) when they're busy.
+     */
+    suspend fun linuxLoop() {
+        val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        LinuxStage.onPress = { wake.trySend(Unit) }
+        LinuxStage.onDesk = { deskWake.trySend(Unit) }
+        var last = System.nanoTime()
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val now = System.nanoTime()
+            val dt = ((now - last) / 1e9f).coerceIn(0f, 0.25f)
+            last = now
+            val wait = runCatching { tick(dt) }.onFailure { Log.w("tick: ${it.stackTraceToString().take(2000)}") }.getOrDefault(0.1f)
+            val spent = (System.nanoTime() - now) / 1_000_000L
+            if (wait <= 1f / 45f) delay((16L - spent).coerceAtLeast(2L))
+            else kotlinx.coroutines.withTimeoutOrNull((wait * 1000f).toLong()) { wake.receive() }
+        }
     }
 
     /**
@@ -317,7 +379,26 @@ fun ApplicationScope.FloofsApp() {
     LaunchedEffect(settings) { Floofs.life.apply(settings) }
     LaunchedEffect(Unit) { Bridge.stage = Stage(Floofs.life.engine) }
 
-    if (isWindows) {
+    if (isLinux) {
+        LaunchedEffect(Unit) { Floofs.probeLoop() }
+        LaunchedEffect(Unit) { Floofs.linuxLoop() }
+        DisposableEffect(Unit) {
+            LinuxDesk.tray(lines = {
+                trayLines(
+                    tucked = tucked, atLogin = atLogin,
+                    onOpen = { Floofs.show() },
+                    onCall = { Floofs.life.callThemOver() },
+                    onSnack = { Bridge.feedAll() },
+                    onTuck = { tucked = !tucked; Floofs.tuck(tucked) },
+                    onLogin = { atLogin = !atLogin; LoginItem.set(atLogin) },
+                    onReport = { Floofs.copyReport() },
+                    onExit = { LinuxDesk.untray(); exitApplication() },
+                )
+            }, onOpen = { Floofs.show() })
+            onDispose { LinuxDesk.untray() }
+        }
+        LaunchedEffect(tucked, atLogin) { LinuxDesk.trayChanged() }
+    } else if (isWindows) {
         LaunchedEffect(Unit) { Floofs.probeLoop() }
         LaunchedEffect(Unit) { Floofs.windowsLoop() }
         DisposableEffect(Unit) {
@@ -361,6 +442,7 @@ fun ApplicationScope.FloofsApp() {
         Floofs.windowOpen.value = false
         // Windows: the first time, say where Floofs went (it's still out on the desktop)
         if (isWindows) WinTray.firstClose()
+        if (isLinux) LinuxDesk.firstClose()
     })
 }
 
@@ -399,9 +481,11 @@ private fun AppWindow(onClose: () -> Unit) {
             val raise by Floofs.raise.collectAsState()
             LaunchedEffect(raise) { if (raise > 0) { WinScreen.foreground(window); window.toFront(); window.requestFocus() } }
         }
-        // a Mac screen is seen from further away than a phone: everything a little bigger
+        // a Mac screen is seen from further away than a phone: everything a little bigger. Linux: Java only scales
+        // windows in whole steps; the desktop's own setting (1.25, 1.5...) makes up the rest
         val base = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(base.density * UI_ZOOM, base.fontScale)) {
+        val extra = remember(base.density) { if (isLinux) linuxZoom(base.density) else 1f }
+        CompositionLocalProvider(LocalDensity provides Density(base.density * UI_ZOOM * extra, base.fontScale)) {
             MacHost {
                 ThematicTheme {
                     Box(Modifier.fillMaxSize()) {
@@ -412,6 +496,12 @@ private fun AppWindow(onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** Linux: how much more than Java's own scale ([javaScale]) the desktop's scale setting asks for. */
+private fun linuxZoom(javaScale: Float): Float {
+    val want = Floofs.linuxProbe.latest?.scale ?: runCatching { XConn.open()?.let { c -> LinuxProbe.scaleOf(c).also { c.close() } } }.getOrNull() ?: 1f
+    return (want / javaScale.coerceAtLeast(1f)).coerceIn(1f, 3f)
 }
 
 /** The phone's short messages ("They're on your screen"), shown at the bottom of the window. */
@@ -553,5 +643,5 @@ private fun pawIcon(): androidx.compose.ui.graphics.ImageBitmap {
 /** The app icon, for the window (and on Windows its taskbar button): the Mac's tile, or Windows' plain Mochi. */
 private fun appIcon(): androidx.compose.ui.graphics.ImageBitmap =
     runCatching {
-        Floofs::class.java.getResourceAsStream(if (isWindows) "/Floofs-win.png" else "/Floofs.png")!!.use { org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap() }
+        Floofs::class.java.getResourceAsStream(if (isPc) "/Floofs-win.png" else "/Floofs.png")!!.use { org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap() }
     }.getOrElse { pawIcon() }

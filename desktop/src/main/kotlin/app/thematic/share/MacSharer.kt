@@ -33,6 +33,8 @@ object Sharer {
         // show the picture where it was saved: Finder on a Mac, File Explorer (with it selected) on Windows
         runCatching {
             if (app.thematic.desktop.isWindows) ProcessBuilder("explorer.exe", "/select,", f.absolutePath).start()
+            // Linux: the folder it's in, in the desktop's own file manager
+            else if (app.thematic.desktop.isLinux) ProcessBuilder("xdg-open", f.parentFile.absolutePath).start()
             else ProcessBuilder("open", "-R", f.absolutePath).start()
         }
         if (text != null) runCatching {

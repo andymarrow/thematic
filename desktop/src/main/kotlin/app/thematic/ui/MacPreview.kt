@@ -95,6 +95,14 @@ private val text = Paint(Paint.ANTI_ALIAS_FLAG).also { it.textAlign = Paint.Alig
 
 /** Lays the pretend Mac out on a w×h preview. Returns true (the phone's version of this does nothing). */
 fun macMockLayout(world: World, w: Float, h: Float, strip: Boolean): Boolean {
+    if (app.thematic.desktop.isLinux) {
+        val k = w / PretendLinux.W
+        val sized = PretendLinux.desk(strip, h / k).copy(scale = k)
+        DeskMap.apply(sized, world, dpScale = Pretend.GROW)
+        world.shelves = DeskMap.shelfAnchors(sized)
+        world.version++
+        return true
+    }
     if (app.thematic.desktop.isWindows) {
         val k = w / PretendWin.W
         val sized = PretendWin.desk(strip, h / k).copy(scale = k)
@@ -115,6 +123,7 @@ fun macMockLayout(world: World, w: Float, h: Float, strip: Boolean): Boolean {
 @Suppress("UNUSED_PARAMETER")
 fun macMockDraw(c: Canvas, world: World, battery: Int, charging: Boolean, night: Boolean, strip: Boolean, typeface: Typeface?, wall: Int): Boolean {
     if (app.thematic.desktop.isWindows) return winMockDraw(c, world, battery, charging, night, strip, typeface, wall)
+    if (app.thematic.desktop.isLinux) return linuxMockDraw(c, world, battery, charging, night, strip, typeface, wall)
     val w = world.width; val h = world.height
     val k = w / Pretend.W
     fun r(b: DBox) = RectF(b.l * k, b.t * k, b.r * k, b.b * k)
@@ -250,5 +259,144 @@ private fun winMockDraw(c: Canvas, world: World, battery: Int, charging: Boolean
     text.textSize = 12f * k
     c.drawText("%d:%02d %s".format(now.hour % 12 + if (now.hour % 12 == 0) 12 else 0, now.minute, if (now.hour < 12) "AM" else "PM"), cb.right - 6f * k, cb.centerY() - 2f * k, text)
     c.drawText("%d/%d/%d".format(now.monthValue, now.dayOfMonth, now.year), cb.right - 6f * k, cb.centerY() + 13f * k, text)
+    return true
+}
+
+/**
+ * The previews on Linux show a pretend Linux desktop shaped like the person's own: a bar along the top with the
+ * clock in the middle (Ubuntu, Fedora: GNOME), or a panel along the bottom with the menu button at its start and
+ * the clock at its end (Mint, KDE, Zorin). Same size as the pretend Mac, so every preview keeps its shape.
+ */
+private object PretendLinux {
+    const val W = 1147f
+    const val H = 745f
+    const val TOP = 32f
+    const val PANEL = 44f
+
+    /** The person's own desktop has its bar along the top (or nobody knows yet: Ubuntu's, the most common). */
+    val topBar: Boolean get() = app.thematic.desktop.Floofs.linuxProbe.latest?.let { it.menuBar > 0f || !it.trayBelow } ?: true
+
+    // a bar along the top: the clock in the middle, Wi-Fi, sound and the battery at the right-hand end
+    val topClock = DBox(W / 2f - 60f, 0f, W / 2f + 60f, TOP)
+    val topWifi = DBox(1040f, 0f, 1062f, TOP)
+    val topVolume = DBox(1064f, 0f, 1086f, TOP)
+    val topBattery = DBox(1088f, 0f, 1114f, TOP)
+
+    // a panel along the bottom: the menu button, the apps from the left, then Wi-Fi, sound, the battery, the clock
+    val panel = DBox(0f, H - PANEL, W, H)
+    val menuButton = DBox(4f, H - 42f, 44f, H - 2f)
+    val buttons = (0 until 6).map { i -> DockIcon("app$i", "App $i", DBox(52f + i * 44f, H - 42f, 92f + i * 44f, H - 2f)) }
+    val wifi = DBox(966f, H - 40f, 988f, H - 4f)
+    val volume = DBox(990f, H - 40f, 1012f, H - 4f)
+    val battery = DBox(1014f, H - 40f, 1040f, H - 4f)
+    val clock = DBox(1050f, H - 44f, 1140f, H)
+
+    val windows = listOf(Win(2, "Text Editor", DBox(650f, 280f, 1010f, 610f)), Win(1, "Firefox", DBox(110f, 100f, 740f, 530f)))
+    val stripTop = listOf(Win(1, "Firefox", DBox(110f, 100f, 1040f, 700f)))
+    val stripBottom = listOf(Win(1, "Firefox", DBox(120f, H - 172f, 780f, H - PANEL)))
+
+    /** [tall] is the preview's height: a short one (the Squad page's strip) keeps the bar it hangs from in view. */
+    fun desk(strip: Boolean, tall: Float): Desk {
+        if (topBar) return Desk(
+            screen = DBox(0f, 0f, W, tall), scale = 1f, menuBar = TOP,
+            dock = DBox(0f, tall - 1f, W, tall),
+            barItems = listOf(MenuItem(BarItem.WIFI, topWifi), MenuItem(BarItem.BATTERY, topBattery), MenuItem(BarItem.CLOCK, topClock)),
+            windows = if (strip) stripTop else windows,
+        )
+        val dy = H - tall
+        fun up(b: DBox) = DBox(b.l, b.t - dy, b.r, b.b - dy)
+        return Desk(
+            screen = DBox(0f, 0f, W, tall), scale = 1f, menuBar = 0f,
+            dock = up(panel),
+            barItems = listOf(MenuItem(BarItem.WIFI, up(wifi)), MenuItem(BarItem.BATTERY, up(battery)), MenuItem(BarItem.CLOCK, up(clock)), MenuItem(BarItem.START, up(menuButton))),
+            dockIcons = buttons.map { it.copy(box = up(it.box)) },
+            windows = (if (strip) stripBottom else windows).map { it.copy(box = up(it.box)) },
+            trayBelow = true,
+        )
+    }
+}
+
+/** Paints the pretend Linux desktop under the floofs. */
+@Suppress("UNUSED_PARAMETER")
+private fun linuxMockDraw(c: Canvas, world: World, battery: Int, charging: Boolean, night: Boolean, strip: Boolean, typeface: Typeface?, wall: Int): Boolean {
+    val w = world.width; val h = world.height
+    val k = w / PretendLinux.W
+    val top = PretendLinux.topBar
+    val dy = if (top) 0f else PretendLinux.H - h / k
+    fun r(b: DBox) = RectF(b.l * k, (b.t - dy) * k, b.r * k, (b.b - dy) * k)
+    pen.color = if (night) 0xFF20213A.toInt() else wall
+    c.drawRect(0f, 0f, w, h, pen)
+    // windows, back to front: a plain title bar with the close button on the right
+    val wins = if (strip) (if (top) PretendLinux.stripTop else PretendLinux.stripBottom) else PretendLinux.windows
+    val glyph = if (night) 0xFFE8E8E8.toInt() else 0xFF3A3A3A.toInt()
+    for (win in wins.reversed()) {
+        val b = r(win.box)
+        pen.color = if (night) 0xFF2E2E32.toInt() else 0xFFFAFAFA.toInt()
+        c.drawRoundRect(b, 10f * k, 10f * k, pen)
+        pen.color = if (night) 0xFF242428.toInt() else 0xFFEBEBEB.toInt()
+        c.drawRoundRect(RectF(b.left, b.top, b.right, b.top + 38f * k), 10f * k, 10f * k, pen)
+        c.drawRect(RectF(b.left, b.top + 20f * k, b.right, b.top + 38f * k), pen)
+        pen.color = if (night) 0xFF3A3A40.toInt() else 0xFFDCDCDC.toInt()
+        c.drawCircle(b.right - 22f * k, b.top + 19f * k, 10f * k, pen)
+        pen.color = glyph; pen.style = Paint.Style.STROKE; pen.strokeWidth = 1.4f * k
+        val cx = b.right - 22f * k; val cy = b.top + 19f * k
+        c.drawLine(cx - 3.5f * k, cy - 3.5f * k, cx + 3.5f * k, cy + 3.5f * k, pen)
+        c.drawLine(cx - 3.5f * k, cy + 3.5f * k, cx + 3.5f * k, cy - 3.5f * k, pen)
+        pen.style = Paint.Style.FILL
+    }
+    val now = java.time.LocalDateTime.now()
+    val wifiB: RectF; val volB: RectF; val batB: RectF
+    val ink: Int
+    if (top) {
+        // the bar along the top: dark, whatever the time of day
+        pen.color = 0xFF161618.toInt()
+        c.drawRect(0f, 0f, w, PretendLinux.TOP * k, pen)
+        ink = 0xFFF2F2F2.toInt()
+        // where the open windows are: a small pill, then dots
+        pen.color = ink
+        c.drawRoundRect(RectF(14f * k, 12f * k, 34f * k, 20f * k), 4f * k, 4f * k, pen)
+        c.drawCircle(42f * k, 16f * k, 3f * k, pen); c.drawCircle(52f * k, 16f * k, 3f * k, pen)
+        text.color = ink; text.typeface = typeface ?: Typeface.DEFAULT_BOLD; text.textSize = 13f * k
+        val tc = r(PretendLinux.topClock)
+        text.textAlign = Paint.Align.CENTER
+        c.drawText("%s %d  %d:%02d".format(now.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH), now.dayOfMonth, now.hour, now.minute), tc.centerX(), tc.centerY() + 4.5f * k, text)
+        text.textAlign = Paint.Align.RIGHT
+        wifiB = r(PretendLinux.topWifi); volB = r(PretendLinux.topVolume); batB = r(PretendLinux.topBattery)
+    } else {
+        // the panel along the bottom, full width
+        pen.color = if (night) 0xF2202022.toInt() else 0xF2EFF0F1.toInt()
+        c.drawRect(r(PretendLinux.panel), pen)
+        ink = if (night) 0xFFF2F2F2.toInt() else 0xFF232627.toInt()
+        // the menu button: a grid of dots
+        val mb = r(PretendLinux.menuButton)
+        pen.color = ink
+        for (i in 0..2) for (j in 0..2) c.drawCircle(mb.centerX() + (i - 1) * 6f * k, mb.centerY() + (j - 1) * 6f * k, 1.8f * k, pen)
+        val tints = intArrayOf(0xFF3D8FD1.toInt(), 0xFFF5A623.toInt(), 0xFF4CAF50.toInt(), 0xFFE5534B.toInt(), 0xFF7E57C2.toInt(), 0xFF26A69A.toInt())
+        for ((i, ic) in PretendLinux.buttons.withIndex()) {
+            val b = r(ic.box)
+            pen.color = tints[i % tints.size]
+            c.drawRoundRect(RectF(b.left + 8f * k, b.top + 8f * k, b.right - 8f * k, b.bottom - 8f * k), 6f * k, 6f * k, pen)
+        }
+        val cb = r(PretendLinux.clock)
+        text.color = ink; text.typeface = typeface ?: Typeface.DEFAULT; text.textSize = 12f * k
+        text.textAlign = Paint.Align.CENTER
+        c.drawText("%d:%02d".format(now.hour, now.minute), cb.centerX(), cb.centerY() - 2f * k, text)
+        c.drawText("%02d/%02d/%d".format(now.dayOfMonth, now.monthValue, now.year), cb.centerX(), cb.centerY() + 13f * k, text)
+        text.textAlign = Paint.Align.RIGHT
+        wifiB = r(PretendLinux.wifi); volB = r(PretendLinux.volume); batB = r(PretendLinux.battery)
+    }
+    // Wi-Fi arcs, a speaker, the battery
+    pen.style = Paint.Style.STROKE; pen.strokeCap = Paint.Cap.ROUND; pen.strokeWidth = 1.6f * k; pen.color = ink
+    for (i in 0..2) {
+        val rad = (3f + i * 3.5f) * k
+        c.drawArc(RectF(wifiB.centerX() - rad, wifiB.centerY() + 5f * k - rad, wifiB.centerX() + rad, wifiB.centerY() + 5f * k + rad), 225f, 90f, false, pen)
+    }
+    c.drawRect(RectF(volB.centerX() - 6f * k, volB.centerY() - 3f * k, volB.centerX() - 2f * k, volB.centerY() + 3f * k), pen)
+    c.drawArc(RectF(volB.centerX() - 3f * k, volB.centerY() - 6f * k, volB.centerX() + 5f * k, volB.centerY() + 6f * k), -50f, 100f, false, pen)
+    val bx = RectF(batB.left + 3f * k, batB.centerY() - 5f * k, batB.right - 6f * k, batB.centerY() + 5f * k)
+    c.drawRoundRect(bx, 2f * k, 2f * k, pen)
+    pen.style = Paint.Style.FILL; pen.strokeCap = Paint.Cap.BUTT
+    pen.color = if (charging) 0xFF4CAF50.toInt() else ink
+    c.drawRect(RectF(bx.left + 2f * k, bx.top + 2f * k, bx.left + 2f * k + (bx.width() - 4f * k) * battery.coerceIn(5, 100) / 100f, bx.bottom - 2f * k), pen)
     return true
 }

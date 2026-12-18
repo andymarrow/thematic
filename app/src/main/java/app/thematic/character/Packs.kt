@@ -18,9 +18,10 @@ enum class Spot(
     ROAM("Free roam", "🐾", "Wanders, climbs walls, explores"),
     ;
 
-    val label: String get() = if (app.thematic.ui.IS_WINDOWS && pc != null) pc.first else phoneLabel
-    val emoji: String get() = if (app.thematic.ui.IS_WINDOWS && pc != null) pc.second else phoneEmoji
-    val blurb: String get() = if (app.thematic.ui.IS_WINDOWS && pc != null) pc.third else phoneBlurb
+    // a PC's words (Windows', or Linux' own way of saying them); a Linux menu button is no Start flag
+    val label: String get() = if (app.thematic.ui.IS_PC && pc != null) app.thematic.ui.onMac(phoneLabel, phoneLabel, pc.first) else phoneLabel
+    val emoji: String get() = if (app.thematic.ui.IS_LINUX && this == CAMERA) "🔘" else if (app.thematic.ui.IS_PC && pc != null) pc.second else phoneEmoji
+    val blurb: String get() = if (app.thematic.ui.IS_PC && pc != null) app.thematic.ui.onMac(phoneBlurb, phoneBlurb, pc.third) else phoneBlurb
 }
 
 enum class Personality(val label: String) {

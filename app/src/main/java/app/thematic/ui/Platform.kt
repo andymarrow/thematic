@@ -5,11 +5,17 @@ import androidx.compose.ui.graphics.nativeCanvas
 /** The drawing code's canvas, from a Compose canvas (the Mac app has its own version of this file). */
 fun androidx.compose.ui.graphics.Canvas.asAndroid(): android.graphics.Canvas = nativeCanvas
 
-/** This copy is the computer app, on a Mac or Windows (the computer app's version of this file says true). */
+/** This copy is the computer app, on a Mac, Windows or Linux (the computer app's version of this file says true). */
 const val IS_DESKTOP = false
 
 /** This copy runs on Windows (the computer app decides when it starts). */
 const val IS_WINDOWS = false
+
+/** This copy runs on Linux (the computer app decides when it starts). */
+const val IS_LINUX = false
+
+/** A PC, Windows or Linux (the computer app decides when it starts). */
+const val IS_PC = false
 
 /** The words for this device: the phone's here; the Mac's or Windows' ([win], when it differs) in the computer app. */
 fun onMac(phone: String, @Suppress("UNUSED_PARAMETER") mac: String, @Suppress("UNUSED_PARAMETER") win: String = mac): String = phone

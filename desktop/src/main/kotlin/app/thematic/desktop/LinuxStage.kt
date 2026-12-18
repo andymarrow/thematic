@@ -1,0 +1,578 @@
+package app.thematic.desktop
+
+import app.thematic.engine.Engine
+import app.thematic.engine.Pet
+import com.sun.jna.Memory
+import com.sun.jna.NativeLong
+import com.sun.jna.Pointer
+import com.sun.jna.ptr.IntByReference
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Surface
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.math.hypot
+
+/**
+ * The floofs on Linux: each floof, or each group of floofs touching, in its own small see-through X window that the
+ * window manager leaves alone (no title bar, never in the panel or Alt+Tab, never takes the focus), above the
+ * other windows, exactly as on Windows (the same grouping and drawing: [WinStage.parts], [WinStage.group]).
+ *
+ * - Clicks: each window takes clicks only where a floof is painted (its "input shape"); anywhere else, the click
+ *   goes to the window below, as if the floof's window weren't there.
+ * - With nothing blending the screen (a plain X11 desktop with its effects off), a see-through window would show
+ *   black where it's clear: then the window's own outline is cut to the floof's shape.
+ * - Staying in front: when another window comes to the front, the floofs step back in front of it, at once, never
+ *   on a timer; but never over a menu that just opened, and never over a locked screen: then they hide.
+ *
+ * The windows live on a small thread of their own, with their own connection to X: it makes them, hears the clicks
+ * and what the other windows do, and puts the pixels the app's thread painted on screen.
+ */
+object LinuxStage {
+    private const val MAX_WINDOWS = 16
+    /** Windows grow and shrink in steps of this many pixels, so a walking floof's window isn't resized every frame. */
+    private const val STEP = 16
+
+    // ---------------------------------------------------------------- the windows' own thread
+
+    private var s: XConn? = null
+    private var wake = NativeLong(0)
+    private var visual: Pointer? = null
+    private var depth = 24
+    private var colormap = NativeLong(0)
+    private var gc: Pointer? = null
+    @Volatile private var started = false
+    @Volatile var composited = true
+        private set
+    private var shapes = false
+    private val tasks = ConcurrentLinkedQueue<Runnable>()
+    private val ours = ConcurrentHashMap.newKeySet<Long>()
+
+    /** The app's own connection (used only from the app's thread): the pointer, and waking the windows' thread. */
+    private var mine: XConn? = null
+    private val wakeEv = Memory(X.EVENT_SIZE)
+
+    /** What the windows heard: a press or a release of the main button, in screen pixels. */
+    class Press(val down: Boolean, val x: Int, val y: Int, val at: Long)
+    val presses = ConcurrentLinkedQueue<Press>()
+    /** Called (on the windows' thread) when something was pressed, so the app can look sooner than it planned to. */
+    @Volatile var onPress: (() -> Unit)? = null
+    /** Called (on the windows' thread) when the other windows moved or changed, so the screen is read again soon. */
+    @Volatile var onDesk: (() -> Unit)? = null
+    /** Counts what the other windows did (moved, opened, closed, the front one changed). */
+    @Volatile var changes = 0L
+        private set
+
+    /** The main button is held down on a floof (the pointer is then followed with what X reports). */
+    @Volatile private var down = false
+    @Volatile private var px = 0
+    @Volatile private var py = 0
+    /** The window the press landed on: X keeps sending it the pointer until the button is let go, so it stays. */
+    @Volatile private var grip = 0L
+
+    /** A window that isn't the window manager's (a menu, a tooltip, a screen locker), and where it is. */
+    private class Loose(var l: Int, var t: Int, var r: Int, var b: Int, var mapped: Boolean, val at: Long)
+    private val loose = HashMap<Long, Loose>()
+    private var screenW = 0
+    private var screenH = 0
+    /** A locked screen (or a screen saver) is up: the floofs hide until it's gone. */
+    @Volatile var covered = false
+        private set
+
+    fun start(): Boolean {
+        if (started || !realLinux) return started
+        val ready = CompletableFuture<Boolean>()
+        thread(name = "floofs-x", isDaemon = true) {
+            val c = XConn.open()
+            if (c == null) { ready.complete(false); return@thread }
+            runCatching { setUp(c) }.onFailure { Log.w("linux stage: ${it.stackTraceToString().take(1500)}"); ready.complete(false); return@thread }
+            s = c
+            ready.complete(true)
+            loop(c)
+        }
+        started = runCatching { ready.get(5, TimeUnit.SECONDS) }.getOrDefault(false)
+        Log.w("floof windows ${if (started) "ready" else "not ready"} (blended ${composited}, shapes $shapes, depth $depth)")
+        return started
+    }
+
+    private fun setUp(c: XConn) {
+        val x = X.lib
+        shapes = X.ext?.let { e -> runCatching { e.XShapeQueryExtension(c.d, IntByReference(), IntByReference()) != 0 }.getOrDefault(false) } ?: false
+        composited = c.composited()
+        screenW = x.XDisplayWidth(c.d, c.screen); screenH = x.XDisplayHeight(c.d, c.screen)
+        // a 32-bit window (its pixels carry how see-through they are), with its own colours
+        val vi = Memory(64)
+        if (x.XMatchVisualInfo(c.d, c.screen, 32, X.TrueColor, vi) != 0) {
+            visual = vi.getPointer(0); depth = 32
+        } else {
+            x.XMatchVisualInfo(c.d, c.screen, 24, X.TrueColor, vi)
+            visual = vi.getPointer(0); depth = 24
+        }
+        colormap = x.XCreateColormap(c.d, c.root, visual!!, X.AllocNone)
+        // a window nobody sees, for the app's thread to knock on
+        wake = x.XCreateWindow(c.d, c.root, -10, -10, 1, 1, 0, 0, 2 /* InputOnly */, null, NativeLong(0), null)
+        ours += wake.toLong()
+        x.XSelectInput(c.d, c.root, NativeLong(X.SubstructureNotifyMask or X.PropertyChangeMask))
+        x.XFlush(c.d)
+    }
+
+    private fun loop(c: XConn) {
+        val ev = XEv()
+        while (true) {
+            runCatching {
+                X.lib.XNextEvent(c.d, ev.m)
+                var raise = false
+                do {
+                    raise = heard(c, ev) or raise
+                } while (X.lib.XPending(c.d) > 0 && X.lib.XNextEvent(c.d, ev.m) == 0)
+                while (true) { val t = tasks.poll() ?: break; runCatching { t.run() }.onFailure { Log.w("x task: $it") } }
+                if (raise) raiseAll(c)
+                X.lib.XFlush(c.d)
+            }.onFailure { Log.w("x loop: $it"); Thread.sleep(50) }
+        }
+    }
+
+    /** One thing X said. Returns true when the floofs should step back in front. */
+    private fun heard(c: XConn, ev: XEv): Boolean {
+        when (ev.type) {
+            X.ButtonPress -> if (ev.button == 1) {
+                down = true; grip = ev.window; px = ev.xRoot; py = ev.yRoot
+                presses += Press(true, ev.xRoot, ev.yRoot, System.currentTimeMillis()); onPress?.invoke()
+            }
+            X.ButtonRelease -> if (ev.button == 1 && down) {
+                down = false; px = ev.xRoot; py = ev.yRoot
+                presses += Press(false, ev.xRoot, ev.yRoot, System.currentTimeMillis()); onPress?.invoke()
+            }
+            X.MotionNotify -> { px = ev.xRoot; py = ev.yRoot }
+            X.CreateNotify -> if (ev.createOverride && ev.cfgWindow !in ours) {
+                loose[ev.cfgWindow] = Loose(ev.cfgX, ev.cfgY, ev.cfgX + ev.cfgW, ev.cfgY + ev.cfgH, false, System.currentTimeMillis())
+            }
+            X.ConfigureNotify -> {
+                val w = ev.cfgWindow
+                if (w in ours) return false
+                if (ev.cfgOverride) {
+                    loose[w]?.let { it.l = ev.cfgX; it.t = ev.cfgY; it.r = ev.cfgX + ev.cfgW; it.b = ev.cfgY + ev.cfgH }
+                        ?: run { loose[w] = Loose(ev.cfgX, ev.cfgY, ev.cfgX + ev.cfgW, ev.cfgY + ev.cfgH, false, System.currentTimeMillis()) }
+                    checkCovered()
+                    return false
+                }
+                changed()
+                return true
+            }
+            X.MapNotify -> {
+                val w = ev.mapWindow
+                if (w in ours) return false
+                if (ev.mapOverride) {
+                    (loose[w] ?: Loose(0, 0, 0, 0, true, System.currentTimeMillis()).also { loose[w] = it }).mapped = true
+                    checkCovered()
+                    return false
+                }
+                changed(); return true
+            }
+            X.UnmapNotify -> {
+                val w = ev.mapWindow
+                if (w in ours) return false
+                loose[w]?.let { it.mapped = false; checkCovered(); return false }
+                changed(); return false
+            }
+            X.DestroyNotify -> { if (loose.remove(ev.mapWindow) != null) checkCovered() }
+            X.PropertyNotify -> if (ev.window == c.root.toLong()) { changed(); return true }
+        }
+        return false
+    }
+
+    private fun changed() { changes++; onDesk?.invoke() }
+
+    /** A window outside the window manager's care covers the whole screen: a locked screen or a screen saver. */
+    private fun checkCovered() {
+        val now = loose.values.any { it.mapped && it.l <= 0 && it.t <= 0 && it.r >= screenW && it.b >= screenH }
+        if (now != covered) { covered = now; Log.w(if (now) "screen covered (locked?): floofs hide" else "screen uncovered"); onPress?.invoke() }
+    }
+
+    /**
+     * Back in front of the other windows: unless a menu or a tooltip (a window outside the window manager's care)
+     * opened just now over one of them, or the screen is covered.
+     */
+    private fun raiseAll(c: XConn) {
+        if (covered || LinuxDesk.locked) return
+        val now = System.currentTimeMillis()
+        for (sl in slots) {
+            if (!sl.shown) continue
+            val over = loose.values.any { o -> o.mapped && now - o.at < 120_000 && o.l < sl.x + sl.w && sl.x < o.r && o.t < sl.y + sl.h && sl.y < o.b }
+            if (!over) X.lib.XRaiseWindow(c.d, sl.xid)
+        }
+    }
+
+    /** Runs [f] on the windows' thread and waits for it (at most a moment). */
+    private fun <T> onThread(f: (XConn) -> T): T? {
+        val c = s ?: return null
+        val r = CompletableFuture<T>()
+        tasks += Runnable { r.complete(runCatching { f(c) }.onFailure { Log.w("x: $it") }.getOrNull()) }
+        knock()
+        return runCatching { r.get(2, TimeUnit.SECONDS) }.getOrNull()
+    }
+
+    /** Wakes the windows' thread (it sleeps until X has something for it). */
+    private fun knock() {
+        val a = mine ?: XConn.open()?.also { mine = it } ?: return
+        wakeEv.clear()
+        wakeEv.setInt(0, X.ClientMessage)
+        wakeEv.setLong(32, wake.toLong())
+        wakeEv.setLong(40, a.atom("FLOOFS_WAKE").toLong())
+        wakeEv.setInt(48, 32)
+        X.lib.XSendEvent(a.d, wake, 0, NativeLong(0), wakeEv)
+        X.lib.XFlush(a.d)
+    }
+
+    /** The pointer, in screen pixels, as X last saw it (from the app's thread). */
+    fun pointer(): IntArray? = if (down) intArrayOf(px, py, 0x100) else (mine ?: XConn.open()?.also { mine = it })?.pointer()
+
+    // ---------------------------------------------------------------- one window and its pixels
+
+    private class Slot(val xid: NativeLong) {
+        var mem: Memory? = null
+        var image: Pointer? = null
+        var surface: Surface? = null
+        var capW = 0; var capH = 0
+        var shown = false
+        var key = -1
+        // where it is and how big, in screen pixels (as last told to X)
+        var x = Int.MIN_VALUE; var y = Int.MIN_VALUE; var w = 0; var h = 0
+        var inputKey = 0
+        var boundKey = 0
+
+        /** Pixels for at least [w] x [h], kept and reused; grown in steps so a walking floof doesn't reallocate. */
+        fun fit(w: Int, h: Int): Boolean {
+            if (w <= capW && h <= capH && surface != null) return true
+            val cw = maxOf(capW, ((w + 63) / 64) * 64); val ch = maxOf(capH, ((h + 63) / 64) * 64)
+            val m = Memory(cw.toLong() * ch * 4)
+            val img = onThread { c -> X.lib.XCreateImage(c.d, visual!!, depth, X.ZPixmap, 0, m, cw, ch, 32, cw * 4) } ?: return false
+            free()
+            mem = m; image = img; capW = cw; capH = ch
+            // Skia's 32-bit pixels on Linux are BGRA, premultiplied: what a 32-bit X window takes, byte for byte
+            surface = Surface.makeRasterDirect(ImageInfo.makeN32Premul(cw, ch), Pointer.nativeValue(m), cw * 4)
+            return true
+        }
+
+        fun free() {
+            surface?.close(); surface = null
+            // the picture's pixels are Floofs' own: only the description goes back to X
+            image?.let { img -> img.setPointer(16, null); onThread { X.lib.XFree(img) } }; image = null
+            mem = null
+            capW = 0; capH = 0
+        }
+    }
+
+    private val slots = ArrayList<Slot>()
+
+    private fun newSlot(): Slot? = onThread { c ->
+        val x = X.lib
+        val a = Memory(X.ATTR_SIZE).also { it.clear() }
+        a.setLong(X.ATTR_BACK_PIXEL, 0)
+        a.setLong(X.ATTR_BORDER_PIXEL, 0)
+        a.setInt(X.ATTR_OVERRIDE, 1)
+        a.setLong(X.ATTR_EVENT_MASK, X.ButtonPressMask or X.ButtonReleaseMask or X.PointerMotionMask)
+        a.setLong(X.ATTR_COLORMAP, colormap.toLong())
+        val mask = X.CWBackPixel or X.CWBorderPixel or X.CWOverrideRedirect or X.CWEventMask or X.CWColormap
+        val w = x.XCreateWindow(c.d, c.root, -100, -100, STEP, STEP, 0, depth, X.InputOutput, visual, NativeLong(mask), a)
+        if (w.toLong() == 0L) return@onThread null
+        ours += w.toLong()
+        x.XStoreName(c.d, w, "Floofs")
+        // "a picture being dragged": what desktops leave without a shadow or a fade
+        val type = Memory(8).also { it.setLong(0, c.atom("_NET_WM_WINDOW_TYPE_DND").toLong()) }
+        x.XChangeProperty(c.d, w, c.atom("_NET_WM_WINDOW_TYPE"), NativeLong(X.XA_ATOM), 32, X.PropModeReplace, type, 1)
+        val cls = "floofs\u0000Floofs\u0000".toByteArray()
+        val cm = Memory(cls.size.toLong()).also { it.write(0, cls, 0, cls.size) }
+        x.XChangeProperty(c.d, w, c.atom("WM_CLASS"), NativeLong(X.XA_STRING), 8, X.PropModeReplace, cm, cls.size)
+        val pid = Memory(8).also { it.setLong(0, ProcessHandle.current().pid()) }
+        x.XChangeProperty(c.d, w, c.atom("_NET_WM_PID"), NativeLong(X.XA_CARDINAL), 32, X.PropModeReplace, pid, 1)
+        if (gc == null) gc = x.XCreateGC(c.d, w, NativeLong(0), null)
+        // nothing takes clicks until a floof is painted there
+        if (shapes) X.ext!!.XShapeCombineRectangles(c.d, w, X.ShapeInput, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
+        Slot(w)
+    }?.also { slots += it }
+
+    // ---------------------------------------------------------------- painting
+
+    private var drawNanos = 0L
+    private var drawFrames = 0
+    private var paintNanos = 0L
+    private var shapeNanos = 0L
+    private var showNanos = 0L
+    private var saidOut = false
+    private var hiddenAll = false
+
+    /** One window's update for the windows' thread: where, how big, its pixels, and which of them take clicks. */
+    private class Op(val slot: Slot, val x: Int, val y: Int, val w: Int, val h: Int, val input: Memory?, val inputN: Int, val bound: Memory?, val boundN: Int)
+
+    /**
+     * Paints the floofs. [originX], [originY]: where the floofs' world starts, in screen pixels. Runs on the app's
+     * thread, right after the floofs moved; the windows' thread then shows it, and this waits for that (the pixels
+     * are reused for the next frame).
+     */
+    fun render(engine: Engine, w: Float, h: Float, originX: Int, originY: Int) {
+        if (!started) return
+        if (covered || LinuxDesk.locked) { hideAll(); return }
+        hiddenAll = false
+        val t0 = System.nanoTime()
+        val parts = WinStage.parts(engine, w, h)
+        val groups = WinStage.group(parts)
+        val used = HashSet<Slot>()
+        val plan = ArrayList<Pair<WinStage.Group, Slot>>()
+        val keyOf = { g: WinStage.Group -> g.parts.filter { it.pet >= 0 }.minOfOrNull { it.pet } ?: (1000 + g.parts.first().order) }
+        val waiting = ArrayList<WinStage.Group>()
+        for (g in groups) {
+            val k = keyOf(g)
+            val sl = slots.firstOrNull { it.key == k && it !in used }
+            if (sl != null) { used += sl; plan += g to sl } else waiting += g
+        }
+        for (g in waiting) {
+            val sl = slots.firstOrNull { it !in used } ?: (if (slots.size < MAX_WINDOWS) newSlot() else null) ?: continue
+            used += sl; sl.key = keyOf(g); plan += g to sl
+        }
+        val ops = ArrayList<Op>(plan.size)
+        val t1 = System.nanoTime()
+        for ((g, sl) in plan) paint(g, sl, w, h, originX, originY)?.let { ops += it }
+        for (p in parts) p.pic.close()
+        val drop = slots.filter { it !in used && it.shown }
+        val t2 = System.nanoTime()
+        if (ops.isNotEmpty() || drop.isNotEmpty()) onThread { c -> show(c, ops, drop) }
+        paintNanos += t2 - t1; showNanos += System.nanoTime() - t2
+        if (!saidOut && ops.isNotEmpty()) { saidOut = true; Log.w("floofs out in ${ops.size} windows") }
+        drawNanos += System.nanoTime() - t0; drawFrames++
+    }
+
+    private fun paint(g: WinStage.Group, sl: Slot, sw: Float, sh: Float, originX: Int, originY: Int): Op? {
+        val f = WinStage.frameOf(g, sw, sh)
+        // the window's size in steps: a floof that breathes or walks keeps the same window
+        val w = ((f[2] - f[0] + STEP - 1) / STEP) * STEP
+        val h = ((f[3] - f[1] + STEP - 1) / STEP) * STEP
+        if (w <= 0 || h <= 0) return null
+        if (!sl.fit(w, h)) return null
+        val frame = intArrayOf(f[0], f[1], f[0] + w, f[1] + h)
+        val surf = sl.surface!!
+        WinStage.drawGroup(surf.canvas, g, frame)
+        surf.flushAndSubmit()
+        val mem = sl.mem!!
+        val ts = System.nanoTime()
+        // which pixels take clicks: the floofs themselves (a bubble or a sparkle lets clicks through)
+        var input: Memory? = null; var inN = 0
+        val pets = g.parts.filter { it.order == 0 }
+        if (pets.isNotEmpty()) {
+            val runs = Runs(w, h)
+            for (p in pets) runs.scan(mem, sl.capW, w, h, (p.l - frame[0]).toInt() - 1, (p.t - frame[1]).toInt() - 1, (p.r - frame[0]).toInt() + 2, (p.b - frame[1]).toInt() + 2, 24)
+            input = runs.rects(); inN = runs.n
+        }
+        // nothing blending the screen: the window itself is cut to the floofs' shape (and their edges made solid)
+        var bound: Memory? = null; var bN = 0
+        if (!composited) {
+            val runs = Runs(w, h)
+            runs.scan(mem, sl.capW, w, h, 0, 0, w, h, 110)
+            solid(mem, sl.capW, w, h)
+            bound = runs.rects(); bN = runs.n
+        }
+        shapeNanos += System.nanoTime() - ts
+        return Op(sl, originX + frame[0], originY + frame[1], w, h, input, inN, bound, bN)
+    }
+
+    /** Shows the painted windows and hides the ones nobody needs (on the windows' thread). */
+    private fun show(c: XConn, ops: List<Op>, drop: List<Slot>) {
+        val x = X.lib
+        for (o in ops) {
+            val sl = o.slot
+            val img = sl.image ?: continue
+            if (o.x != sl.x || o.y != sl.y || o.w != sl.w || o.h != sl.h) {
+                if (o.w != sl.w || o.h != sl.h) x.XMoveResizeWindow(c.d, sl.xid, o.x, o.y, o.w, o.h) else x.XMoveWindow(c.d, sl.xid, o.x, o.y)
+                sl.x = o.x; sl.y = o.y; sl.w = o.w; sl.h = o.h
+            }
+            x.XPutImage(c.d, sl.xid, gc!!, img, 0, 0, 0, 0, o.w, o.h)
+            if (shapes) {
+                val e = X.ext!!
+                val ik = key(o.input, o.inputN)
+                if (ik != sl.inputKey) { sl.inputKey = ik; e.XShapeCombineRectangles(c.d, sl.xid, X.ShapeInput, 0, 0, o.input, o.inputN, X.ShapeSet, X.YXBanded) }
+                if (o.bound != null) {
+                    val bk = key(o.bound, o.boundN)
+                    if (bk != sl.boundKey) { sl.boundKey = bk; e.XShapeCombineRectangles(c.d, sl.xid, X.ShapeBounding, 0, 0, o.bound, o.boundN, X.ShapeSet, X.YXBanded) }
+                }
+            }
+            if (!sl.shown) { x.XMapRaised(c.d, sl.xid); sl.shown = true }
+        }
+        for (sl in drop) {
+            // the window the button went down on keeps the pointer until it's let go: emptied, not closed
+            if (down && sl.xid.toLong() == grip) {
+                if (shapes) X.ext!!.XShapeCombineRectangles(c.d, sl.xid, X.ShapeInput, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
+                x.XClearArea(c.d, sl.xid, 0, 0, 0, 0, 0)
+                continue
+            }
+            x.XUnmapWindow(c.d, sl.xid); sl.shown = false; sl.key = -1; sl.inputKey = 0
+        }
+        x.XFlush(c.d)
+    }
+
+    private fun hideAll() {
+        if (hiddenAll) return
+        hiddenAll = true
+        val shown = slots.filter { it.shown }
+        if (shown.isNotEmpty()) onThread { c -> show(c, emptyList(), shown) }
+    }
+
+    private fun key(m: Memory?, n: Int): Int {
+        if (m == null || n == 0) return 1
+        var k = n
+        for (i in 0 until n * 2) k = k * 31 + m.getInt(i * 4L)
+        return k or 2
+    }
+
+    /** Turns see-through edges solid, for a screen that can't blend them (they'd show dark). */
+    private fun solid(m: Memory, stride: Int, w: Int, h: Int) {
+        val row = IntArray(w)
+        for (y in 0 until h) {
+            m.read(y.toLong() * stride * 4, row, 0, w)
+            var any = false
+            for (i in 0 until w) {
+                val p = row[i]
+                val a = p ushr 24
+                if (a == 0 || a == 255) continue
+                any = true
+                val r = ((p shr 16) and 0xff) * 255 / a; val g = ((p shr 8) and 0xff) * 255 / a; val b = (p and 0xff) * 255 / a
+                row[i] = (0xff shl 24) or (minOf(r, 255) shl 16) or (minOf(g, 255) shl 8) or minOf(b, 255)
+            }
+            if (any) m.write(y.toLong() * stride * 4, row, 0, w)
+        }
+    }
+
+    /**
+     * Runs of painted pixels, row by row, joined into rectangles the way X wants them (rows top to bottom, each row's
+     * rectangles left to right, rows with the same runs merged).
+     */
+    private class Runs(val w: Int, h: Int) {
+        private val rows = arrayOfNulls<java.util.BitSet>(h)
+        private var maxY = 0
+        var n = 0
+            private set
+
+        fun scan(m: Memory, stride: Int, ww: Int, hh: Int, l0: Int, t0: Int, r0: Int, b0: Int, minAlpha: Int) {
+            val l = l0.coerceIn(0, ww); val r = r0.coerceIn(0, ww); val t = t0.coerceIn(0, hh); val b = b0.coerceIn(0, hh)
+            if (r <= l || b <= t) return
+            val row = IntArray(r - l)
+            for (y in t until minOf(b, rows.size)) {
+                m.read((y.toLong() * stride + l) * 4, row, 0, r - l)
+                var bits: java.util.BitSet? = rows[y]
+                for (i in row.indices) if ((row[i] ushr 24) >= minAlpha) {
+                    if (bits == null) { bits = java.util.BitSet(w); rows[y] = bits }
+                    bits.set(l + i)
+                }
+                if (bits != null) maxY = maxOf(maxY, y + 1)
+            }
+        }
+
+        fun rects(): Memory? {
+            // XRectangle: x, y (short), width, height (unsigned short)
+            val out = ArrayList<IntArray>()
+            var y = 0
+            while (y < maxY) {
+                val bits = rows[y]
+                if (bits == null || bits.isEmpty) { y++; continue }
+                var y2 = y + 1
+                while (y2 < maxY && rows[y2] == bits) y2++
+                var i = bits.nextSetBit(0)
+                while (i >= 0) {
+                    val e = bits.nextClearBit(i)
+                    out += intArrayOf(i, y, e - i, y2 - y)
+                    i = bits.nextSetBit(e)
+                }
+                y = y2
+            }
+            n = out.size
+            if (n == 0) return null
+            val m = Memory(n * 8L)
+            for ((k, r) in out.withIndex()) {
+                m.setShort(k * 8L, r[0].toShort()); m.setShort(k * 8L + 2, r[1].toShort())
+                m.setShort(k * 8L + 4, r[2].toShort()); m.setShort(k * 8L + 6, r[3].toShort())
+            }
+            return m
+        }
+    }
+
+    /** How many floof windows are showing (for the report). */
+    fun describe(): String = slots.filter { it.shown }.let { sh -> "${sh.size} of ${slots.size} windows, blended $composited, shapes $shapes, depth $depth" }
+
+    /** For the build's launch check (FLOOFS_CHECK=1): which window X would give a click at each floof and elsewhere. */
+    fun selfCheck(life: Life, originX: Int, originY: Int) {
+        val shown = slots.filter { it.shown }
+        Log.w("check: ${shown.size} floof windows showing (blended $composited)")
+        fun hit(x: Int, y: Int): Boolean = shown.any { sl -> x >= sl.x && x < sl.x + sl.w && y >= sl.y && y < sl.y + sl.h }
+        var onFloof = 0; var tried = 0
+        val r = android.graphics.RectF()
+        for (p in life.engine.pets) {
+            if (p.mode == app.thematic.engine.Mode.HIDDEN || p.vis < 0.9f) continue
+            life.engine.visualBounds(p, r)
+            tried++
+            if (hit(originX + r.centerX().toInt(), originY + r.centerY().toInt())) onFloof++
+        }
+        Log.w("check: a floof is inside its window: $onFloof of $tried")
+        val n = drawFrames.coerceAtLeast(1)
+        Log.w("check: drawing the floofs takes ${"%.2f".format(drawNanos / 1e6 / n)} ms a frame ($drawFrames frames so far): " +
+            "painting ${"%.2f".format((paintNanos - shapeNanos) / 1e6 / n)}, click shapes ${"%.2f".format(shapeNanos / 1e6 / n)}, handing to X ${"%.2f".format(showNanos / 1e6 / n)}")
+        for (p in life.engine.pets) Log.w("check: ${p.member.name}/${p.spot} ${p.mode} ${p.stance} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} home ${p.homeSurf} ${p.homeId} act ${p.act}")
+    }
+
+    // ---------------------------------------------------------------- taps and drags
+
+    private class Hold(val pet: Pet, val x0: Float, val y0: Float, val since: Long) {
+        var dragging = false
+        val trail = ArrayDeque<FloatArray>()
+        fun t(at: Long) = (at - since).toFloat()
+    }
+
+    private var hold: Hold? = null
+    private var lastTap = 0L
+
+    /** The build's tour writes what happens to the log. */
+    @Volatile var verbose = false
+
+    /** True while a floof is held: the app then draws often, so the floof follows the pointer smoothly. */
+    val holding get() = hold != null
+
+    /** Turns the presses the windows heard into taps, double taps and drags, as on Windows and the Mac. */
+    fun handle(life: Life, originX: Int, originY: Int) {
+        while (true) {
+            val p = presses.poll() ?: break
+            val x = (p.x - originX).toFloat(); val y = (p.y - originY).toFloat()
+            if (p.down) {
+                val pet = life.petAt(x, y)
+                if (verbose) Log.w("tour: pressed at ${p.x},${p.y}: ${pet?.member?.name ?: "nobody"}")
+                if (pet == null) continue
+                hold = Hold(pet, x, y, p.at).also { it.trail.addLast(floatArrayOf(x, y, 0f)) }
+            } else finish(life, p.at)
+        }
+        val h = hold ?: return
+        val x = (px - originX).toFloat(); val y = (py - originY).toFloat()
+        val now = System.currentTimeMillis()
+        h.trail.addLast(floatArrayOf(x, y, h.t(now)))
+        while (h.trail.size > 2 && h.t(now) - h.trail.first()[2] > 120f) h.trail.removeFirst()
+        if (!h.dragging && hypot(x - h.x0, y - h.y0) > 10f * life.world.dp) {
+            h.dragging = true; Floofs.dragging = true
+            life.pickUp(h.pet, x, y)
+        }
+        if (h.dragging) life.dragTo(h.pet, x, y)
+        // the release never came (the window went away under the pointer): let go here
+        if (!down && h.t(now) - h.trail.first()[2] > 60f) finish(life, now)
+    }
+
+    private fun finish(life: Life, at: Long) {
+        val h = hold ?: return
+        hold = null
+        if (verbose) Log.w("tour: let go of ${h.pet.member.name} (${if (h.dragging) "thrown" else "tapped"})")
+        if (h.dragging) {
+            val first = h.trail.first(); val last = h.trail.last()
+            val dt = ((last[2] - first[2]) / 1000f).coerceAtLeast(0.016f)
+            life.release(h.pet, (last[0] - first[0]) / dt, (last[1] - first[1]) / dt)
+            Floofs.dragging = false
+        } else {
+            if (at - lastTap < 320) { life.doubleTap(h.pet); lastTap = 0L } else { life.tap(h.pet); lastTap = at }
+        }
+    }
+}
