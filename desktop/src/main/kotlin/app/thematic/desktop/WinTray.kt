@@ -83,7 +83,7 @@ object WinTray {
     /** Closing the window doesn't close Floofs: said once, the first time. */
     fun firstClose() {
         val i = icon ?: return
-        if (!MacPrefs.once("closed_note")) return
+        if (!Floofs.life.anyOut || !MacPrefs.once("closed_note")) return
         runCatching { i.displayMessage("Your floofs are still out", "Open Floofs from Start any time.", TrayIcon.MessageType.NONE) }
     }
 

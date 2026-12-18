@@ -8,12 +8,20 @@
 #   ci-desktop.sh xfce       Xfce: a bar along the top, a dock along the bottom, effects on
 #   ci-desktop.sh cinnamon   Linux Mint's desktop: a panel along the bottom
 #   ci-desktop.sh plain      Openbox with a bottom panel and no effects: see-through windows can't blend there
+#   ci-desktop.sh xfce-late  Xfce starting a few seconds after Floofs, as at logging in (its effects come late)
+#
+# Also: every floof showing must really be drawn (ci-vis.py), Cinnamon restarting brings them back, and when the
+# screen itself goes away (logging out) Floofs ends at once without a crash report.
 #
 # FLOOFS (default /opt/floofs/bin/Floofs) is the program to run; the AppImage works too.
 set -uo pipefail
-desk="${1:-xfce}"
+name="${1:-xfce}"
+desk="$name"
+late=0
+[ "$desk" = xfce-late ] && { desk=xfce; late=4; }
+here="$(dirname "$(readlink -f "$0")")"
 app="${FLOOFS:-/opt/floofs/bin/Floofs}"
-out="$(realpath -m "${OUT:-linux-$desk}")"
+out="$(realpath -m "${OUT:-linux-$name}")"
 mkdir -p "$out/frames"
 export DISPLAY=":${DISPLAY_NUM:-31}"
 W=1440; H=900
@@ -24,8 +32,10 @@ rm -f "$log" "$pos"
 touch "$HOME/.floofs-quiet"
 
 Xvfb "$DISPLAY" -screen 0 ${W}x${H}x24 +extension GLX +extension Composite > "$out/xvfb.log" 2>&1 &
+xvfb=$!
 sleep 1.5
 eval "$(dbus-launch --sh-syntax)"
+desktop() {
 case "$desk" in
   xfce)
     xfwm4 --compositor=on > "$out/wm.log" 2>&1 &
@@ -44,22 +54,34 @@ case "$desk" in
     export XDG_CURRENT_DESKTOP=Openbox ;;
   *) echo "unknown desktop $desk"; exit 2 ;;
 esac
-sleep 8
+}
+[ "$late" = 0 ] && { desktop; sleep 8; }
 
 n=0
 frame() { import -window root "$out/frames/$(printf %03d $n)-$1.png" 2> /dev/null; n=$((n + 1)); }
 frames() { for _ in $(seq 1 "$2"); do frame "$1"; sleep "$3"; done; }
 waitfor() { for _ in $(seq 1 "$2"); do grep -q "$1" "$log" 2> /dev/null && return 0; sleep 1; done; return 1; }
-floof() { awk -v want="$1" '$4 == "PERCH" && ($5 == "FLOOR" || $5 == "ICON" || $5 == "SHELF" || $5 == want) { print $2, $3; exit }' "$pos"; }
+# a floof sitting somewhere easy to reach; else any sitting one (on the wall, under the bar)
+floof() { awk -v want="$1" '$4 == "PERCH" && ($5 == "FLOOR" || $5 == "ICON" || $5 == "SHELF" || $5 == want) { print $2, $3; f = 1; exit }
+  END { if (!f) while ((getline l < FILENAME) > 0) { split(l, a, " "); if (a[4] == "PERCH") { print a[2], a[3]; exit } } }' "$pos"; }
+# every floof showing is really on screen
+drawn() {
+  python3 "$here/ci-vis.py" > "$out/vis-$1.txt" 2>&1
+  if grep -q "not drawn 0$" "$out/vis-$1.txt"; then echo "drawn ($1): $(tail -1 "$out/vis-$1.txt")" | tee -a "$out/checks.txt"
+  else echo "::error::Floofs not drawn on $desk ($1): $(tail -1 "$out/vis-$1.txt")"; echo "drawn ($1): FAILED" >> "$out/checks.txt"; ok=0; fi
+}
 active() { xprop -root _NET_ACTIVE_WINDOW 2> /dev/null | grep -o '0x[0-9a-f]*' | head -1; }
 
 # a starter squad out at once, the window closing after a while, where each floof is written every second
 FLOOFS_CHECK=1 FLOOFS_TOUR=1 "$app" > "$out/app.log" 2>&1 &
 apppid=$!
 ok=1
+# at logging in: the desktop (and its compositor) a few seconds behind Floofs
+[ "$late" != 0 ] && { sleep "$late"; desktop; sleep 8; }
 if ! waitfor "check: window closed" 150; then echo "::error::The floofs never came out on $desk"; ok=0; fi
 sleep 2
 frames resting 3 0.5
+drawn resting
 
 # what it costs when nobody touches it (window closed): CPU over 20 seconds, memory
 pid=$(grep -o 'pid [0-9]*' "$log" | head -1 | cut -d' ' -f2)
@@ -115,6 +137,20 @@ if command -v i3lock > /dev/null; then
 fi
 xdotool windowkill "$term" 2> /dev/null; frames window-closed 4 0.5
 
+# Cinnamon restarting itself (as after an update): the floofs come back, drawn
+if [ "$desk" = cinnamon ]; then
+  XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon LIBGL_ALWAYS_SOFTWARE=1 cinnamon --replace > "$out/wm2.log" 2>&1 &
+  sleep 15; frames restarted 3 0.5
+  drawn restarted
+fi
+
+# the screen going away (logging out): Floofs ends at once, leaving no crash report behind
+kill -9 "$xvfb" 2> /dev/null
+gone=no
+for _ in $(seq 1 30); do kill -0 "${pid:-$apppid}" 2> /dev/null || { gone=yes; break; }; sleep 0.1; done
+crash=$(ls hs_err_pid*.log "$HOME"/hs_err_pid*.log /tmp/floofs-crash-*.log 2> /dev/null | head -1)
+if [ "$gone" = yes ] && [ -z "$crash" ]; then echo "screen gone: Floofs ended at once, no crash report" | tee -a "$out/checks.txt"
+else echo "::error::When the screen went away on $desk: ended $gone, crash report ${crash:-none}"; echo "screen gone: FAILED" >> "$out/checks.txt"; ok=0; fi
 cp "$log" "$out/Floofs.log" 2> /dev/null
 # only the Floofs this tour started (another may be running on the same machine)
 pkill -P "$apppid" 2> /dev/null; kill "$apppid" 2> /dev/null
@@ -122,5 +158,5 @@ grep -E "check: |screen (covered|uncovered|locked|unlocked)|tray:|floof windows"
 convert -delay 50 -loop 0 "$out/frames/*.png" -resize 50% "$out/tour.gif" 2> /dev/null
 montage "$out/frames/*.png" -label '%t' -tile 6x -geometry 320x200+3+3 -pointsize 11 "$out/sheet.png" 2> /dev/null
 if grep -q "a floof is inside its window: 0 of" "$out/Floofs.log"; then echo "::error::The floofs' windows aren't where the floofs are on $desk"; ok=0; fi
-kill "$DBUS_SESSION_BUS_PID" 2> /dev/null; pkill -f "Xvfb $DISPLAY" 2> /dev/null
+kill "$DBUS_SESSION_BUS_PID" 2> /dev/null; rm -f "/tmp/.X${DISPLAY#:}-lock"
 [ "$ok" = 1 ]

@@ -2,6 +2,12 @@
 // the other apps' windows by itself; KWin can. This sends Floofs where the windows and panels are, front to back,
 // which one is in front and whether it fills the screen: boxes only, never titles or contents. Works with KWin 5 and 6.
 var floofsSent = "";
+var floofsPopsSent = "";
+
+// Plasma's own notifications, menus, tooltips and on-screen messages: while one is up, the floofs under it step aside
+function floofsPopup(w) {
+    return !!(w.notification || w.criticalNotification || w.onScreenDisplay || w.tooltip || w.popupMenu || w.dropdownMenu || w.comboBox);
+}
 
 function floofsWindows() {
     return workspace.stackingOrder || workspace.clientList();
@@ -20,9 +26,15 @@ function floofsSend() {
     var list = floofsWindows();
     var active = workspace.activeWindow || workspace.activeClient;
     var out = [];
+    var pops = [];
     for (var i = 0; i < list.length; i++) {
         var w = list[i];
         if (!w || w.deleted) continue;
+        if (floofsPopup(w) && !w.minimized) {
+            var p = w.frameGeometry;
+            pops.push([Math.floor(p.x), Math.floor(p.y), Math.ceil(p.x + p.width), Math.ceil(p.y + p.height)]);
+            continue;
+        }
         var dock = !!w.dock;
         if (!dock && !w.normalWindow && !w.dialog) continue;
         var g = w.frameGeometry;
@@ -44,6 +56,11 @@ function floofsSend() {
     } catch (e) {}
     var screen = null;
     try { var v = workspace.virtualScreenSize; screen = { w: Math.round(v.width), h: Math.round(v.height) }; } catch (e) {}
+    var popsJson = JSON.stringify({ popups: pops, screen: screen });
+    if (popsJson !== floofsPopsSent) {
+        floofsPopsSent = popsJson;
+        callDBus("app.thematic.floofs", "/KWin", "app.thematic.Floofs", "Popups", popsJson);
+    }
     var json = JSON.stringify({ windows: out, area: area, screen: screen });
     if (json === floofsSent) return;
     floofsSent = json;

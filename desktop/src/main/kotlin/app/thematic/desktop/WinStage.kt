@@ -448,7 +448,7 @@ object WinStage {
             val p = presses.poll() ?: break
             val x = (p.x - originX).toFloat(); val y = (p.y - originY).toFloat()
             if (p.down) {
-                val pet = life.petAt(x, y)
+                val pet = life.petAt(x, y) ?: life.petDrawnAt(x, y)
                 if (verbose) Log.w("tour: pressed at ${p.x},${p.y}: ${pet?.member?.name ?: "nobody"}")
                 if (pet == null) continue
                 hold = Hold(pet, x, y, p.at).also { it.trail.addLast(floatArrayOf(x, y, 0f)) }

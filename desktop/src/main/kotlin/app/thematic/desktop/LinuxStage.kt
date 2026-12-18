@@ -7,6 +7,7 @@ import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.IntByReference
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -115,10 +116,12 @@ object LinuxStage {
     /** The compositor came or went: every window is painted again in the new way. */
     @Volatile private var repaintAll = false
     private var cmAt = 0L
-    /** The window that owns the compositor's selection (0: none; -1: not looked yet). */
-    private var cmOwner = -1L
+    /** The window that owns the compositor's selection when the floofs' windows were made (0: none). */
+    private var cmOwner = 0L
     private var screenW = 0
     private var screenH = 0
+    /** The whole X screen's width in pixels (0 before it's known). */
+    val width get() = screenW
     /** A locked screen (or a screen saver) is up: the floofs hide until it's gone. */
     @Volatile var covered = false
         private set
@@ -144,7 +147,10 @@ object LinuxStage {
     private fun setUp(c: XConn) {
         val x = X.lib
         shapes = X.ext?.let { e -> runCatching { e.XShapeQueryExtension(c.d, IntByReference(), IntByReference()) != 0 }.getOrDefault(false) } ?: false
-        composited = c.composited()
+        // the windows are made for whoever blends the screen now: a compositor that starts after this (at log in,
+        // a few seconds behind Floofs) is a new one, and the floofs move into fresh windows for it
+        cmOwner = c.compositor()
+        composited = cmOwner != 0L
         screenW = x.XDisplayWidth(c.d, c.screen); screenH = x.XDisplayHeight(c.d, c.screen)
         // a 32-bit window (its pixels carry how see-through they are), with its own colours
         val vi = Memory(64)
@@ -316,12 +322,17 @@ object LinuxStage {
      * when it hangs over its title bar; under a dock that comes and goes; otherwise in front of everything.
      */
     private fun place(c: XConn, sl: Slot, order: LongArray? = null) {
+        val t = target(c, sl, order)
+        sl.under = t
+        if (t != 0L) stackBelow(c, sl, t) else X.lib.XRaiseWindow(c.d, sl.xid)
+    }
+
+    /** The window [sl] goes just under (see [place]), or 0: in front of everything. */
+    private fun target(c: XConn, sl: Slot, order: LongArray?): Long {
         val under = lowestOver(c, sl, order)
-        sl.under = under
-        if (under != 0L) { stackBelow(c, sl, under); return }
-        if (sl.behind != 0L) { stackBelow(c, sl, sl.behind); return }
-        docks.firstOrNull { d -> d.frame != 0L && overlaps(sl, d.l, d.t, d.r, d.b) }?.let { stackBelow(c, sl, it.frame); return }
-        X.lib.XRaiseWindow(c.d, sl.xid)
+        if (under != 0L) return under
+        if (sl.behind != 0L) return sl.behind
+        return docks.firstOrNull { d -> d.frame != 0L && overlaps(sl, d.l, d.t, d.r, d.b) }?.frame ?: 0L
     }
 
     /** Back in front of the other windows (each where it belongs: see [place]), unless the screen is locked. */
@@ -349,10 +360,8 @@ object LinuxStage {
         // replacing itself, a setting turned off and on) is a new one too
         val owner = c.compositor()
         if (owner == cmOwner) return
-        val was = cmOwner
         cmOwner = owner
         composited = owner != 0L
-        if (was == -1L) return
         // a compositor that starts finds the windows already there on its own terms, and some never draw them
         // (Xfce's); new windows are what every compositor knows to draw: the floofs move into fresh ones
         fresh(c)
@@ -423,12 +432,14 @@ object LinuxStage {
         var boundKey = 0
         /** The window it's stacked right under (the window in front, whose title bar it hangs over), or 0. */
         var behind = 0L
-        /** The open menu (or other window the window manager doesn't frame) it was last put under, or 0. */
+        /** The window it was last put right under (an open menu, the window in front, a dock), or 0: in front of all. */
         var under = 0L
         /** What the app's thread wants [behind] to be. */
         var wantBehind = 0L
         /** When its pixels were last painted (System.nanoTime). */
         var paintedAt = 0L
+        /** Which of the desktop's popups it was painted under (0: none). */
+        var overKey = 0
 
         /** Pixels for at least [w] x [h], kept and reused; grown in steps so a walking floof doesn't reallocate. */
         fun fit(w: Int, h: Int): Boolean {
@@ -597,8 +608,12 @@ object LinuxStage {
             if (hanger && cut > 0) f[1] = maxOf(f[1], cut - originY).coerceAtMost(f[3])
             val l = originX + f[0]; val t = originY + f[1]; val r = originX + f[2]; val b = originY + f[3]
             if (b - t < 2) { used -= sl; continue }
-            // under one of the desktop's own menus or popups: not drawn while it's open
-            if (popups.any { p -> p[0] < r && l < p[2] && p[1] < b && t < p[3] }) { used -= sl; continue }
+            // under one of the desktop's own menus, tooltips or banners (drawn by the desktop, under every window):
+            // the part of the floof under it isn't drawn (or clicked) while it's open, so it shows over the floof
+            // as over any window; a floof wholly under one (the overview, say) isn't drawn at all
+            val over = if (popups.isEmpty()) emptyList() else popups.filter { p -> p[0] < r && l < p[2] && p[1] < b && t < p[3] }
+            if (over.any { p -> p[0] <= l && p[1] <= t && p[2] >= r && p[3] >= b }) { used -= sl; continue }
+            val overKey = over.fold(over.size) { k, p -> k * 31 + p.contentHashCode() }
             // hanging from the bar over the title bar of the window in front: behind that window (or, where it
             // isn't an X window, left out), so its buttons stay clear
             var behind = 0L
@@ -619,10 +634,10 @@ object LinuxStage {
                 else -> CALM_NS
             }
             // (breathing moves a sleeper's outline by a pixel or two: still where it was, as long as it fits)
-            if (!fresh && sl.shown && now - sl.paintedAt < gap && behind == sl.behind && (gap == PACE_NS ||
+            if (!fresh && sl.shown && now - sl.paintedAt < gap && behind == sl.behind && overKey == sl.overKey && (gap == PACE_NS ||
                 abs(l - sl.x) <= DRIFT && abs(t - sl.y) <= DRIFT &&
                 originX + g.l - 1f >= sl.x && maxOf(originY + g.t - 1f, t.toFloat()) >= sl.y && originX + g.r + 1f <= sl.x + sl.w && originY + g.b + 1f <= sl.y + sl.h)) continue
-            paint(g, sl, f, originX, originY)?.let { ops += it; sl.paintedAt = now }
+            paint(g, sl, f, originX, originY, over)?.let { ops += it; sl.paintedAt = now; sl.overKey = overKey }
         }
         for (p in parts) p.pic.close()
         val drop = slots.filter { it !in used && it.shown }
@@ -651,7 +666,7 @@ object LinuxStage {
         )
     }
 
-    private fun paint(g: WinStage.Group, sl: Slot, f: IntArray, originX: Int, originY: Int): Op? {
+    private fun paint(g: WinStage.Group, sl: Slot, f: IntArray, originX: Int, originY: Int, over: List<IntArray> = emptyList()): Op? {
         // the window's size in steps: a floof that breathes or walks keeps the same window
         val w = ((f[2] - f[0] + STEP - 1) / STEP) * STEP
         val h = ((f[3] - f[1] + STEP - 1) / STEP) * STEP
@@ -660,6 +675,17 @@ object LinuxStage {
         val frame = intArrayOf(f[0], f[1], f[0] + w, f[1] + h)
         val surf = sl.surface!!
         WinStage.drawGroup(surf.canvas, g, frame)
+        // the parts under the desktop's own popups: see-through (and so not clicked either)
+        if (over.isNotEmpty()) {
+            val c = surf.canvas
+            val wx = originX + frame[0]; val wy = originY + frame[1]
+            for (p in over) {
+                c.save()
+                c.clipRect(Rect.makeLTRB((p[0] - wx).toFloat(), (p[1] - wy).toFloat(), (p[2] - wx).toFloat(), (p[3] - wy).toFloat()))
+                c.clear(0)
+                c.restore()
+            }
+        }
         surf.flushAndSubmit()
         val mem = sl.mem!!
         val ts = System.nanoTime()
@@ -707,8 +733,8 @@ object LinuxStage {
             }
             var restack = !sl.shown || sl.behind != sl.wantBehind
             sl.behind = sl.wantBehind
-            // walked (or was dropped) into a menu that's open, or out of one: under it, or back up
-            if (!restack && (sl.under != 0L || openOnes())) restack = lowestOver(c, sl, null) != sl.under
+            // walked (or was dropped) into a menu that's open, or behind a dock, or out again: under it, or back up
+            if (!restack && (sl.under != 0L || openOnes() || docks.isNotEmpty())) restack = target(c, sl, null) != sl.under
             if (!sl.shown) { x.XMapWindow(c.d, sl.xid); sl.shown = true }
             if (restack) place(c, sl)
             x.XPutImage(c.d, sl.xid, gc!!, img, 0, 0, 0, 0, o.w, o.h)
@@ -864,7 +890,7 @@ object LinuxStage {
             val p = presses.poll() ?: break
             val x = (p.x - originX).toFloat(); val y = (p.y - originY).toFloat()
             if (p.down) {
-                val pet = life.petAt(x, y)
+                val pet = life.petAt(x, y) ?: life.petDrawnAt(x, y)
                 if (verbose) Log.w("tour: pressed at ${p.x},${p.y}: ${pet?.member?.name ?: "nobody"}")
                 if (pet == null) continue
                 hold = Hold(pet, x, y, p.at).also { it.trail.addLast(floatArrayOf(x, y, 0f)) }

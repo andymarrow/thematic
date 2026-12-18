@@ -1,6 +1,7 @@
 package app.thematic.desktop
 
 import org.json.JSONObject
+import kotlin.math.roundToInt
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -36,6 +37,11 @@ object LinuxHelpers {
     /** Cinnamon (Linux Mint): its panel's menus are drawn by Cinnamon itself, above every program's windows. */
     private val cinnamon get() = realLinux && "CINNAMON" in desktop
     val wanted: Boolean get() = kde || gnome || cinnamon
+    /**
+     * GNOME on Wayland, its helper not running (the first session after installing, until the next log in): Floofs
+     * can't see the windows there, nor where one fills the screen under the top bar.
+     */
+    val blind: Boolean get() = gnome && latest == null
 
     /** Something changed: look again (set by the app). */
     @Volatile var onChange: (() -> Unit)? = null
@@ -86,11 +92,17 @@ object LinuxHelpers {
 
     private var saidPopups = false
 
-    /** Cinnamon's open menus and tooltips, in screen pixels (Cinnamon runs on X: its coordinates are X's). */
+    /**
+     * The desktop's own menus, tooltips and banners: Cinnamon's in screen pixels (it runs on X: its coordinates are
+     * X's), as a list; GNOME's with the size of its screen, which scales them to X's pixels.
+     */
     private fun popups(json: String) {
-        val a = org.json.JSONArray(json)
-        LinuxStage.shellPopups = (0 until a.length()).map { i -> a.getJSONArray(i).let { r -> IntArray(4) { r.getInt(it) } } }
-        if (!saidPopups) { saidPopups = true; Log.w("cinnamon: the helper tells where its menus are") }
+        val t = json.trimStart()
+        val o = if (t.startsWith("{")) JSONObject(t) else null
+        val a = o?.optJSONArray("popups") ?: org.json.JSONArray(t)
+        val f = o?.optJSONObject("screen")?.optDouble("w", 0.0)?.takeIf { it > 0.0 }?.let { w -> LinuxStage.width.takeIf { it > 0 }?.let { it / w } } ?: 1.0
+        LinuxStage.shellPopups = (0 until a.length()).map { i -> a.getJSONArray(i).let { r -> IntArray(4) { (r.getDouble(it) * f).roundToInt() } } }
+        if (!saidPopups) { saidPopups = true; Log.w("helper: the desktop tells where its menus are") }
         onChange?.invoke()
     }
 

@@ -110,7 +110,10 @@ compose.desktop {
         // Linux: AWT window class + a small heap (the floofs need little; the default heap made it look heavy)
         // (a heap that starts small and gives back what it no longer needs: the floofs keep little for long)
         if (onLinux) jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED", "-XX:+UseSerialGC", "-Xms32m", "-Xmx320m",
-            "-XX:MinHeapFreeRatio=15", "-XX:MaxHeapFreeRatio=35")
+            "-XX:MinHeapFreeRatio=15", "-XX:MaxHeapFreeRatio=35",
+            // if Java itself ever falls over, its report goes out of the way (not into the home folder, where Floofs
+            // is opened from)
+            "-XX:ErrorFile=/tmp/floofs-crash-%p.log", "-XX:-CreateCoredumpOnCrash")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Floofs"

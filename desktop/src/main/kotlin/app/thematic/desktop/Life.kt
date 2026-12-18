@@ -280,6 +280,24 @@ class Life(
     // ---- the pointer on a floof ----
 
     fun petAt(x: Float, y: Float): Pet? = engine.petAt(x, y)
+
+    /** Floofs out on the screen right now (none before a squad is picked, or while they're tucked away). */
+    val anyOut: Boolean get() = live && !hidden && runCatching { engine.pets.any { it.mode != Mode.HIDDEN } }.getOrDefault(true)
+
+    /**
+     * Linux and Windows: a press on a floof's window that missed every floof's body (on an outline, or between two
+     * that touch): the floof drawn there, topmost first.
+     */
+    fun petDrawnAt(x: Float, y: Float): Pet? {
+        val r = android.graphics.RectF()
+        for (i in engine.pets.indices.reversed()) {
+            val p = engine.pets[i]
+            if (p.mode == Mode.HIDDEN || p.vis < 0.5f) continue
+            engine.visualBounds(p, r)
+            if (r.contains(x, y)) return p
+        }
+        return null
+    }
     fun pickUp(p: Pet, x: Float, y: Float) = engine.pickUp(p, x, y)
     fun dragTo(p: Pet, x: Float, y: Float) = engine.dragTo(p, x, y)
     fun release(p: Pet, vx: Float, vy: Float) { MacSound.handled(p); engine.release(p, vx, vy) }

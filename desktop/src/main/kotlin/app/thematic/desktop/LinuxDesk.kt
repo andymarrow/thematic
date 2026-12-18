@@ -198,9 +198,30 @@ object LinuxDesk {
 
     // ---------------------------------------------------------------- notes
 
+    /**
+     * The app's window was drawn by [api]: when the screen's graphics couldn't draw it (no working OpenGL, as in many
+     * virtual machines), the next windows are drawn the way that worked straight away; every failed try at OpenGL
+     * keeps tens of megabytes that never come back.
+     */
+    fun drawnBy(api: org.jetbrains.skiko.GraphicsApi) {
+        if (api == org.jetbrains.skiko.GraphicsApi.OPENGL || System.getProperty("skiko.renderApi") != null) return
+        System.setProperty("skiko.renderApi", api.name)
+        Log.w("window drawn by $api: the next ones too")
+    }
+
+    /** The app's window closed: what it used is handed back to the system once it's gone. */
+    fun closed() {
+        thread(isDaemon = true, name = "floofs-trim") {
+            Thread.sleep(3000)
+            System.gc()
+            runCatching { X.c.malloc_trim(com.sun.jna.NativeLong(0)) }
+        }
+    }
+
     /** The first time the window closes: a note saying the floofs are still out, and how to come back. */
     fun firstClose() {
-        if (!MacPrefs.once("closed_note")) return
+        // (only once there are floofs out to be "still out")
+        if (!Floofs.life.anyOut || !MacPrefs.once("closed_note")) return
         val where = if (shown) "Click Floofs in your panel, or open Floofs from your apps." else "Open Floofs from your apps any time."
         thread(isDaemon = true) { notify("Your floofs are still out", where) }
     }

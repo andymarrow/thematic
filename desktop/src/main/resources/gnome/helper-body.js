@@ -2,9 +2,12 @@
 // apps' windows by itself; the Shell can. While Floofs is running, this sends it where the windows are, front to back,
 // which one is in front and whether it fills the screen: boxes only, never titles or contents. When Floofs isn't
 // running it does nothing at all.
+// GNOME draws its own notification banners, menus and overview over the screen too; while one is up it sends where,
+// so the floofs there step aside until it's gone.
 const FLOOFS = 'app.thematic.floofs';
 let watchId = 0, timer = 0, last = '', present = false;
 let sigs = [], winSigs = new Map();
+let popTimer = 0, popLate = 0, lastPops = '', openMenus = new Set(), saved = [];
 
 function later() {
     if (timer) return;
@@ -40,6 +43,48 @@ function send() {
         null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null, null);
 }
 
+function rectOf(a) {
+    if (!a || !a.visible || !a.mapped || a.opacity === 0) return null;
+    const [x, y] = a.get_transformed_position();
+    const [w, h] = a.get_transformed_size();
+    if (!(w > 0 && h > 0)) return null;
+    return [Math.floor(x), Math.floor(y), Math.ceil(x + w), Math.ceil(y + h)];
+}
+
+// once at once, again as it slides into place, and once it has settled
+function popsLater() {
+    if (!popTimer) popTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => { popTimer = 0; sendPopups(); return GLib.SOURCE_REMOVE; });
+    if (popLate) GLib.source_remove(popLate);
+    popLate = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => { popLate = 0; sendPopups(); return GLib.SOURCE_REMOVE; });
+}
+
+function sendPopups() {
+    if (!present) return;
+    const out = [];
+    try { if (Main.overview.visible) out.push([0, 0, global.stage.width, global.stage.height]); } catch (e) {}
+    try {
+        const bin = Main.messageTray._bannerBin;
+        if (bin) for (const c of bin.get_children()) { const r = rectOf(c); if (r) out.push(r); }
+    } catch (e) {}
+    for (const a of openMenus) { try { const r = rectOf(a); if (r) out.push(r); } catch (e) {} }
+    const json = JSON.stringify({ popups: out, screen: { w: global.stage.width, h: global.stage.height } });
+    if (json === lastPops) return;
+    lastPops = json;
+    Gio.DBus.session.call(FLOOFS, '/KWin', 'app.thematic.Floofs', 'Popups', new GLib.Variant('(s)', [json]),
+        null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null, null);
+}
+
+function patch(proto, name, after) {
+    const orig = proto[name];
+    if (typeof orig !== 'function') return;
+    proto[name] = function () {
+        const r = orig.apply(this, arguments);
+        try { after(this); } catch (e) {}
+        return r;
+    };
+    saved.push([proto, name, orig]);
+}
+
 function watchWindow(w) {
     if (!w || winSigs.has(w)) return;
     const ids = ['position-changed', 'size-changed', 'notify::minimized', 'notify::fullscreen', 'workspace-changed']
@@ -62,8 +107,26 @@ function hook() {
     sigs.push([d, d.connect('in-fullscreen-changed', later)]);
     sigs.push([wm, wm.connect('active-workspace-changed', later)]);
     for (const a of global.get_window_actors()) watchWindow(a.meta_window);
+    // GNOME's own: notification banners, every menu (the top bar's, the dock's, the desktop's), the overview
+    try {
+        const bin = Main.messageTray._bannerBin;
+        if (bin) for (const s of ['child-added', 'child-removed', 'notify::y', 'notify::visible'])
+            sigs.push([bin, bin.connect(s, popsLater)]);
+    } catch (e) {}
+    try { for (const s of ['showing', 'shown', 'hiding', 'hidden']) sigs.push([Main.overview, Main.overview.connect(s, popsLater)]); } catch (e) {}
+    // the top bar's menus say so themselves too (a few open their own way)
+    try {
+        for (const k of Object.keys(Main.panel.statusArea)) {
+            const m = Main.panel.statusArea[k] && Main.panel.statusArea[k].menu;
+            if (m && m.connect && m.actor) sigs.push([m, m.connect('open-state-changed', (_m, on) => { if (on) openMenus.add(m.actor); else openMenus.delete(m.actor); popsLater(); })]);
+        }
+    } catch (e) {}
+    patch(PopupMenu.PopupMenu.prototype, 'open', m => { openMenus.add(m.actor); popsLater(); });
+    patch(PopupMenu.PopupMenu.prototype, 'close', m => { openMenus.delete(m.actor); popsLater(); });
     last = '';
+    lastPops = '';
     later();
+    popsLater();
 }
 
 function unhook() {
@@ -71,6 +134,11 @@ function unhook() {
     sigs = [];
     for (const w of [...winSigs.keys()]) unwatchWindow(w);
     if (timer) { GLib.source_remove(timer); timer = 0; }
+    if (popTimer) { GLib.source_remove(popTimer); popTimer = 0; }
+    if (popLate) { GLib.source_remove(popLate); popLate = 0; }
+    for (const [proto, name, orig] of saved.reverse()) proto[name] = orig;
+    saved = [];
+    openMenus.clear();
 }
 
 function start() {

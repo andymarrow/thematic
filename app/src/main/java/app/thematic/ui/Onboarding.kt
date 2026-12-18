@@ -111,9 +111,12 @@ fun Onboarding(onDone: () -> Unit) {
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            repeat(4) { i ->
-                val w by androidx.compose.animation.core.animateDpAsState(if (i == page) 22.dp else 8.dp, spring(dampingRatio = 0.6f), label = "dot")
-                Box(Modifier.size(w, 8.dp).clip(Shapes.pill).background(if (i <= page) Ink.ink else if (Ink.hard) Ink.faint else Ink.line))
+            // one dot for each page this device shows (a computer skips the phone's own)
+            val steps = if (IS_PC) listOf(0, 1) else if (IS_DESKTOP) listOf(0, 1, 3) else listOf(0, 1, 2, 3)
+            val at = steps.indexOf(page).coerceAtLeast(0)
+            for (i in steps.indices) {
+                val w by androidx.compose.animation.core.animateDpAsState(if (i == at) 22.dp else 8.dp, spring(dampingRatio = 0.6f), label = "dot")
+                Box(Modifier.size(w, 8.dp).clip(Shapes.pill).background(if (i <= at) Ink.ink else if (Ink.hard) Ink.faint else Ink.line))
             }
         }
     }
@@ -159,8 +162,9 @@ private fun Welcome(next: () -> Unit) {
                     drawRoundRect(if (Ink.hard) Ink.ink else Ink.line, androidx.compose.ui.geometry.Offset(0f, size.height - 6f * density), Size(size.width, 6f * density), CornerRadius(3f * density))
                 },
             )
-            Text("psst… grab one and fling it", style = Type.small, color = Ink.soft, modifier = Modifier.align(Alignment.TopEnd).padding(end = 24.dp))
         }
+        // under the playground, where no floof can climb over it
+        Text("psst… grab one and fling it", style = Type.small, color = Ink.soft, modifier = Modifier.align(Alignment.End).padding(top = 8.dp, end = 24.dp))
         ToyButton("Let's set it up", Modifier.fillMaxWidth().padding(18.dp), leading = "🐾", onClick = next)
     }
 }

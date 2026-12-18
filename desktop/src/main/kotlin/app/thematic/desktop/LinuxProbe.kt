@@ -205,14 +205,16 @@ class LinuxProbe {
         val top = topPx / k
         val bottom = bottomBox?.let { Box(max(it[0], sl) / k, it[1] / k, min(it[2], sr) / k, it[3] / k) }?.takeIf { it.w > 40f }
         // no bar along the top (a panel along the bottom, or none at all): nothing up there to hang from; the floofs
-        // sit on the panel, or on the screen's bottom edge
-        val below = top <= 0f
+        // sit on the panel, or on the screen's bottom edge. The same on GNOME until its helper runs: a window filling
+        // the screen there has its buttons right under the bar, where the floofs would hang, and Floofs can't see it
+        val blind = LinuxHelpers.blind
+        val below = top <= 0f || blind
 
         if (now - battAt > 20_000) { battAt = now; batt = battery() }
         if (now - netAt > 5_000) { netAt = now; online = online() }
 
         val items = ArrayList<MenuItem>()
-        if (top > 0f) {
+        if (top > 0f && !blind) {
             val h = top
             // a bar this thin has no room to nap on (a floof there would lose its ears off the top of the screen):
             // the floofs who live by its clock, Wi-Fi and battery hang under them instead

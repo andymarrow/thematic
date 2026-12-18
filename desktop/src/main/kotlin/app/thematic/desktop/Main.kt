@@ -446,7 +446,7 @@ fun ApplicationScope.FloofsApp() {
         Floofs.windowOpen.value = false
         // Windows: the first time, say where Floofs went (it's still out on the desktop)
         if (isWindows) WinTray.firstClose()
-        if (isLinux) LinuxDesk.firstClose()
+        if (isLinux) { LinuxDesk.firstClose(); LinuxDesk.closed() }
     })
 }
 
@@ -473,6 +473,7 @@ private fun AppWindow(onClose: () -> Unit) {
             window.minimumSize = java.awt.Dimension((860 * z).toInt().coerceAtMost(d.box.w.toInt()), (600 * z).toInt().coerceAtMost(d.box.h.toInt()))
             if (isMac) AppKit.activate()
             window.toFront()
+            if (isLinux) { delay(1500); LinuxDesk.drawnBy(window.renderApi) }
         }
         if (isWindows) {
             // Windows keeps its own title bar (so Snap and the edges work as people expect), painted in the den's

@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        desktop: [xfce, cinnamon, plain]
+        desktop: [xfce, cinnamon, plain, xfce-late]
     steps:
       - uses: actions/checkout@v4
 
@@ -105,11 +105,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           case "${{ matrix.desktop }}" in
-            xfce) extra="xfwm4 xfce4-panel" ;;
+            xfce|xfce-late) extra="xfwm4 xfce4-panel" ;;
             cinnamon) extra="cinnamon" ;;
             plain) extra="openbox tint2" ;;
           esac
-          sudo apt-get install -y -qq --no-install-recommends xvfb dbus-x11 x11-utils x11-xserver-utils xdotool wmctrl xterm imagemagick bc i3lock $extra
+          sudo apt-get install -y -qq --no-install-recommends xvfb dbus-x11 x11-utils x11-xserver-utils xdotool wmctrl xterm imagemagick bc i3lock python3-xlib $extra
 
       - name: Install Floofs (the .deb)
         run: |

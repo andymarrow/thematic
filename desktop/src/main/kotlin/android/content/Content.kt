@@ -184,6 +184,8 @@ class Prefs private constructor(private val file: File) : SharedPreferences {
         private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "prefs").also { it.isDaemon = true } }
         private val open = ConcurrentHashMap<String, Prefs>()
         fun of(name: String): Prefs = open.getOrPut(name) { Prefs(File(Dirs.prefs, "$name.json")) }
+        /** Waits (at most [ms]) for what's being saved to be written. */
+        fun settle(ms: Long) { runCatching { writer.submit {}.get(ms, java.util.concurrent.TimeUnit.MILLISECONDS) } }
     }
 }
 

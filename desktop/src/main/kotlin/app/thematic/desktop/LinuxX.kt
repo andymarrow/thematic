@@ -75,6 +75,7 @@ internal interface Xlib : Library {
     ): Int
     fun XTranslateCoordinates(d: Pointer, src: NativeLong, dst: NativeLong, sx: Int, sy: Int, dx: IntByReference, dy: IntByReference, child: NativeLongByReference): Int
     fun XSetErrorHandler(h: XErrors.Handler?): Pointer?
+    fun XSetIOErrorHandler(h: XErrors.Gone?): Pointer?
     fun XConfigureWindow(d: Pointer, w: NativeLong, mask: Int, changes: Pointer): Int
     fun XChangeWindowAttributes(d: Pointer, w: NativeLong, mask: NativeLong, attrs: Pointer): Int
     fun XQueryTree(d: Pointer, w: NativeLong, root: NativeLongByReference, parent: NativeLongByReference, children: PointerByReference, n: IntByReference): Int
@@ -100,8 +101,15 @@ internal interface Xss : Library {
     fun XScreenSaverQueryInfo(d: Pointer, w: NativeLong, info: Pointer): Int
 }
 
+/** The C library: to end the program at once when the screen itself has gone, and to give back freed memory. */
+internal interface LibC : Library {
+    fun _exit(code: Int)
+    fun malloc_trim(pad: NativeLong): Int
+}
+
 internal object X {
     val lib: Xlib by lazy { Native.load("libX11.so.6", Xlib::class.java) }
+    val c: LibC by lazy { Native.load("c", LibC::class.java) }
     val ext: Xext? by lazy { runCatching { Native.load("libXext.so.6", Xext::class.java) }.getOrNull() }
     val randr: Xrandr? by lazy { runCatching { Native.load("libXrandr.so.2", Xrandr::class.java) }.getOrNull() }
     val ss: Xss? by lazy { runCatching { Native.load("libXss.so.1", Xss::class.java) }.getOrNull() }
@@ -201,6 +209,36 @@ internal object XErrors {
             installed = true
             before = X.lib.XSetErrorHandler(handler)?.let { Function.getFunction(it) }
         }
+        guard()
+    }
+
+    interface Gone : Callback { fun invoke(d: Pointer): Int }
+
+    private val ending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The screen itself went away (logging out, the desktop's X server ending): every connection notices at once,
+     * each on its own thread, and X's own way out (exit() from all of them together) crashes and leaves a crash
+     * file in the home folder. The first to notice writes down what was being saved and ends Floofs at once;
+     * the others wait here for that.
+     */
+    private val gone = object : Gone {
+        override fun invoke(d: Pointer): Int {
+            if (ending.compareAndSet(false, true)) {
+                runCatching { Log.w("the screen went away: Floofs closes") }
+                runCatching { android.content.Prefs.settle(800) }
+                X.c._exit(0)
+            }
+            while (true) runCatching { Thread.sleep(60_000) }
+        }
+    }
+    @Volatile private var guarded = false
+
+    /** Floofs' own way out when the screen goes (for every connection, Java's own windows' too). */
+    @Synchronized fun guard() {
+        if (!realLinux) return
+        // Java sets its own when it starts its windows (it returns, and X then calls exit()): this one goes over it
+        runCatching { X.c; X.lib.XSetIOErrorHandler(gone) }.onSuccess { if (!guarded) { guarded = true; Log.w("x: ready for the screen going away") } }
     }
 
     fun drop(d: Pointer) { ours -= Pointer.nativeValue(d) }
