@@ -120,6 +120,11 @@ object LinuxHelpers {
         // already known to this session (installed before this log in): start it now
         run("gnome-extensions", "enable", UUID)
         Log.w("gnome: helper ${if (changed) "put in place" else "in place"} for GNOME $ver; ${if (latest == null) "waiting for it" else "running"}")
+        // the first time: GNOME starts the helper only at the next log in, so say once that more is coming
+        if (latest == null) {
+            Thread.sleep(8000)
+            if (latest == null && MacPrefs.once("gnome_note")) LinuxDesk.notify("Floofs", "Your floofs will find all your windows after you next log in.")
+        }
     }
 
     private fun run(vararg cmd: String): String? = runCatching {

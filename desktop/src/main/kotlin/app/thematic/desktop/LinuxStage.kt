@@ -247,10 +247,14 @@ object LinuxStage {
         var image: Pointer? = null
         var surface: Surface? = null
         var capW = 0; var capH = 0
-        var shown = false
+        // set on the windows' thread, read on the app's
+        @Volatile var shown = false
         var key = -1
         // where it is and how big, in screen pixels (as last told to X)
-        var x = Int.MIN_VALUE; var y = Int.MIN_VALUE; var w = 0; var h = 0
+        @Volatile var x = Int.MIN_VALUE
+        @Volatile var y = Int.MIN_VALUE
+        @Volatile var w = 0
+        @Volatile var h = 0
         var inputKey = 0
         var boundKey = 0
         /** When its pixels were last painted (System.nanoTime). */
@@ -278,7 +282,8 @@ object LinuxStage {
         }
     }
 
-    private val slots = ArrayList<Slot>()
+    // added to on the app's thread, read on the windows' thread too (stepping back in front)
+    private val slots = java.util.concurrent.CopyOnWriteArrayList<Slot>()
 
     private fun newSlot(): Slot? = onThread { c ->
         val x = X.lib
