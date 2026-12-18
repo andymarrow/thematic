@@ -8,7 +8,7 @@ const Tooltips = imports.ui.tooltips;
 const Main = imports.ui.main;
 
 const FLOOFS = 'app.thematic.floofs';
-let watchId = 0, present = false, timer = 0, last = '';
+let watchId = 0, present = false, timer = 0, until = 0, last = '';
 let open = new Set();
 let saved = [];
 let binSigs = [];
@@ -22,10 +22,17 @@ function banner() {
 }
 
 function later() {
-    if (timer) return;
-    // once now, once the menu has finished opening and found its place
     send();
-    timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => { timer = 0; send(); return GLib.SOURCE_REMOVE; });
+    // a menu or banner only gets its place on screen a frame or two after it opens, and then slides or grows:
+    // look again every frame until nothing has happened for a moment (only what changed is sent)
+    until = GLib.get_monotonic_time() + 400000;
+    if (timer) return;
+    timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => {
+        send();
+        if (GLib.get_monotonic_time() < until) return GLib.SOURCE_CONTINUE;
+        timer = 0;
+        return GLib.SOURCE_REMOVE;
+    });
 }
 
 function send() {

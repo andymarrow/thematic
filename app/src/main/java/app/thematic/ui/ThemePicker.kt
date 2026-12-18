@@ -88,7 +88,7 @@ fun ThemePickerPage(next: () -> Unit) {
             SpacerH(4.dp)
             Text(hd("Pick your vibe"), style = Type.hero, color = Ink.ink)
             SpacerH(8.dp)
-            Text("How should the app look? The characters are the same in all of them. Change it any time in My squad.", style = Type.body, color = Ink.soft)
+            Text("How should the app look? The characters are the same in all of them. Change it any time in Settings.", style = Type.body, color = Ink.soft)
         }
         SpacerH(18.dp)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {

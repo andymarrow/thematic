@@ -280,8 +280,29 @@ object LinuxDesk {
         return "\"" + inner.replace("\\", "\\\\") + "\""
     }
 
+    /**
+     * The one-file download's path for an Exec line without quotes: as it is, or a link to it in Floofs' own folder
+     * when its name has a space (a browser's second download is "Floofs (1).AppImage"): the simplest link openers
+     * can't run a quoted Exec, and the paid "unlocked" link would go nowhere.
+     */
+    fun plainPath(image: String): String {
+        if (execPath(image) == image) return image
+        return runCatching {
+            val link = File(dataHome(), "floofs/Floofs.AppImage")
+            if (execPath(link.absolutePath) != link.absolutePath) return image
+            link.parentFile.mkdirs()
+            val at = link.toPath()
+            val to = java.nio.file.Paths.get(image)
+            if (!(java.nio.file.Files.isSymbolicLink(at) && java.nio.file.Files.readSymbolicLink(at) == to)) {
+                java.nio.file.Files.deleteIfExists(at)
+                java.nio.file.Files.createSymbolicLink(at, to)
+            }
+            link.absolutePath
+        }.getOrDefault(image)
+    }
+
     private fun links() {
-        val image = System.getenv("APPIMAGE")?.takeIf { it.endsWith(".AppImage", ignoreCase = true) || File(it).isFile } ?: return
+        val image = System.getenv("APPIMAGE")?.takeIf { it.endsWith(".AppImage", ignoreCase = true) || File(it).isFile }?.let { plainPath(it) } ?: return
         val apps = File(dataHome(), "applications").also { it.mkdirs() }
         val entry = File(apps, "app.thematic.floofs.desktop")
         val icon = iconFile()?.absolutePath ?: "app.thematic.floofs"
@@ -316,7 +337,7 @@ object LinuxDesk {
     @Volatile var quit: () -> Unit = { untray(); LinuxHelpers.stop(); kotlin.system.exitProcess(0) }
 
     /** Where Floofs is started from, for opening at log in: the one-file download, or the installed app. */
-    fun launcher(): String? = System.getenv("APPIMAGE")?.takeIf { File(it).isFile }
+    fun launcher(): String? = System.getenv("APPIMAGE")?.takeIf { File(it).isFile }?.let { plainPath(it) }
         ?: ProcessHandle.current().info().command().orElse(null)?.takeIf { !it.endsWith("/java") && File(it).canExecute() }
 
     private fun run(vararg cmd: String) {

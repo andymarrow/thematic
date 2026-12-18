@@ -143,7 +143,10 @@ jobs:
         if: always()
         with:
           name: mac-screens-${{ matrix.chip }}
-          path: desktop/build/screens
+          # (with each test's own printout, for when one fails here and nowhere else)
+          path: |
+            desktop/build/screens
+            desktop/build/test-results/test
           retention-days: 7
 
   # One installer for every Mac. Opening it needs no Terminal: macOS asks once (System Settings, Privacy &
