@@ -33,6 +33,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -281,7 +283,11 @@ fun EngineView(
         var turnOver = -LONG_AGO
         var touchedAt = -LONG_AGO
         var seenTouches = touches.intValue
+        var pause = 0L
         while (true) {
+            // drawn without the graphics card's help, every frame costs the whole window: wait for the next step
+            // rather than asking for every frame in between
+            if (pause > 0L) { PreviewClock.awaitBeat(); pause = 0L }
             if (rest) {
                 if (touches.intValue != seenTouches) { seenTouches = touches.intValue; touchedAt = now }
                 val mine = Spotlight.lit.intValue == turn
@@ -309,8 +315,12 @@ fun EngineView(
                 PreviewClock.frame(n)
                 val dragging = engine.pets.any { it.mode == app.thematic.engine.Mode.DRAG }
                 // carried in a finger: this one keeps up with it; the rest go at the shared, capped beat
+                // (drawn on the processor, at most 15 steps a second: each costs the whole window)
                 val fps = if (dragging) 60 else PreviewClock.rate(n, if (engine.isBusy()) maxFps else minOf(maxFps, idleFps))
+                    .let { if (PreviewClock.spare) minOf(it, 15) else it }
                 val slot = PreviewClock.slot(n, fps)
+                // (every scene waits for the same next beat, so the window draws them all in one frame)
+                if (PreviewClock.spare && !dragging) pause = 1L
                 if (slot != lastSlot) {
                     lastSlot = slot
                     engine.step(((n - last) / 1e9f).coerceIn(0f, 0.25f))
@@ -386,12 +396,40 @@ fun EngineView(
         }
     }
     // its own layer, clipped: a redraw touches only this rectangle and nothing is painted outside it
+    val held = remember { Held() }
     Canvas(m.graphicsLayer { clip = true }) {
-        @Suppress("UNUSED_VARIABLE") val t = tick.longValue // redraw every step
-        background()
-        drawIntoCanvas { engine.draw(it.asAndroid()) }
-        foreground()
+        val t = tick.longValue // redraw every step
+        if (PreviewClock.spare && size.width >= 1f && size.height >= 1f) {
+            // drawn on the processor, the whole window is drawn again for every frame: the scene is drawn once per
+            // step into a picture of its own, and the frames in between only copy that
+            val w = size.width.toInt(); val h = size.height.toInt()
+            var b = held.picture
+            if (b == null || b.width != w || b.height != h) { b = androidx.compose.ui.graphics.ImageBitmap(w, h); held.picture = b; held.tick = Long.MIN_VALUE }
+            if (held.tick != t || held.background !== background || held.foreground !== foreground) {
+                held.tick = t; held.background = background; held.foreground = foreground
+                val c = androidx.compose.ui.graphics.Canvas(b)
+                c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), androidx.compose.ui.graphics.Paint().apply { blendMode = androidx.compose.ui.graphics.BlendMode.Clear })
+                androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, c, size) {
+                    background()
+                    drawIntoCanvas { engine.draw(it.asAndroid()) }
+                    foreground()
+                }
+            }
+            drawImage(b)
+        } else {
+            background()
+            drawIntoCanvas { engine.draw(it.asAndroid()) }
+            foreground()
+        }
     }
+}
+
+/** A scene's last picture (see [PreviewClock.spare]) and what it was drawn from. */
+private class Held {
+    var picture: androidx.compose.ui.graphics.ImageBitmap? = null
+    var tick = Long.MIN_VALUE
+    var background: (DrawScope.() -> Unit)? = null
+    var foreground: (DrawScope.() -> Unit)? = null
 }
 
 private const val HOLD_TO_PICK_MS = 250L
@@ -486,6 +524,40 @@ fun SwitchGlyph(on: Boolean, modifier: Modifier = Modifier) {
  * of a repaint while the rest moves.
  */
 object PreviewClock {
+    /**
+     * A computer drawing its windows without the graphics card's help (many virtual machines, older laptops): the
+     * little scenes ask for a frame only when they step, not on every frame in between.
+     */
+    @Volatile var spare = false
+
+    private val beats = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    private var ticker: kotlinx.coroutines.Job? = null
+    @Volatile private var tickedAt = 0L
+
+    /**
+     * Waits for the next shared beat (15 a second): every scene waiting wakes on the same one, so the window draws
+     * them all in one frame.
+     */
+    suspend fun awaitBeat() {
+        val seen = beats.value
+        // (the beat runs on the scenes' own thread, while any scene waits for it; one that stopped, with the
+        // window it started from, is replaced)
+        if (ticker?.isActive != true || System.nanoTime() - tickedAt > 500_000_000L) {
+            ticker?.cancel()
+            tickedAt = System.nanoTime()
+            ticker = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext().minusKey(kotlinx.coroutines.Job)).launch {
+                var quiet = 0
+                while (quiet < 30) {
+                    delay(66L)
+                    tickedAt = System.nanoTime()
+                    if (beats.subscriptionCount.value == 0) quiet++ else quiet = 0
+                    beats.value = beats.value + 1
+                }
+            }
+        }
+        beats.first { it != seen }
+    }
+
     /** 60, 30 or 15: rates that divide each other, so slower views step on frames the faster ones use. */
     fun snap(fps: Int) = when { fps >= 45 -> 60; fps >= 20 -> 30; else -> 15 }
     /** Which beat a frame falls in; slots of every rate are whole multiples of one 60 Hz beat. */

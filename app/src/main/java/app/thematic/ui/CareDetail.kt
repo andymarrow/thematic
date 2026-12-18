@@ -509,8 +509,9 @@ private fun DrawScope.foam(foam: List<Offset>, a: Float, density: Float) {
 @Composable
 private fun Bubble(c: CareState, say: Pair<Need?, String>?, modifier: Modifier) {
     val (need, text) = say ?: c.wish()
-    val bob = rememberInfiniteTransition(label = "bob")
-    val y by bob.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bobY")
+    // (drawn on the processor, endless little motions cost the whole window every frame: they hold still)
+    val y = if (PreviewClock.spare) 0.5f else rememberInfiniteTransition(label = "bob")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bobY").value
     AnimatedContent(text, modifier.offset(y = (y * 3f).dp), transitionSpec = { (scaleIn(initialScale = 0.8f) + fadeIn()) togetherWith fadeOut() }, label = "wish") { t ->
         Column {
             Row(
@@ -594,9 +595,12 @@ private fun Gauges(c: CareState, mode: Need, onPick: (Need) -> Unit) {
 private fun Gauge(n: Need, value: Float, word: String, selected: Boolean, low: Boolean, onClick: () -> Unit) {
     val hue = n.color()
     val level by animateFloatAsState((value / 100f).coerceIn(0f, 1f), spring(dampingRatio = 0.75f, stiffness = 120f), label = "lvl")
-    val wave = rememberInfiniteTransition(label = "wave")
-    val ph by wave.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "ph")
-    val pulse by wave.animateFloat(1f, if (low) 1.06f else 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
+    var ph = 0f; var pulse = 1f
+    if (!PreviewClock.spare) {
+        val wave = rememberInfiniteTransition(label = "wave")
+        ph = wave.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "ph").value
+        pulse = wave.animateFloat(1f, if (low) 1.06f else 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse").value
+    }
     val ring by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.6f), label = "ring")
     val circle = Themes.current.pillRound
     Column(Modifier.width(80.dp).squishy(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {

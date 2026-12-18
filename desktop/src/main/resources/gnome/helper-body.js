@@ -2,12 +2,14 @@
 // apps' windows by itself; the Shell can. While Floofs is running, this sends it where the windows are, front to back,
 // which one is in front and whether it fills the screen: boxes only, never titles or contents. When Floofs isn't
 // running it does nothing at all.
-// GNOME draws its own notification banners, menus and overview over the screen too; while one is up it sends where,
-// so the floofs there step aside until it's gone.
+// GNOME keeps the floofs above every app window and menu, and draws its own banners, menus and overview there too:
+// while one of those or an app's menu or tooltip is up, it sends where, so the floofs there step aside until it's gone.
 const FLOOFS = 'app.thematic.floofs';
 let watchId = 0, timer = 0, last = '', present = false;
 let sigs = [], winSigs = new Map();
 let popTimer = 0, popLate = 0, lastPops = '', openMenus = new Set(), saved = [];
+const popupKinds = [Meta.WindowType.MENU, Meta.WindowType.DROPDOWN_MENU, Meta.WindowType.POPUP_MENU, Meta.WindowType.COMBO,
+    Meta.WindowType.TOOLTIP, Meta.WindowType.NOTIFICATION];
 
 function later() {
     if (timer) return;
@@ -67,6 +69,15 @@ function sendPopups() {
         if (bin) for (const c of bin.get_children()) { const r = rectOf(c); if (r) out.push(r); }
     } catch (e) {}
     for (const a of openMenus) { try { const r = rectOf(a); if (r) out.push(r); } catch (e) {} }
+    // the apps' own menus, lists and tooltips (X programs' are X windows: Floofs sees those itself)
+    for (const actor of global.get_window_actors()) {
+        try {
+            const w = actor.meta_window;
+            if (!w || w.is_override_redirect() || !popupKinds.includes(w.get_window_type()) || !actor.visible) continue;
+            const r = w.get_frame_rect();
+            if (r.width > 0 && r.height > 0) out.push([r.x, r.y, r.x + r.width, r.y + r.height]);
+        } catch (e) {}
+    }
     const json = JSON.stringify({ popups: out, screen: { w: global.stage.width, h: global.stage.height } });
     if (json === lastPops) return;
     lastPops = json;
@@ -89,7 +100,9 @@ function watchWindow(w) {
     if (!w || winSigs.has(w)) return;
     const ids = ['position-changed', 'size-changed', 'notify::minimized', 'notify::fullscreen', 'workspace-changed']
         .map(s => { try { return w.connect(s, later); } catch (e) { return 0; } }).filter(id => id);
-    ids.push(w.connect('unmanaged', () => { unwatchWindow(w); later(); }));
+    ids.push(w.connect('unmanaged', () => { unwatchWindow(w); later(); popsLater(); }));
+    if (popupKinds.includes(w.get_window_type())) for (const s of ['position-changed', 'size-changed', 'shown'])
+        try { ids.push(w.connect(s, popsLater)); } catch (e) {}
     winSigs.set(w, ids);
 }
 
@@ -101,7 +114,7 @@ function unwatchWindow(w) {
 
 function hook() {
     const d = global.display, wm = global.workspace_manager;
-    sigs.push([d, d.connect('window-created', (_d, w) => { watchWindow(w); later(); })]);
+    sigs.push([d, d.connect('window-created', (_d, w) => { watchWindow(w); later(); popsLater(); })]);
     sigs.push([d, d.connect('restacked', later)]);
     sigs.push([d, d.connect('notify::focus-window', later)]);
     sigs.push([d, d.connect('in-fullscreen-changed', later)]);

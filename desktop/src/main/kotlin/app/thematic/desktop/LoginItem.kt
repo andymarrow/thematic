@@ -51,7 +51,7 @@ object LoginItem {
                 Type=Application
                 Name=Floofs
                 Comment=Tiny animals that live on your desktop
-                Exec="${exe.replace("\"", "\\\"")}" --login
+                Exec=${LinuxDesk.execPath(exe)} --login
                 TryExec=$exe
                 Icon=app.thematic.floofs
                 Terminal=false

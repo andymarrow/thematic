@@ -370,7 +370,11 @@ internal fun WardrobeCard(s: Settings) {
 internal fun Snowfall(modifier: Modifier) {
     val t = androidx.compose.runtime.produceState(0f) {
         val start = androidx.compose.runtime.withFrameNanos { it }
-        while (true) androidx.compose.runtime.withFrameNanos { value = (it - start) / 1e9f }
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { value = (it - start) / 1e9f }
+            // (drawn on the processor: on the scenes' shared beat)
+            if (PreviewClock.spare) PreviewClock.awaitBeat()
+        }
     }
     androidx.compose.foundation.Canvas(modifier) {
         val n = 26

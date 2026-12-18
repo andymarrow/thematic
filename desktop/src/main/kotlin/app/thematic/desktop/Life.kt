@@ -290,13 +290,19 @@ class Life(
      */
     fun petDrawnAt(x: Float, y: Float): Pet? {
         val r = android.graphics.RectF()
+        // (a little past each one's outline: antler tips and hats reach beyond it)
+        val m = 10f * world.dp
+        var best: Pet? = null; var bestD = Float.MAX_VALUE
         for (i in engine.pets.indices.reversed()) {
             val p = engine.pets[i]
             if (p.mode == Mode.HIDDEN || p.vis < 0.5f) continue
             engine.visualBounds(p, r)
-            if (r.contains(x, y)) return p
+            val dx = maxOf(r.left - x, 0f, x - r.right); val dy = maxOf(r.top - y, 0f, y - r.bottom)
+            val d = dx * dx + dy * dy
+            if (d == 0f) return p
+            if (dx <= m && dy <= m && d < bestD) { best = p; bestD = d }
         }
-        return null
+        return best
     }
     fun pickUp(p: Pet, x: Float, y: Float) = engine.pickUp(p, x, y)
     fun dragTo(p: Pet, x: Float, y: Float) = engine.dragTo(p, x, y)

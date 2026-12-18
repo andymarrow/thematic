@@ -4,9 +4,12 @@
 var floofsSent = "";
 var floofsPopsSent = "";
 
-// Plasma's own notifications, menus, tooltips and on-screen messages: while one is up, the floofs under it step aside
+// Plasma's own notifications, menus, tooltips and on-screen messages, and the apps' menus and lists: while one is up,
+// the floofs under it step aside (never the floofs' own windows, nor something being dragged)
 function floofsPopup(w) {
-    return !!(w.notification || w.criticalNotification || w.onScreenDisplay || w.tooltip || w.popupMenu || w.dropdownMenu || w.comboBox);
+    if (w.dndIcon || String(w.resourceClass || "").toLowerCase() === "floofs") return false;
+    return !!(w.popupWindow || w.notification || w.criticalNotification || w.onScreenDisplay || w.tooltip || w.popupMenu ||
+        w.dropdownMenu || w.comboBox);
 }
 
 function floofsWindows() {

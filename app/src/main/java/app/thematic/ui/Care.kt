@@ -281,8 +281,9 @@ private fun Nudge(m: Member, s: CareState, n: Need, onClick: () -> Unit) {
         Need.FIT -> "${m.name} is feeling round"
     }
     val action = when (n) { Need.FOOD -> "Feed"; Need.CLEAN -> "Bathe"; Need.FUN -> "Play"; Need.FIT -> "Work out" }
-    val wiggle = rememberInfiniteTransition(label = "nudge")
-    val r by wiggle.animateFloat(-6f, 6f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "rot")
+    // (drawn on the processor, endless little motions cost the whole window every frame: they hold still)
+    val r = if (PreviewClock.spare) 0f else rememberInfiniteTransition(label = "nudge")
+        .animateFloat(-6f, 6f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "rot").value
     Row(
         Modifier.fillMaxWidth().themedEdge(shape).clip(shape)
             .background(if (Ink.hard) lerp(Ink.cream, hue, 0.35f) else hue.copy(alpha = if (Ink.dark) 0.18f else 0.22f))
@@ -376,8 +377,8 @@ private fun StreakCard(p: app.thematic.core.Progress) {
 
 @Composable
 private fun Flame(lit: Boolean, modifier: Modifier) {
-    val t = rememberInfiniteTransition(label = "flame")
-    val s by t.animateFloat(0.94f, 1.06f, infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "fs")
+    val s = if (PreviewClock.spare) 1f else rememberInfiniteTransition(label = "flame")
+        .animateFloat(0.94f, 1.06f, infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "fs").value
     Box(modifier.clip(CircleShape).background(Ink.onStrong.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
         Text("🔥", fontSize = 30.sp, modifier = Modifier.scale(if (lit) s else 0.9f).graphicsLayer { alpha = if (lit) 1f else 0.45f })
     }

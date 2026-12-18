@@ -204,6 +204,8 @@ object LinuxDesk {
      * keeps tens of megabytes that never come back.
      */
     fun drawnBy(api: org.jetbrains.skiko.GraphicsApi) {
+        // (drawn on the processor, the little scenes in the window step only as often as they need to)
+        app.thematic.ui.PreviewClock.spare = api != org.jetbrains.skiko.GraphicsApi.OPENGL
         if (api == org.jetbrains.skiko.GraphicsApi.OPENGL || System.getProperty("skiko.renderApi") != null) return
         System.setProperty("skiko.renderApi", api.name)
         Log.w("window drawn by $api: the next ones too")
@@ -267,6 +269,17 @@ object LinuxDesk {
      * app would be. Moved somewhere else, it says where it is now the next time it runs. The packages (.deb, .rpm)
      * do this when they're installed.
      */
+    /**
+     * A program's path for a menu entry's Exec line: as it is, or quoted when it has a space or another character
+     * the line treats specially (a plain path keeps working with the simplest link openers, which don't unquote).
+     */
+    fun execPath(path: String): String {
+        if (path.none { it in " \t\n\"'\\><~|&;$*?#()`" }) return path
+        val inner = path.replace("\\", "\\\\").replace("\"", "\\\"").replace("`", "\\`").replace("$", "\\$")
+        // (the entry's own escaping doubles every backslash once more)
+        return "\"" + inner.replace("\\", "\\\\") + "\""
+    }
+
     private fun links() {
         val image = System.getenv("APPIMAGE")?.takeIf { it.endsWith(".AppImage", ignoreCase = true) || File(it).isFile } ?: return
         val apps = File(dataHome(), "applications").also { it.mkdirs() }
@@ -277,7 +290,7 @@ object LinuxDesk {
             Type=Application
             Name=Floofs
             Comment=Tiny animals that live on your desktop
-            Exec="${image.replace("\"", "\\\"")}" %u
+            Exec=${execPath(image)} %u
             Icon=$icon
             Terminal=false
             Categories=Game;Amusement;
