@@ -450,8 +450,10 @@ fun ApplicationScope.FloofsApp() {
 @Composable
 private fun AppWindow(onClose: () -> Unit) {
     val d = Floofs.display
-    val w = minOf(1300f, d.box.w - 100f)
-    val h = minOf(900f, d.box.h - d.top - d.bottom - 40f)
+    // Linux: Java counts in whole steps of the desktop's scale; the window is as big as the scale asks
+    val z = remember { if (isLinux) linuxZoom(d.scale) else 1f }
+    val w = minOf(1300f * z, d.box.w - 100f)
+    val h = minOf(900f * z, d.box.h - d.top - d.bottom - 40f)
     val state = rememberWindowState(
         position = WindowPosition((d.box.l + (d.box.w - w) / 2f).dp, (d.box.t + d.top + (d.box.h - d.top - d.bottom - h) / 2f).dp),
         size = DpSize(w.dp, h.dp),
@@ -464,7 +466,7 @@ private fun AppWindow(onClose: () -> Unit) {
                 window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
                 window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
             }
-            window.minimumSize = java.awt.Dimension(860, 600)
+            window.minimumSize = java.awt.Dimension((860 * z).toInt().coerceAtMost(d.box.w.toInt()), (600 * z).toInt().coerceAtMost(d.box.h.toInt()))
             if (isMac) AppKit.activate()
             window.toFront()
         }

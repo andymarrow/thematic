@@ -106,8 +106,9 @@ class LinuxProbe {
                 if (g[2] < 8 || g[3] < 8 || r <= ml || l >= mr || b <= mt || t >= mb) continue
                 when {
                     g[2] >= g[3] * 2 && t <= mt + 2 && b < mt + mon[3] / 4 -> topPx = max(topPx, b - mt)
+                    // along the bottom: the widest one (a panel across the screen, rather than a small dock over it)
                     g[2] >= g[3] * 2 && b >= mb - 2 && t > mb - mon[3] / 4 ->
-                        bottomBox = bottomBox?.let { o -> intArrayOf(min(o[0], l), min(o[1], t), max(o[2], r), mb) } ?: intArrayOf(l, t, r, mb)
+                        if (bottomBox.let { o -> o == null || r - l > o[2] - o[0] }) bottomBox = intArrayOf(l, t, r, mb)
                     g[3] >= g[2] * 2 && l <= ml + 2 && r < ml + mon[2] / 4 -> leftPx = max(leftPx, r - ml)
                     g[3] >= g[2] * 2 && r >= mr - 2 && l > mr - mon[2] / 4 -> rightPx = max(rightPx, mr - l)
                 }
@@ -127,7 +128,8 @@ class LinuxProbe {
             if (r - l < 40 || b - t < 40) continue
             if (id == active) {
                 frontApp = info.cls.ifBlank { null }
-                fullScreen = full in state || (l <= ml && t <= mt && r >= mr && b >= mb)
+                // a window that says it fills the screen, or one that covers it with no frame (a game, a film)
+                fullScreen = full in state || (l <= ml && t <= mt && r >= mr && b >= mb && (fe == null || fe.all { it == 0L }))
             }
             // where its button is on the panel (panels that say so: Xfce, MATE, KDE on X11, Cinnamon)
             c.longs(w, "_NET_WM_ICON_GEOMETRY", 4)?.takeIf { it.size == 4 && it[2] > 4 && it[3] > 4 }?.let { ig ->
