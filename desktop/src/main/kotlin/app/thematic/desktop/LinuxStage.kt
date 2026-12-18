@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -110,6 +111,8 @@ object LinuxStage {
     /** The compositor came or went: every window is painted again in the new way. */
     @Volatile private var repaintAll = false
     private var cmAt = 0L
+    /** The window that owns the compositor's selection (0: none; -1: not looked yet). */
+    private var cmOwner = -1L
     private var screenW = 0
     private var screenH = 0
     /** A locked screen (or a screen saver) is up: the floofs hide until it's gone. */
@@ -303,23 +306,29 @@ object LinuxStage {
         val now = System.currentTimeMillis()
         if (now - cmAt < 2000) return
         cmAt = now
-        val cmp = c.composited()
-        if (cmp == composited) return
-        composited = cmp
-        val a = Memory(X.ATTR_SIZE).also { it.clear() }
+        // who blends the screen, not just whether anyone does: a compositor that restarts quickly (a desktop
+        // replacing itself, a setting turned off and on) is a new one too
+        val owner = c.compositor()
+        if (owner == cmOwner) return
+        val was = cmOwner
+        cmOwner = owner
+        composited = owner != 0L
+        if (was == -1L) return
+        // a compositor that starts finds the windows already there on its own terms, and some never draw them
+        // (Xfce's); new windows are what every compositor knows to draw: the floofs move into fresh ones
+        val x = X.lib
         for (sl in slots) {
-            if (cmp) {
-                a.setLong(X.ATTR_BACK_PIXEL, 0)
-                X.lib.XChangeWindowAttributes(c.d, sl.xid, NativeLong(X.CWBackPixel), a)
-                if (shapes) X.ext!!.XShapeCombineMask(c.d, sl.xid, X.ShapeBounding, 0, 0, NativeLong(0), X.ShapeSet)
-            } else {
-                a.setLong(X.ATTR_BACK_PIXMAP, 0)
-                X.lib.XChangeWindowAttributes(c.d, sl.xid, NativeLong(X.CWBackPixmap), a)
-            }
-            sl.boundKey = 0
+            val nw = window(c) ?: continue
+            val old = sl.xid
+            sl.xid = nw
+            x.XDestroyWindow(c.d, old)
+            ours -= old.toLong()
+            if (grip == old.toLong()) grip = nw.toLong()
+            sl.shown = false; sl.x = Int.MIN_VALUE; sl.y = Int.MIN_VALUE; sl.w = 0; sl.h = 0
+            sl.inputKey = 0; sl.boundKey = 0; sl.behind = 0L
         }
         repaintAll = true
-        Log.w("the screen ${if (cmp) "blends windows now" else "stopped blending windows"}: floofs painted the new way")
+        Log.w("the screen ${if (composited) "blends windows now" else "stopped blending windows"}: floofs painted the new way")
     }
 
     /** Runs [f] on the windows' thread and waits for it (at most a moment). */
@@ -348,7 +357,7 @@ object LinuxStage {
 
     // ---------------------------------------------------------------- one window and its pixels
 
-    private class Slot(val xid: NativeLong) {
+    private class Slot(@Volatile var xid: NativeLong) {
         var mem: Memory? = null
         var image: Pointer? = null
         var surface: Surface? = null
@@ -395,7 +404,10 @@ object LinuxStage {
     // added to on the app's thread, read on the windows' thread too (stepping back in front)
     private val slots = java.util.concurrent.CopyOnWriteArrayList<Slot>()
 
-    private fun newSlot(): Slot? = onThread { c ->
+    private fun newSlot(): Slot? = onThread { c -> window(c)?.let { Slot(it) } }?.also { slots += it }
+
+    /** A new floof window: see-through, never managed by the desktop, taking no clicks until painted. */
+    private fun window(c: XConn): NativeLong? {
         val x = X.lib
         val a = Memory(X.ATTR_SIZE).also { it.clear() }
         // blended: clear where nothing is painted; not blended: nothing at all (rather than black) until painted
@@ -408,7 +420,7 @@ object LinuxStage {
         val back = if (composited) X.CWBackPixel else X.CWBackPixmap
         val mask = back or X.CWBorderPixel or X.CWOverrideRedirect or X.CWEventMask or X.CWColormap
         val w = x.XCreateWindow(c.d, c.root, -100, -100, STEP, STEP, 0, depth, X.InputOutput, visual, NativeLong(mask), a)
-        if (w.toLong() == 0L) return@onThread null
+        if (w.toLong() == 0L) return null
         ours += w.toLong()
         x.XStoreName(c.d, w, "Floofs")
         // "a picture being dragged": what desktops leave without a shadow or a fade
@@ -419,12 +431,13 @@ object LinuxStage {
         x.XChangeProperty(c.d, w, c.atom("WM_CLASS"), NativeLong(X.XA_STRING), 8, X.PropModeReplace, cm, cls.size)
         val pid = Memory(8).also { it.setLong(0, ProcessHandle.current().pid()) }
         x.XChangeProperty(c.d, w, c.atom("_NET_WM_PID"), NativeLong(X.XA_CARDINAL), 32, X.PropModeReplace, pid, 1)
+        // a drawing context is tied to the screen and depth, not the window: it outlives the first one
         if (gc == null) gc = x.XCreateGC(c.d, w, NativeLong(0), null)
         // nothing takes clicks until a floof is painted there (and, not blended, nothing shows)
         if (shapes) X.ext!!.XShapeCombineRectangles(c.d, w, X.ShapeInput, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
         if (shapes && !composited) X.ext!!.XShapeCombineRectangles(c.d, w, X.ShapeBounding, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
-        Slot(w)
-    }?.also { slots += it }
+        return w
+    }
 
     // ---------------------------------------------------------------- painting
 
@@ -439,6 +452,10 @@ object LinuxStage {
     /** How often a group of still floofs is painted (nanoseconds between pictures); a group all asleep, fewer. */
     private const val CALM_NS = 100_000_000L
     private const val SLEEP_NS = 200_000_000L
+    /** Floofs playing, waving or eating where they sit: half the pictures a second of one on the move. */
+    private const val PERCH_NS = 30_000_000L
+    /** How far (pixels) a floof that stays in place may shift inside its window before it's painted again early. */
+    private const val DRIFT = 4
 
     private fun still(p: app.thematic.engine.Pet) = p.mode == app.thematic.engine.Mode.HIDDEN ||
         (p.mode == app.thematic.engine.Mode.PERCH && (p.act == app.thematic.engine.Act.IDLE || p.act == app.thematic.engine.Act.SLEEP) && p.vis >= 1f)
@@ -447,6 +464,17 @@ object LinuxStage {
     private fun calm(engine: Engine, g: WinStage.Group): Boolean {
         var any = false
         for (part in g.parts) if (part.pet >= 0) { any = true; if (engine.pets.getOrNull(part.pet)?.let(::still) != true) return false }
+        return any
+    }
+
+    /** Everyone in the group stays where they are (whatever they're doing there). */
+    private fun inPlace(engine: Engine, g: WinStage.Group): Boolean {
+        var any = false
+        for (part in g.parts) if (part.pet >= 0) {
+            any = true
+            val p = engine.pets.getOrNull(part.pet) ?: return false
+            if (!(p.mode == app.thematic.engine.Mode.HIDDEN || (p.mode == app.thematic.engine.Mode.PERCH && p.vis >= 1f))) return false
+        }
         return any
     }
 
@@ -508,8 +536,11 @@ object LinuxStage {
             sl.wantBehind = behind
             // a group of floofs sitting still (sleeping, or just breathing) doesn't need all 60 pictures a second
             // while a friend elsewhere runs about: a few are plenty (sleepers fewer), and cost a fraction
-            val gap = if (asleep(engine, g)) SLEEP_NS else CALM_NS
-            if (!fresh && sl.shown && now - sl.paintedAt < gap && behind == sl.behind && calm(engine, g) && f[0] + originX == sl.x && f[1] + originY == sl.y) continue
+            // (and one playing where it sits, half of them)
+            val gap = if (!inPlace(engine, g)) 0L else if (!calm(engine, g)) PERCH_NS else if (asleep(engine, g)) SLEEP_NS else CALM_NS
+            // (breathing moves a sleeper's outline by a pixel or two: still where it was, as long as it fits)
+            if (!fresh && sl.shown && now - sl.paintedAt < gap && behind == sl.behind && abs(l - sl.x) <= DRIFT && abs(t - sl.y) <= DRIFT &&
+                originX + g.l - 1f >= sl.x && originY + g.t - 1f >= sl.y && originX + g.r + 1f <= sl.x + sl.w && originY + g.b + 1f <= sl.y + sl.h) continue
             paint(g, sl, w, h, originX, originY)?.let { ops += it; sl.paintedAt = now }
         }
         for (p in parts) p.pic.close()
@@ -530,8 +561,9 @@ object LinuxStage {
     private fun frameOf(g: WinStage.Group, w: Float, h: Float): IntArray {
         val s = spill
         return intArrayOf(
-            kotlin.math.floor(g.l - 2f).toInt().coerceAtLeast(-s[0]), kotlin.math.floor(g.t - 2f).toInt().coerceAtLeast(0),
-            kotlin.math.ceil(g.r + 2f).toInt().coerceAtMost(w.toInt() + s[1]), kotlin.math.ceil(g.b + 2f).toInt().coerceAtMost(h.toInt()),
+            // a little room all round: a sleeper's breath fits without moving its window
+            kotlin.math.floor(g.l - 4f).toInt().coerceAtLeast(-s[0]), kotlin.math.floor(g.t - 4f).toInt().coerceAtLeast(0),
+            kotlin.math.ceil(g.r + 4f).toInt().coerceAtMost(w.toInt() + s[1]), kotlin.math.ceil(g.b + 4f).toInt().coerceAtMost(h.toInt()),
         )
     }
 

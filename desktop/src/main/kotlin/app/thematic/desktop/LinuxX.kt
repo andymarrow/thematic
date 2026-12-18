@@ -321,7 +321,10 @@ internal class XConn private constructor(val d: Pointer) {
     fun wmClass(w: NativeLong): String = text(w, "WM_CLASS", 512, ' ')?.lowercase() ?: ""
 
     /** Whether a program blends the screen (a compositor): see-through windows look see-through only then. */
-    fun composited(): Boolean = X.lib.XGetSelectionOwner(d, atom("_NET_WM_CM_S$screen")).toLong() != 0L
+    fun composited(): Boolean = compositor() != 0L
+
+    /** The window that holds the compositor's selection (0 when nothing blends the screen). */
+    fun compositor(): Long = X.lib.XGetSelectionOwner(d, atom("_NET_WM_CM_S$screen")).toLong()
 
     /** The pointer, in screen pixels (only as far as X knows: on Wayland, where it was last over an X window). */
     fun pointer(): IntArray? {

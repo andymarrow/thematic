@@ -238,12 +238,25 @@ class LinuxProbe {
         moving = lastWins != null && wins != lastWins && wins.size == lastWins?.size
         lastWins = wins
 
+        // a small dock floating over the bottom edge: seats along its top, like the Mac's Dock (one per icon's
+        // width), and the floor in front of it kept clear
+        val seats = ArrayList<DockIcon>(); val keepOut = ArrayList<Box>()
+        for ((i, f) in floating.withIndex()) {
+            val b = Box(max(f.l, sl) / k, f.t / k, min(f.r, sr) / k, f.b / k)
+            if (b.w < 40f) continue
+            keepOut += b
+            val n = (b.w / b.h).toInt().coerceIn(1, 12)
+            val w = b.w / n
+            for (j in 0 until n) seats += DockIcon("float$i-$j", "", Box(b.l + j * w, b.t, b.l + (j + 1) * w, b.b))
+        }
         val d = Desk(
             screen = screen, scale = k,
+            keepOut = keepOut,
             menuBar = top,
             // no panel along the bottom: keep the floor a point up from the edge
             dock = bottom ?: Box(screen.l, screen.b - 1f, screen.r, screen.b),
-            dockIcons = if (bottom != null) icons.filter { bottom.contains(it.box.l + it.box.w / 2, it.box.t + it.box.h / 2) && it.box.w < bottom.w / 2 } else emptyList(),
+            dockIcons = if (bottom != null) icons.filter { bottom.contains(it.box.l + it.box.w / 2, it.box.t + it.box.h / 2) && it.box.w < bottom.w / 2 }
+                else seats,
             barItems = items,
             windows = wins,
             frontApp = frontApp,

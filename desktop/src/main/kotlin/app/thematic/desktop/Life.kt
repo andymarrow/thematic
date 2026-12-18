@@ -188,6 +188,7 @@ class Life(
         notice(dt)
         if (!world.hideAll) { play.step(dt, desk, cx, cy); showOff(dt) }
         if (world.trayBelow) noHanging()
+        desk?.let { if (it.keepOut.isNotEmpty()) keepOut(it) }
         val busy = engine.isBusy()
         // someone moving, or held, or fading in or out; rather than only a "z" or a heart drifting up from a floof
         // sitting still, which reads as smooth at a third of the pace and costs a third
@@ -221,6 +222,29 @@ class Life(
             p.perch = app.thematic.engine.Perch.SIT; p.stance = app.thematic.engine.Perch.SIT
             p.surface = app.thematic.engine.Surf.AIR
             engine.fall(p, 0f, 0f)
+        }
+    }
+
+    /**
+     * Linux: nobody settles on the floor behind a small dock ([Desk.keepOut]); a visit or a home there moves to
+     * the nearer side of it (walking past behind it is fine).
+     */
+    private fun keepOut(desk: Desk) {
+        val k = desk.scale; val ox = desk.screen.l
+        for (p in engine.pets) {
+            if (p.meet != null || p.mode == Mode.HIDDEN || p.mode == Mode.DRAG) continue
+            val m = 0.5f * engine.heightOf(p) + 10f * world.dp
+            fun outside(x: Float): Float? {
+                for (b in desk.keepOut) {
+                    val l = (b.l - ox) * k - m; val r = (b.r - ox) * k + m
+                    if (x <= l || x >= r) continue
+                    val to = if (x - l < r - x && l > m) l else if (r < world.width - m) r else if (l > m) l else return null
+                    return to
+                }
+                return null
+            }
+            p.roam?.let { g -> if (g.surf == app.thematic.engine.Surf.FLOOR) outside(g.x)?.let { p.roam = g.copy(x = it) } }
+            if (p.roam == null && p.homeSurf == app.thematic.engine.Surf.FLOOR) outside(p.homeX)?.let { p.homeX = it }
         }
     }
 

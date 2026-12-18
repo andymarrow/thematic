@@ -46,6 +46,12 @@ data class Desk(
      * ([dock], with its buttons in [dockIcons]), and the floofs who live on them sit on top of them.
      */
     val trayBelow: Boolean = false,
+    /**
+     * Linux: stretches of the bottom edge in front of a small dock that floats there (Xfce's): the floofs walk
+     * behind it and sit on top of it ([dockIcons]), but never settle behind it, where they'd be out of sight and
+     * out of reach.
+     */
+    val keepOut: List<Box> = emptyList(),
 )
 
 /** Turns what the Mac reports into the engine's world: pixels, relative to the display's top-left corner. */
@@ -173,6 +179,6 @@ object DeskMap {
 
     /** Whether anything the engine plans around changed (not just the windows). */
     fun sameLayout(a: Desk?, b: Desk): Boolean = a != null && a.screen == b.screen && a.scale == b.scale &&
-        a.menuBar == b.menuBar && a.dock == b.dock && a.dockIcons == b.dockIcons && a.barItems == b.barItems &&
+        a.menuBar == b.menuBar && a.dock == b.dock && a.dockIcons == b.dockIcons && a.barItems == b.barItems && a.keepOut == b.keepOut &&
         a.notch == b.notch && a.fullScreen == b.fullScreen && a.trayBelow == b.trayBelow
 }
