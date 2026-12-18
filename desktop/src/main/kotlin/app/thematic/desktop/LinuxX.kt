@@ -74,6 +74,9 @@ internal interface Xlib : Library {
     ): Int
     fun XTranslateCoordinates(d: Pointer, src: NativeLong, dst: NativeLong, sx: Int, sy: Int, dx: IntByReference, dy: IntByReference, child: NativeLongByReference): Int
     fun XSetErrorHandler(h: XErrors.Handler?): Pointer?
+    fun XConfigureWindow(d: Pointer, w: NativeLong, mask: Int, changes: Pointer): Int
+    fun XChangeWindowAttributes(d: Pointer, w: NativeLong, mask: NativeLong, attrs: Pointer): Int
+    fun XQueryTree(d: Pointer, w: NativeLong, root: NativeLongByReference, parent: NativeLongByReference, children: PointerByReference, n: IntByReference): Int
 }
 
 /** Shapes: which pixels of a window take clicks (and, with nothing blending the screen, which pixels show). */
@@ -124,12 +127,14 @@ internal object X {
     const val PropertyChangeMask = 1L shl 22
 
     // window attributes (XSetWindowAttributes, 112 bytes; the value mask says which are set)
+    const val CWBackPixmap = 1L shl 0
     const val CWBackPixel = 1L shl 1
     const val CWBorderPixel = 1L shl 3
     const val CWOverrideRedirect = 1L shl 9
     const val CWEventMask = 1L shl 11
     const val CWColormap = 1L shl 13
     const val ATTR_SIZE = 112L
+    const val ATTR_BACK_PIXMAP = 0L
     const val ATTR_BACK_PIXEL = 8L
     const val ATTR_BORDER_PIXEL = 24L
     const val ATTR_EVENT_MASK = 72L
@@ -154,6 +159,11 @@ internal object X {
     const val XA_WINDOW = 33L
     const val AnyPropertyType = 0L
     const val EVENT_SIZE = 192L
+
+    // restacking (XWindowChanges, 40 bytes: sibling at 24, stack_mode at 32)
+    const val CWSibling = 1 shl 5
+    const val CWStackMode = 1 shl 6
+    const val Below = 1
 }
 
 /**
@@ -293,6 +303,22 @@ internal class XConn private constructor(val d: Pointer) {
         if (X.lib.XTranslateCoordinates(d, w, root, 0, 0, dx, dy, child) == 0) return null
         return intArrayOf(dx.value, dy.value, ww.value, hh.value)
     }
+
+    /** The window's ancestor that is a child of the root (its frame, for a window the window manager framed). */
+    fun topLevel(w: NativeLong): NativeLong {
+        var cur = w
+        val r = NativeLongByReference(); val p = NativeLongByReference(); val ch = PointerByReference(); val n = IntByReference()
+        repeat(8) {
+            if (X.lib.XQueryTree(d, cur, r, p, ch, n) == 0) return cur
+            ch.value?.let { X.lib.XFree(it) }
+            if (p.value.toLong() == root.toLong() || p.value.toLong() == 0L) return cur
+            cur = p.value
+        }
+        return cur
+    }
+
+    /** The window's class (WM_CLASS: the program's name, and its class), lowercased and joined. */
+    fun wmClass(w: NativeLong): String = text(w, "WM_CLASS", 512, ' ')?.lowercase() ?: ""
 
     /** Whether a program blends the screen (a compositor): see-through windows look see-through only then. */
     fun composited(): Boolean = X.lib.XGetSelectionOwner(d, atom("_NET_WM_CM_S$screen")).toLong() != 0L

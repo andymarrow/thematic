@@ -76,6 +76,15 @@ fun MacToggles() {
                 FlatSlider(prefs.volume, androidx.compose.ui.Modifier.weight(1f), name = "Volume", onDone = { prefs.setVolume(prefs.volume, true) }) { v -> prefs.setVolume(v, false) }
             }
         }
+        // Linux without a tray in its panel: the only place left to put Floofs away
+        if (app.thematic.desktop.isLinux && !app.thematic.desktop.LinuxDesk.inTray) {
+            SpacerH(16.dp)
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier.fillMaxWidth().height(44.dp).clip(Shapes.pill).background(Ink.cream)
+                    .squishy { app.thematic.desktop.LinuxDesk.quit() }.testTag("quit"),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) { Text("Quit Floofs", style = Type.button, color = Ink.ink) }
+        }
     }
 }
 

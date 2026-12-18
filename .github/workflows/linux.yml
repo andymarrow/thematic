@@ -1,6 +1,6 @@
 # Builds Floofs for Linux on GitHub's Ubuntu machines: tests, the app, and its three downloads (made by
-# desktop/installer/linux/package.sh): the AppImage (one file for any Linux), the .deb (Ubuntu, Mint, Debian, Pop!_OS,
-# Zorin, elementary) and the .rpm (Fedora, openSUSE), kept as an artifact of the run. Then:
+# desktop/installer/linux/package.sh): Floofs.AppImage (one file for any Linux), Floofs.deb (Ubuntu, Mint, Debian,
+# Pop!_OS, Zorin, elementary) and Floofs.rpm (Fedora, openSUSE), kept as an artifact of the run. Then:
 # - installs the .deb and shows it around three desktops on a virtual screen (Xfce, Linux Mint's Cinnamon, and a plain
 #   one with no effects), with pictures, a GIF and what it cost: desktop/installer/linux/ci-desktop.sh;
 # - installs and opens each download on the oldest and newest Linuxes people use (Ubuntu 20.04 to 26.04, Debian 12
@@ -80,9 +80,9 @@ jobs:
         with:
           name: Floofs-linux-downloads
           path: |
-            desktop/build/installer/Floofs-x86_64.AppImage
-            desktop/build/installer/floofs_*_amd64.deb
-            desktop/build/installer/floofs-*.x86_64.rpm
+            desktop/build/installer/Floofs.AppImage
+            desktop/build/installer/Floofs.deb
+            desktop/build/installer/Floofs.rpm
             desktop/build/installer/*.sha256
 
   desktops:
@@ -113,7 +113,7 @@ jobs:
 
       - name: Install Floofs (the .deb)
         run: |
-          sudo apt-get install -y ./downloads/floofs_*_amd64.deb
+          sudo apt-get install -y ./downloads/Floofs.deb
           test -x /opt/floofs/bin/Floofs
           grep -q "x-scheme-handler/floofs" /usr/share/applications/app.thematic.floofs.desktop
           xdg-mime query default x-scheme-handler/floofs || true

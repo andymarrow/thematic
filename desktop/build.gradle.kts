@@ -107,8 +107,8 @@ compose.desktop {
             "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED",
             "--add-opens=java.desktop/sun.lwawt.macosx=ALL-UNNAMED",
         )
-        // Linux: to give the app's windows their name (Floofs), for the panel and the dock
-        if (onLinux) jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
+        // Linux: AWT window class + a small heap (the floofs need little; the default heap made it look heavy)
+        if (onLinux) jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED", "-XX:+UseSerialGC", "-Xmx384m")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Floofs"

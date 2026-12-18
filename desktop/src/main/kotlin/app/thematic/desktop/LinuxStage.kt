@@ -72,9 +72,44 @@ object LinuxStage {
     /** The window the press landed on: X keeps sending it the pointer until the button is let go, so it stays. */
     @Volatile private var grip = 0L
 
-    /** A window that isn't the window manager's (a menu, a tooltip, a screen locker), and where it is. */
-    private class Loose(var l: Int, var t: Int, var r: Int, var b: Int, var mapped: Boolean, val at: Long)
+    /**
+     * A window that isn't the window manager's, and where it is: a menu or a tooltip ([POPUP]: the floofs stay under
+     * it while it's open), a screen locker ([LOCKER]: they hide), or something else (the compositor's own layer over
+     * the whole screen, a desktop widget: left alone).
+     */
+    private class Loose(var l: Int, var t: Int, var r: Int, var b: Int, var mapped: Boolean, var kind: Int = 0)
     private val loose = HashMap<Long, Loose>()
+    private const val POPUP = 1
+    private const val LOCKER = 2
+    private const val OTHER = 3
+    /** What screen lockers call themselves (i3lock, xsecurelock, slock, light-locker, xscreensaver, the desktops' own). */
+    private val lockers = listOf("lock", "screensaver", "xscreensaver", "kscreenlocker")
+    private val popupTypes = listOf(
+        "_NET_WM_WINDOW_TYPE_POPUP_MENU", "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU", "_NET_WM_WINDOW_TYPE_MENU",
+        "_NET_WM_WINDOW_TYPE_TOOLTIP", "_NET_WM_WINDOW_TYPE_COMBO", "_NET_WM_WINDOW_TYPE_NOTIFICATION",
+    )
+
+    /**
+     * Menus, calendars and tooltips the desktop draws itself, which aren't X windows (Cinnamon's, told by its helper):
+     * floofs overlapping one aren't drawn while it's open. Screen pixels: left, top, right, bottom.
+     */
+    @Volatile var shellPopups: List<IntArray> = emptyList()
+
+    /**
+     * The window in front, and its title bar (screen pixels: left, top, right, bottom), so that a floof hanging from
+     * the bar over it steps behind it rather than covering its buttons. [frame]: its frame window (0: not an X window
+     * Floofs can stack against; the floof is left out instead).
+     */
+    class Front(val frame: Long, val l: Int, val t: Int, val r: Int, val b: Int)
+    @Volatile var front: Front? = null
+
+    /** Docks that come and go over the screen's bottom (not the floofs' floor): the floofs stay under them. */
+    class Dock(val frame: Long, val l: Int, val t: Int, val r: Int, val b: Int)
+    @Volatile var docks: List<Dock> = emptyList()
+
+    /** The compositor came or went: every window is painted again in the new way. */
+    @Volatile private var repaintAll = false
+    private var cmAt = 0L
     private var screenW = 0
     private var screenH = 0
     /** A locked screen (or a screen saver) is up: the floofs hide until it's gone. */
@@ -116,7 +151,8 @@ object LinuxStage {
         // a window nobody sees, for the app's thread to knock on
         wake = x.XCreateWindow(c.d, c.root, -10, -10, 1, 1, 0, 0, 2 /* InputOnly */, null, NativeLong(0), null)
         ours += wake.toLong()
-        x.XSelectInput(c.d, c.root, NativeLong(X.SubstructureNotifyMask or X.PropertyChangeMask))
+        // the windows coming and going, the root's properties, and the root itself (the screen's size)
+        x.XSelectInput(c.d, c.root, NativeLong(X.SubstructureNotifyMask or X.PropertyChangeMask or X.StructureNotifyMask))
         x.XFlush(c.d)
     }
 
@@ -149,15 +185,17 @@ object LinuxStage {
             }
             X.MotionNotify -> { px = ev.xRoot; py = ev.yRoot }
             X.CreateNotify -> if (ev.createOverride && ev.cfgWindow !in ours) {
-                loose[ev.cfgWindow] = Loose(ev.cfgX, ev.cfgY, ev.cfgX + ev.cfgW, ev.cfgY + ev.cfgH, false, System.currentTimeMillis())
+                loose[ev.cfgWindow] = Loose(ev.cfgX, ev.cfgY, ev.cfgX + ev.cfgW, ev.cfgY + ev.cfgH, false)
             }
             X.ConfigureNotify -> {
                 val w = ev.cfgWindow
                 if (w in ours) return false
+                // the screen itself changed size (a monitor plugged in, a new resolution)
+                if (w == c.root.toLong()) { screenW = ev.cfgW; screenH = ev.cfgH; checkCovered(); changed(); return true }
                 if (ev.cfgOverride) {
-                    loose[w]?.let { it.l = ev.cfgX; it.t = ev.cfgY; it.r = ev.cfgX + ev.cfgW; it.b = ev.cfgY + ev.cfgH }
-                        ?: run { loose[w] = Loose(ev.cfgX, ev.cfgY, ev.cfgX + ev.cfgW, ev.cfgY + ev.cfgH, false, System.currentTimeMillis()) }
-                    checkCovered()
+                    val e = loose[w] ?: Loose(0, 0, 0, 0, false).also { loose[w] = it }
+                    e.l = ev.cfgX; e.t = ev.cfgY; e.r = ev.cfgX + ev.cfgW; e.b = ev.cfgY + ev.cfgH
+                    if (e.mapped && e.kind == POPUP) underPopup(c, w, e)
                     return false
                 }
                 changed()
@@ -167,8 +205,14 @@ object LinuxStage {
                 val w = ev.mapWindow
                 if (w in ours) return false
                 if (ev.mapOverride) {
-                    (loose[w] ?: Loose(0, 0, 0, 0, true, System.currentTimeMillis()).also { loose[w] = it }).mapped = true
-                    checkCovered()
+                    val e = loose[w] ?: Loose(0, 0, 0, 0, false).also { loose[w] = it }
+                    e.mapped = true
+                    // menus are often the same window shown again: look at what it is every time
+                    e.kind = kindOf(c, w)
+                    when (e.kind) {
+                        POPUP -> underPopup(c, w, e)
+                        LOCKER -> checkCovered()
+                    }
                     return false
                 }
                 changed(); return true
@@ -176,10 +220,15 @@ object LinuxStage {
             X.UnmapNotify -> {
                 val w = ev.mapWindow
                 if (w in ours) return false
-                loose[w]?.let { it.mapped = false; checkCovered(); return false }
+                loose[w]?.let { e ->
+                    e.mapped = false
+                    if (e.kind == LOCKER) checkCovered()
+                    // a menu closed: the floofs it was over step back up
+                    return e.kind == POPUP
+                }
                 changed(); return false
             }
-            X.DestroyNotify -> { if (loose.remove(ev.mapWindow) != null) checkCovered() }
+            X.DestroyNotify -> { if (loose.remove(ev.mapWindow)?.kind == LOCKER) checkCovered() }
             X.PropertyNotify -> if (ev.window == c.root.toLong()) {
                 // xscreensaver says on the root window when it blanks or locks the screen (it has no other way)
                 if (ev.propAtom == c.atom("_SCREENSAVER_STATUS").toLong()) {
@@ -196,24 +245,81 @@ object LinuxStage {
 
     private fun changed() { changes++; onDesk?.invoke() }
 
-    /** A window outside the window manager's care covers the whole screen: a locked screen or a screen saver. */
+    /** A menu or tooltip (by the type it says it is), a screen locker (by its name), or neither. */
+    private fun kindOf(c: XConn, w: Long): Int {
+        val win = NativeLong(w)
+        val types = c.atomSet(win, "_NET_WM_WINDOW_TYPE")
+        if (popupTypes.any { c.atom(it).toLong() in types }) return POPUP
+        val cls = c.wmClass(win)
+        if (cls.isNotEmpty() && lockers.any { it in cls }) return LOCKER
+        return OTHER
+    }
+
+    /** A screen locker is up, or xscreensaver has blanked the screen: the floofs hide. */
     private fun checkCovered() {
-        val now = saver || loose.values.any { it.mapped && it.l <= 0 && it.t <= 0 && it.r >= screenW && it.b >= screenH }
-        if (now != covered) { covered = now; Log.w(if (now) "screen covered (locked?): floofs hide" else "screen uncovered"); onPress?.invoke() }
+        val now = saver || loose.values.any { it.mapped && it.kind == LOCKER }
+        if (now != covered) { covered = now; Log.w(if (now) "screen locked: floofs hide" else "screen unlocked"); onPress?.invoke() }
+    }
+
+    private val changes40 = Memory(40)
+
+    /** Puts floof window [sl] right under window [sibling] (both the root's children). */
+    private fun stackBelow(c: XConn, sl: Slot, sibling: Long) {
+        changes40.clear()
+        changes40.setLong(24, sibling)
+        changes40.setInt(32, X.Below)
+        X.lib.XConfigureWindow(c.d, sl.xid, X.CWSibling or X.CWStackMode, changes40)
+    }
+
+    private fun overlaps(sl: Slot, l: Int, t: Int, r: Int, b: Int) = l < sl.x + sl.w && sl.x < r && t < sl.y + sl.h && sl.y < b
+
+    /** A menu opened (or moved): every floof under it goes under it. */
+    private fun underPopup(c: XConn, w: Long, e: Loose) {
+        for (sl in slots) if (sl.shown && overlaps(sl, e.l, e.t, e.r, e.b)) stackBelow(c, sl, w)
     }
 
     /**
-     * Back in front of the other windows: unless a menu or a tooltip (a window outside the window manager's care)
-     * opened just now over one of them, or the screen is covered.
+     * Where a floof window goes in the stack: under an open menu or tooltip it overlaps; behind the window in front
+     * when it hangs over its title bar; under a dock that comes and goes; otherwise in front of everything.
      */
+    private fun place(c: XConn, sl: Slot) {
+        loose.entries.firstOrNull { (_, o) -> o.mapped && o.kind == POPUP && overlaps(sl, o.l, o.t, o.r, o.b) }?.let { stackBelow(c, sl, it.key); return }
+        if (sl.behind != 0L) { stackBelow(c, sl, sl.behind); return }
+        docks.firstOrNull { d -> d.frame != 0L && overlaps(sl, d.l, d.t, d.r, d.b) }?.let { stackBelow(c, sl, it.frame); return }
+        X.lib.XRaiseWindow(c.d, sl.xid)
+    }
+
+    /** Back in front of the other windows (each where it belongs: see [place]), unless the screen is locked. */
     private fun raiseAll(c: XConn) {
         if (covered || LinuxDesk.locked) return
+        for (sl in slots) if (sl.shown) place(c, sl)
+    }
+
+    /**
+     * The compositor came or went (switched on or off in the desktop's settings, restarted): with one, the floofs'
+     * windows blend; without one, each window is cut to the floofs' shape and shows nothing where it's clear.
+     */
+    private fun follow(c: XConn) {
         val now = System.currentTimeMillis()
+        if (now - cmAt < 2000) return
+        cmAt = now
+        val cmp = c.composited()
+        if (cmp == composited) return
+        composited = cmp
+        val a = Memory(X.ATTR_SIZE).also { it.clear() }
         for (sl in slots) {
-            if (!sl.shown) continue
-            val over = loose.values.any { o -> o.mapped && now - o.at < 120_000 && o.l < sl.x + sl.w && sl.x < o.r && o.t < sl.y + sl.h && sl.y < o.b }
-            if (!over) X.lib.XRaiseWindow(c.d, sl.xid)
+            if (cmp) {
+                a.setLong(X.ATTR_BACK_PIXEL, 0)
+                X.lib.XChangeWindowAttributes(c.d, sl.xid, NativeLong(X.CWBackPixel), a)
+                if (shapes) X.ext!!.XShapeCombineMask(c.d, sl.xid, X.ShapeBounding, 0, 0, NativeLong(0), X.ShapeSet)
+            } else {
+                a.setLong(X.ATTR_BACK_PIXMAP, 0)
+                X.lib.XChangeWindowAttributes(c.d, sl.xid, NativeLong(X.CWBackPixmap), a)
+            }
+            sl.boundKey = 0
         }
+        repaintAll = true
+        Log.w("the screen ${if (cmp) "blends windows now" else "stopped blending windows"}: floofs painted the new way")
     }
 
     /** Runs [f] on the windows' thread and waits for it (at most a moment). */
@@ -257,6 +363,10 @@ object LinuxStage {
         @Volatile var h = 0
         var inputKey = 0
         var boundKey = 0
+        /** The window it's stacked right under (the window in front, whose title bar it hangs over), or 0. */
+        var behind = 0L
+        /** What the app's thread wants [behind] to be. */
+        var wantBehind = 0L
         /** When its pixels were last painted (System.nanoTime). */
         var paintedAt = 0L
 
@@ -288,12 +398,15 @@ object LinuxStage {
     private fun newSlot(): Slot? = onThread { c ->
         val x = X.lib
         val a = Memory(X.ATTR_SIZE).also { it.clear() }
+        // blended: clear where nothing is painted; not blended: nothing at all (rather than black) until painted
         a.setLong(X.ATTR_BACK_PIXEL, 0)
+        a.setLong(X.ATTR_BACK_PIXMAP, 0)
         a.setLong(X.ATTR_BORDER_PIXEL, 0)
         a.setInt(X.ATTR_OVERRIDE, 1)
         a.setLong(X.ATTR_EVENT_MASK, X.ButtonPressMask or X.ButtonReleaseMask or X.PointerMotionMask)
         a.setLong(X.ATTR_COLORMAP, colormap.toLong())
-        val mask = X.CWBackPixel or X.CWBorderPixel or X.CWOverrideRedirect or X.CWEventMask or X.CWColormap
+        val back = if (composited) X.CWBackPixel else X.CWBackPixmap
+        val mask = back or X.CWBorderPixel or X.CWOverrideRedirect or X.CWEventMask or X.CWColormap
         val w = x.XCreateWindow(c.d, c.root, -100, -100, STEP, STEP, 0, depth, X.InputOutput, visual, NativeLong(mask), a)
         if (w.toLong() == 0L) return@onThread null
         ours += w.toLong()
@@ -307,8 +420,9 @@ object LinuxStage {
         val pid = Memory(8).also { it.setLong(0, ProcessHandle.current().pid()) }
         x.XChangeProperty(c.d, w, c.atom("_NET_WM_PID"), NativeLong(X.XA_CARDINAL), 32, X.PropModeReplace, pid, 1)
         if (gc == null) gc = x.XCreateGC(c.d, w, NativeLong(0), null)
-        // nothing takes clicks until a floof is painted there
+        // nothing takes clicks until a floof is painted there (and, not blended, nothing shows)
         if (shapes) X.ext!!.XShapeCombineRectangles(c.d, w, X.ShapeInput, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
+        if (shapes && !composited) X.ext!!.XShapeCombineRectangles(c.d, w, X.ShapeBounding, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
         Slot(w)
     }?.also { slots += it }
 
@@ -322,19 +436,30 @@ object LinuxStage {
     private var saidOut = false
     private var hiddenAll = false
 
-    /** How often a group of still floofs is painted (nanoseconds between pictures). */
-    private const val CALM_NS = 80_000_000L
+    /** How often a group of still floofs is painted (nanoseconds between pictures); a group all asleep, fewer. */
+    private const val CALM_NS = 100_000_000L
+    private const val SLEEP_NS = 200_000_000L
 
-    /** Everyone in the group sits still, and there's nothing else in it (no bubble, no sparkles). */
-    private fun calm(engine: Engine, g: WinStage.Group): Boolean = g.parts.all { part ->
-        part.order == 0 && engine.pets.getOrNull(part.pet)?.let { p ->
-            p.mode == app.thematic.engine.Mode.HIDDEN ||
-                (p.mode == app.thematic.engine.Mode.PERCH && (p.act == app.thematic.engine.Act.IDLE || p.act == app.thematic.engine.Act.SLEEP) && p.vis >= 1f)
-        } == true
+    private fun still(p: app.thematic.engine.Pet) = p.mode == app.thematic.engine.Mode.HIDDEN ||
+        (p.mode == app.thematic.engine.Mode.PERCH && (p.act == app.thematic.engine.Act.IDLE || p.act == app.thematic.engine.Act.SLEEP) && p.vis >= 1f)
+
+    /** Everyone in the group sits still (a "z" or a heart drifting up from them is slow enough to come along). */
+    private fun calm(engine: Engine, g: WinStage.Group): Boolean {
+        var any = false
+        for (part in g.parts) if (part.pet >= 0) { any = true; if (engine.pets.getOrNull(part.pet)?.let(::still) != true) return false }
+        return any
     }
 
+    /** Everyone in the group is asleep. */
+    private fun asleep(engine: Engine, g: WinStage.Group): Boolean =
+        g.parts.filter { it.pet >= 0 }.let { ps -> ps.isNotEmpty() && ps.all { engine.pets.getOrNull(it.pet)?.act == app.thematic.engine.Act.SLEEP } }
+
+    /** Someone in the group hangs from the bar along the top. */
+    private fun hangs(engine: Engine, g: WinStage.Group): Boolean =
+        g.parts.any { it.pet >= 0 && engine.pets.getOrNull(it.pet)?.surface == app.thematic.engine.Surf.CEIL }
+
     /** One window's update for the windows' thread: where, how big, its pixels, and which of them take clicks. */
-    private class Op(val slot: Slot, val x: Int, val y: Int, val w: Int, val h: Int, val input: Memory?, val inputN: Int, val bound: Memory?, val boundN: Int)
+    private class Op(val slot: Slot, val x: Int, val y: Int, val w: Int, val h: Int, val input: Memory?, val inputN: Int, val bound: Memory?, val boundN: Int, val pixels: Boolean = true)
 
     /**
      * Paints the floofs. [originX], [originY]: where the floofs' world starts, in screen pixels. Runs on the app's
@@ -364,10 +489,27 @@ object LinuxStage {
         val ops = ArrayList<Op>(plan.size)
         val t1 = System.nanoTime()
         val now = System.nanoTime()
+        val fresh = repaintAll
+        if (fresh) repaintAll = false
+        val popups = shellPopups
+        val fr = front
         for ((g, sl) in plan) {
+            val f = frameOf(g, w, h)
+            val l = originX + f[0]; val t = originY + f[1]; val r = originX + f[2]; val b = originY + f[3]
+            // under one of the desktop's own menus or popups: not drawn while it's open
+            if (popups.any { p -> p[0] < r && l < p[2] && p[1] < b && t < p[3] }) { used -= sl; continue }
+            // hanging from the bar over the title bar of the window in front: behind that window (or, where it
+            // isn't an X window, left out), so its buttons stay clear
+            var behind = 0L
+            if (fr != null && fr.l < r && l < fr.r && fr.t < b && t < fr.b && hangs(engine, g)) {
+                if (fr.frame == 0L) { used -= sl; continue }
+                behind = fr.frame
+            }
+            sl.wantBehind = behind
             // a group of floofs sitting still (sleeping, or just breathing) doesn't need all 60 pictures a second
-            // while a friend elsewhere runs about: a dozen is plenty, and costs a fifth
-            if (sl.shown && now - sl.paintedAt < CALM_NS && calm(engine, g) && WinStage.frameOf(g, w, h).let { f -> f[0] + originX == sl.x && f[1] + originY == sl.y }) continue
+            // while a friend elsewhere runs about: a few are plenty (sleepers fewer), and cost a fraction
+            val gap = if (asleep(engine, g)) SLEEP_NS else CALM_NS
+            if (!fresh && sl.shown && now - sl.paintedAt < gap && behind == sl.behind && calm(engine, g) && f[0] + originX == sl.x && f[1] + originY == sl.y) continue
             paint(g, sl, w, h, originX, originY)?.let { ops += it; sl.paintedAt = now }
         }
         for (p in parts) p.pic.close()
@@ -379,8 +521,22 @@ object LinuxStage {
         drawNanos += System.nanoTime() - t0; drawFrames++
     }
 
+    /**
+     * Room, in pixels, the floofs' windows may take beyond their world on the left and the right: a side dock's
+     * width, so a floof at the dock's edge isn't cut along it (it overlaps the dock a little instead).
+     */
+    @Volatile var spill: IntArray = intArrayOf(0, 0)
+
+    private fun frameOf(g: WinStage.Group, w: Float, h: Float): IntArray {
+        val s = spill
+        return intArrayOf(
+            kotlin.math.floor(g.l - 2f).toInt().coerceAtLeast(-s[0]), kotlin.math.floor(g.t - 2f).toInt().coerceAtLeast(0),
+            kotlin.math.ceil(g.r + 2f).toInt().coerceAtMost(w.toInt() + s[1]), kotlin.math.ceil(g.b + 2f).toInt().coerceAtMost(h.toInt()),
+        )
+    }
+
     private fun paint(g: WinStage.Group, sl: Slot, sw: Float, sh: Float, originX: Int, originY: Int): Op? {
-        val f = WinStage.frameOf(g, sw, sh)
+        val f = frameOf(g, sw, sh)
         // the window's size in steps: a floof that breathes or walks keeps the same window
         val w = ((f[2] - f[0] + STEP - 1) / STEP) * STEP
         val h = ((f[3] - f[1] + STEP - 1) / STEP) * STEP
@@ -415,33 +571,42 @@ object LinuxStage {
     /** Shows the painted windows and hides the ones nobody needs (on the windows' thread). */
     private fun show(c: XConn, ops: List<Op>, drop: List<Slot>) {
         val x = X.lib
+        follow(c)
         for (o in ops) {
             val sl = o.slot
             val img = sl.image ?: continue
+            // the outline first (not blended: so the window never shows as a box), then where it goes, then the
+            // window itself, then its pixels (an unmapped window keeps none)
+            if (shapes && o.bound != null) {
+                val bk = key(o.bound, o.boundN)
+                if (bk != sl.boundKey) { sl.boundKey = bk; X.ext!!.XShapeCombineRectangles(c.d, sl.xid, X.ShapeBounding, 0, 0, o.bound, o.boundN, X.ShapeSet, X.YXBanded) }
+            }
             if (o.x != sl.x || o.y != sl.y || o.w != sl.w || o.h != sl.h) {
                 if (o.w != sl.w || o.h != sl.h) x.XMoveResizeWindow(c.d, sl.xid, o.x, o.y, o.w, o.h) else x.XMoveWindow(c.d, sl.xid, o.x, o.y)
                 sl.x = o.x; sl.y = o.y; sl.w = o.w; sl.h = o.h
             }
+            val restack = !sl.shown || sl.behind != sl.wantBehind
+            sl.behind = sl.wantBehind
+            if (!sl.shown) { x.XMapWindow(c.d, sl.xid); sl.shown = true }
+            if (restack) place(c, sl)
             x.XPutImage(c.d, sl.xid, gc!!, img, 0, 0, 0, 0, o.w, o.h)
             if (shapes) {
-                val e = X.ext!!
                 val ik = key(o.input, o.inputN)
-                if (ik != sl.inputKey) { sl.inputKey = ik; e.XShapeCombineRectangles(c.d, sl.xid, X.ShapeInput, 0, 0, o.input, o.inputN, X.ShapeSet, X.YXBanded) }
-                if (o.bound != null) {
-                    val bk = key(o.bound, o.boundN)
-                    if (bk != sl.boundKey) { sl.boundKey = bk; e.XShapeCombineRectangles(c.d, sl.xid, X.ShapeBounding, 0, 0, o.bound, o.boundN, X.ShapeSet, X.YXBanded) }
-                }
+                if (ik != sl.inputKey) { sl.inputKey = ik; X.ext!!.XShapeCombineRectangles(c.d, sl.xid, X.ShapeInput, 0, 0, o.input, o.inputN, X.ShapeSet, X.YXBanded) }
             }
-            if (!sl.shown) { x.XMapRaised(c.d, sl.xid); sl.shown = true }
         }
         for (sl in drop) {
             // the window the button went down on keeps the pointer until it's let go: emptied, not closed
             if (down && sl.xid.toLong() == grip) {
-                if (shapes) X.ext!!.XShapeCombineRectangles(c.d, sl.xid, X.ShapeInput, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
-                x.XClearArea(c.d, sl.xid, 0, 0, 0, 0, 0)
+                if (shapes) {
+                    X.ext!!.XShapeCombineRectangles(c.d, sl.xid, X.ShapeInput, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
+                    if (!composited) X.ext!!.XShapeCombineRectangles(c.d, sl.xid, X.ShapeBounding, 0, 0, null, 0, X.ShapeSet, X.Unsorted)
+                }
+                if (composited) x.XClearArea(c.d, sl.xid, 0, 0, 0, 0, 0)
+                sl.inputKey = 0; sl.boundKey = 0
                 continue
             }
-            x.XUnmapWindow(c.d, sl.xid); sl.shown = false; sl.key = -1; sl.inputKey = 0
+            x.XUnmapWindow(c.d, sl.xid); sl.shown = false; sl.key = -1; sl.inputKey = 0; sl.boundKey = 0
         }
         x.XFlush(c.d)
     }

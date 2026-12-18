@@ -1,0 +1,7 @@
+{
+  "uuid": "floofs@floofs-world.miheretab.space",
+  "name": "Floofs",
+  "description": "Keeps your floofs out of the way of the panel's menus.",
+  "url": "https://floofs-world.miheretab.space",
+  "cinnamon-version": ["4.0"]
+}

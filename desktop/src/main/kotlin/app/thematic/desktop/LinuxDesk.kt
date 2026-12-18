@@ -77,10 +77,11 @@ object LinuxDesk {
     }
 
     private fun register(b: Bus) {
-        if (!b.hasOwner(WATCHER)) { state = "no tray on this panel"; shown = false; return }
+        if (!b.hasOwner(WATCHER)) { state = "no tray on this panel"; shown = false; visible.value = false; return }
         val r = b.call(WATCHER, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem", "s", itemName ?: b.name)
         shown = r != null
         val host = b.property(WATCHER, "/StatusNotifierWatcher", WATCHER, "IsStatusNotifierHostRegistered") == true
+        visible.value = shown && host
         state = if (shown) "in the tray${if (host) "" else " (no panel showing it yet)"}" else "the tray said no"
         Log.w("tray: $state")
     }
@@ -200,7 +201,7 @@ object LinuxDesk {
     /** The first time the window closes: a note saying the floofs are still out, and how to come back. */
     fun firstClose() {
         if (!MacPrefs.once("closed_note")) return
-        val where = if (shown) "Click the paw in your panel, or open Floofs from your apps." else "Open Floofs from your apps any time."
+        val where = if (shown) "Click Floofs in your panel, or open Floofs from your apps." else "Open Floofs from your apps any time."
         thread(isDaemon = true) { notify("Your floofs are still out", where) }
     }
 
@@ -231,7 +232,7 @@ object LinuxDesk {
 
     /** The app's icon file (for notifications and the menu entry), copied out of the app once. */
     private fun iconFile(): File? = runCatching {
-        val f = File(System.getProperty("user.home"), ".local/share/icons/hicolor/256x256/apps/app.thematic.floofs.png")
+        val f = File(dataHome(), "icons/hicolor/256x256/apps/app.thematic.floofs.png")
         if (!f.exists()) {
             f.parentFile.mkdirs()
             LinuxDesk::class.java.getResourceAsStream("/Floofs-win.png")!!.use { i -> f.outputStream().use { i.copyTo(it) } }
@@ -247,7 +248,7 @@ object LinuxDesk {
      */
     private fun links() {
         val image = System.getenv("APPIMAGE")?.takeIf { it.endsWith(".AppImage", ignoreCase = true) || File(it).isFile } ?: return
-        val apps = File(System.getProperty("user.home"), ".local/share/applications").also { it.mkdirs() }
+        val apps = File(dataHome(), "applications").also { it.mkdirs() }
         val entry = File(apps, "app.thematic.floofs.desktop")
         val icon = iconFile()?.absolutePath ?: "app.thematic.floofs"
         val text = """
@@ -268,6 +269,17 @@ object LinuxDesk {
         run("xdg-mime", "default", entry.name, "x-scheme-handler/floofs")
         Log.w("linux: app menu entry and links set up for $image")
     }
+
+    /** The person's own folder for apps' shared things (~/.local/share, or wherever XDG_DATA_HOME says). */
+    fun dataHome(): File = File(System.getenv("XDG_DATA_HOME")?.takeIf { it.startsWith("/") } ?: (System.getProperty("user.home") + "/.local/share"))
+
+    /** Is Floofs' icon in a tray on this panel (where its menu can quit Floofs)? */
+    /** A panel shows the tray icon right now (Compose state: Settings offers Quit when it doesn't). */
+    private val visible = androidx.compose.runtime.mutableStateOf(false)
+    val inTray: Boolean get() = visible.value
+
+    /** Quits Floofs the same way the tray's Quit does (set by Main). */
+    @Volatile var quit: () -> Unit = { untray(); LinuxHelpers.stop(); kotlin.system.exitProcess(0) }
 
     /** Where Floofs is started from, for opening at log in: the one-file download, or the installed app. */
     fun launcher(): String? = System.getenv("APPIMAGE")?.takeIf { File(it).isFile }

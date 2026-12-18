@@ -89,15 +89,17 @@ class LinuxProbe {
         var frontApp: String? = null
         val icons = ArrayList<DockIcon>()
         val seen = HashSet<Long>()
+        var bottomFrame = 0L
+        var frontBox: LinuxStage.Front? = null
         // a panel window: along which edge, and how far in (pixels)
-        fun panel(l: Int, t: Int, r: Int, b: Int) {
+        fun panel(l: Int, t: Int, r: Int, b: Int, frame: Long = 0L) {
             val w = r - l; val h = b - t
             if (w < 8 || h < 8 || r <= ml || l >= mr || b <= mt || t >= mb) return
             when {
                 w >= h * 2 && t <= mt + 2 && b < mt + mon[3] / 4 -> topPx = max(topPx, b - mt)
                 // along the bottom: the widest one (a panel across the screen, rather than a small dock over it)
                 w >= h * 2 && b >= mb - 2 && t > mb - mon[3] / 4 ->
-                    if (bottomBox.let { o -> o == null || r - l > o[2] - o[0] }) bottomBox = intArrayOf(l, t, r, mb)
+                    if (bottomBox.let { o -> o == null || r - l > o[2] - o[0] }) { bottomBox = intArrayOf(l, t, r, mb); bottomFrame = frame }
                 h >= w * 2 && l <= ml + 2 && r < ml + mon[2] / 4 -> leftPx = max(leftPx, r - ml)
                 h >= w * 2 && r >= mr - 2 && l > mr - mon[2] / 4 -> rightPx = max(rightPx, mr - l)
             }
@@ -114,7 +116,7 @@ class LinuxProbe {
                 now,
             ).also { kinds[id] = it }
             val g = c.rootGeometry(w) ?: continue
-            if (dockType in info.type) { panel(g[0], g[1], g[0] + g[2], g[1] + g[3]); continue }
+            if (dockType in info.type) { panel(g[0], g[1], g[0] + g[2], g[1] + g[3], c.topLevel(w).toLong()); continue }
             if (info.type.any { it in skipTypes }) continue
             val desk = c.long(w, "_NET_WM_DESKTOP")
             if (desk != null && desk != cur && desk != 0xFFFFFFFFL) continue
@@ -131,6 +133,9 @@ class LinuxProbe {
                 frontApp = info.cls.ifBlank { null }
                 // a window that says it fills the screen, or one that covers it with no frame (a game, a film)
                 fullScreen = full in state || (l <= ml && t <= mt && r >= mr && b >= mb && (fe == null || fe.all { it == 0L }))
+                // its title bar: the frame's top (or, drawn by the app itself, its top 46 points)
+                val bar = maxOf(fe?.getOrNull(2)?.toInt() ?: 0, (40 * k).roundToInt())
+                frontBox = LinuxStage.Front(c.topLevel(w).toLong(), l, t, r, t + bar)
             }
             // where its button is on the panel (panels that say so: Xfce, MATE, KDE on X11, Cinnamon)
             c.longs(w, "_NET_WM_ICON_GEOMETRY", 4)?.takeIf { it.size == 4 && it[2] > 4 && it[3] > 4 }?.let { ig ->
@@ -147,7 +152,7 @@ class LinuxProbe {
         if (help != null) {
             val f = help.screen?.let { sc -> X.lib.XDisplayWidth(c.d, c.screen) / sc.w } ?: 1f
             fun px(v: Float) = (v * f).roundToInt()
-            wins.clear(); icons.clear(); frontApp = null; fullScreen = false
+            wins.clear(); icons.clear(); frontApp = null; fullScreen = false; frontBox = null
             for (w in help.windows.asReversed()) {
                 val l = px(w.box.l); val t = px(w.box.t); val r = px(w.box.r); val b = px(w.box.b)
                 if (w.dock) { panel(l, t, r, b); continue }
@@ -155,23 +160,42 @@ class LinuxProbe {
                 if (w.front) {
                     frontApp = w.cls.ifBlank { null }
                     fullScreen = w.full || (l <= ml && t <= mt && r >= mr && b >= mb)
+                    // not an X window: floofs over its title bar are left out rather than stacked behind it
+                    frontBox = LinuxStage.Front(0L, l, t, r, t + (46 * k).roundToInt())
                 }
                 wins += Win(w.id.hashCode().toLong(), w.cls, Box(l / k, t / k, r / k, b / k))
             }
         }
 
         // panels the desktop draws itself: the strips windows are kept out of
+        var gapBottom = 0
         work(c, cur, mon)?.let { wa ->
             val gt = wa[1] - mt; val gb = mb - (wa[1] + wa[3]); val gl = wa[0] - ml; val gr = mr - (wa[0] + wa[2])
             if (gt in 1 until mon[3] / 4) topPx = max(topPx, gt)
+            if (gb in 1 until mon[3] / 4) gapBottom = gb
             if (gb in 1 until mon[3] / 4 && bottomBox == null) bottomBox = intArrayOf(ml, mb - gb, mr, mb)
             if (gl in 1 until mon[2] / 4) leftPx = max(leftPx, gl)
             if (gr in 1 until mon[2] / 4) rightPx = max(rightPx, gr)
         }
+        // a small dock that windows may go under (it hides and shows itself, like Xfce's): not the floofs' floor
+        // (they'd stand in the air beside it); the floor is the screen's edge, and the floofs go under the dock
+        // when it shows
+        val floating = ArrayList<LinuxStage.Dock>()
+        bottomBox?.let { bb ->
+            if (bb[2] - bb[0] < mon[2] * 0.6f && gapBottom < (bb[3] - bb[1]) / 2) {
+                floating += LinuxStage.Dock(bottomFrame, bb[0], bb[1], bb[2], bb[3])
+                bottomBox = null
+            }
+        }
+        // GNOME, its helper not running yet: its top bar hides while a window fills the screen
+        if (LinuxHelpers.topBarHidden && topPx > 0) fullScreen = true
+        LinuxStage.docks = floating
+        LinuxStage.front = if (fullScreen) null else frontBox
 
         // the floofs' world: the screen beside any side dock
         val sl = ml + leftPx; val sr = mr - rightPx
         origin = intArrayOf(sl, mt)
+        LinuxStage.spill = intArrayOf(leftPx, rightPx)
         val screen = Box(sl / k, mt / k, sr / k, mb / k)
         val top = topPx / k
         val bottom = bottomBox?.let { Box(max(it[0], sl) / k, it[1] / k, min(it[2], sr) / k, it[3] / k) }?.takeIf { it.w > 40f }
@@ -194,6 +218,9 @@ class LinuxProbe {
                 if (batt != null) items += MenuItem(BarItem.BATTERY, Box(r - h * 1.6f, screen.t, r - h * 0.9f, screen.t + h))
             } else {
                 val r = mr / k - h * 0.2f
+                // a bar full of buttons, the tray and the clock (Xfce, MATE): nobody naps on it; the clock's floof
+                // hangs under the clock instead
+                items += MenuItem(BarItem.OTHER, Box(screen.l, screen.t, screen.r, screen.t + h))
                 items += MenuItem(BarItem.CLOCK, Box(r - h * 3f, screen.t, r, screen.t + h))
                 items += MenuItem(BarItem.WIFI, Box(r - h * 4.1f, screen.t, r - h * 3.3f, screen.t + h))
                 if (batt != null) items += MenuItem(BarItem.BATTERY, Box(r - h * 5.1f, screen.t, r - h * 4.3f, screen.t + h))

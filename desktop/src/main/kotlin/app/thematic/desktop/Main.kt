@@ -385,6 +385,7 @@ fun ApplicationScope.FloofsApp() {
         LaunchedEffect(Unit) { Floofs.probeLoop() }
         LaunchedEffect(Unit) { Floofs.linuxLoop() }
         DisposableEffect(Unit) {
+            LinuxDesk.quit = { LinuxDesk.untray(); LinuxHelpers.stop(); exitApplication() }
             LinuxDesk.tray(lines = {
                 trayLines(
                     tucked = tucked, atLogin = atLogin,
@@ -394,7 +395,7 @@ fun ApplicationScope.FloofsApp() {
                     onTuck = { tucked = !tucked; Floofs.tuck(tucked) },
                     onLogin = { atLogin = !atLogin; LoginItem.set(atLogin) },
                     onReport = { Floofs.copyReport() },
-                    onExit = { LinuxDesk.untray(); LinuxHelpers.stop(); exitApplication() },
+                    onExit = { LinuxDesk.quit() },
                 )
             }, onOpen = { Floofs.show() })
             onDispose { LinuxDesk.untray() }

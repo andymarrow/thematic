@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Makes Floofs' three Linux downloads from the app folder Gradle builds (:desktop:createDistributable):
-#   Floofs-x86_64.AppImage   one file for any Linux: download, open, done
-#   floofs_<ver>_amd64.deb   Ubuntu, Mint, Debian, Pop!_OS, Zorin, elementary
-#   floofs-<ver>-1.x86_64.rpm Fedora, openSUSE
+#   Floofs.AppImage   one file for any Linux: download, open, done
+#   Floofs.deb        Ubuntu, Mint, Debian, Pop!_OS, Zorin, elementary
+#   Floofs.rpm        Fedora, openSUSE
+# (plain names: they're what people see in their Downloads folder)
 # into desktop/build/installer, each with its SHA-256. Needs nfpm and appimagetool on the PATH (or NFPM= and
 # APPIMAGETOOL= pointing at them); appimagetool runs without FUSE here (--appimage-extract-and-run).
 set -euo pipefail
@@ -17,7 +18,7 @@ ait="${APPIMAGETOOL:-appimagetool}"
 [ -x "$app/bin/Floofs" ] || { echo "no app folder at $app: run ./gradlew :desktop:createDistributable first" >&2; exit 1; }
 
 rm -rf "$stage" && mkdir -p "$stage/icons" "$out"
-rm -f "$out"/Floofs-x86_64.AppImage* "$out"/floofs_*.deb* "$out"/floofs-*.rpm*
+rm -f "$out"/Floofs.AppImage* "$out"/Floofs.deb* "$out"/Floofs.rpm*
 
 # the icon at the sizes desktops ask for, from the 256-pixel one Windows uses too
 for s in 48 64 128 256; do
@@ -31,8 +32,8 @@ cp "$here/after-install.sh" "$here/after-remove.sh" "$stage/"
 
 # .deb and .rpm
 sed -e "s#\${FLOOFS_VERSION}#$ver#g" -e "s#\${FLOOFS_APP}#$app#g" -e "s#\${FLOOFS_STAGE}#$stage#g" "$here/nfpm.yaml" > "$stage/nfpm.yaml"
-"$nfpm" package --config "$stage/nfpm.yaml" --packager deb --target "$out/floofs_${ver}_amd64.deb"
-"$nfpm" package --config "$stage/nfpm.yaml" --packager rpm --target "$out/floofs-${ver}-1.x86_64.rpm"
+"$nfpm" package --config "$stage/nfpm.yaml" --packager deb --target "$out/Floofs.deb"
+"$nfpm" package --config "$stage/nfpm.yaml" --packager rpm --target "$out/Floofs.rpm"
 
 # the AppImage: the app folder inside, its entry and icon at the top
 appdir="$stage/Floofs.AppDir"
@@ -45,10 +46,10 @@ cp "$stage/app.thematic.floofs.metainfo.xml" "$appdir/usr/share/metainfo/"
 cp "$stage/icons/256/app.thematic.floofs.png" "$appdir/app.thematic.floofs.png"
 ln -sf app.thematic.floofs.png "$appdir/.DirIcon"
 for s in 48 64 128 256; do mkdir -p "$appdir/usr/share/icons/hicolor/${s}x${s}/apps"; cp "$stage/icons/$s/app.thematic.floofs.png" "$appdir/usr/share/icons/hicolor/${s}x${s}/apps/"; done
-ARCH=x86_64 "$ait" --appimage-extract-and-run --no-appstream "$appdir" "$out/Floofs-x86_64.AppImage"
+ARCH=x86_64 "$ait" --appimage-extract-and-run --no-appstream "$appdir" "$out/Floofs.AppImage"
 
 cd "$out"
-for f in Floofs-x86_64.AppImage "floofs_${ver}_amd64.deb" "floofs-${ver}-1.x86_64.rpm"; do
+for f in Floofs.AppImage Floofs.deb Floofs.rpm; do
   sha256sum "$f" > "$f.sha256"
   echo "$f $(stat -c %s "$f") bytes, SHA-256 $(cut -d' ' -f1 "$f.sha256")"
 done

@@ -40,6 +40,7 @@ class Bus private constructor(private val ch: SocketChannel) {
     private val serial = AtomicInteger(0)
     private val pending = ConcurrentHashMap<Int, CompletableFuture<Msg>>()
     private val signals = CopyOnWriteArrayList<(Msg) -> Unit>()
+    private val heard = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "floofs-bus-signals").also { it.isDaemon = true } }
     private val objects = ConcurrentHashMap<String, (Msg) -> Answer?>()
     @Volatile private var open = true
     var name: String = ""
@@ -179,7 +180,9 @@ class Bus private constructor(private val ch: SocketChannel) {
     private fun dispatch(m: Msg) {
         when (m.type) {
             2, 3 -> pending[m.replyTo]?.complete(m)
-            4 -> for (f in signals) runCatching { f(m) }
+            // on a thread of their own: a listener may call the bus and wait for the answer, which only this
+            // thread can read (the tray registering again when the panel restarts, say)
+            4 -> heard.execute { for (f in signals) runCatching { f(m) }.onFailure { Log.w("bus: signal ${m.member}: $it") } }
             1 -> {
                 val noReply = false
                 val a: Answer? = when {
@@ -353,16 +356,21 @@ class Bus private constructor(private val ch: SocketChannel) {
             File("/proc/self/status").readLines().first { it.startsWith("Uid:") }.split(Regex("\\s+"))[1].toLong()
         }.getOrDefault(0L)
 
-        private fun connect(): Bus {
+        /** Another bus at [address] (the accessibility bus, say); null when it can't be reached. */
+        fun open(address: String): Bus? = runCatching { connect(address) }.onFailure { Log.w("bus: can't open $address: $it") }.getOrNull()
+
+        private fun connect(other: String? = null): Bus {
             if (!realLinux) error("not Linux")
-            val addr = System.getenv("DBUS_SESSION_BUS_ADDRESS").orEmpty()
+            val addr = other ?: System.getenv("DBUS_SESSION_BUS_ADDRESS").orEmpty()
             val paths = addr.split(';').mapNotNull { a ->
                 if (!a.startsWith("unix:")) return@mapNotNull null
                 a.removePrefix("unix:").split(',').firstOrNull { it.startsWith("path=") }?.removePrefix("path=")
             }.toMutableList()
             // the usual place on every systemd Linux, for when the address says "abstract" (Java can't open those)
-            System.getenv("XDG_RUNTIME_DIR")?.let { paths += "$it/bus" }
-            paths += "/run/user/${uid()}/bus"
+            if (other == null) {
+                System.getenv("XDG_RUNTIME_DIR")?.let { paths += "$it/bus" }
+                paths += "/run/user/${uid()}/bus"
+            }
             val path = paths.firstOrNull { File(it).exists() } ?: error("no bus socket (address '$addr')")
             val ch = SocketChannel.open(StandardProtocolFamily.UNIX)
             ch.connect(UnixDomainSocketAddress.of(path))

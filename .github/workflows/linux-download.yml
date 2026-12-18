@@ -33,14 +33,14 @@ jobs:
           set -euo pipefail
           V=$(sed -n 's/^val linuxVersion = "\(.*\)"/\1/p' desktop/build.gradle.kts)
           tag="linux-$V"
-          files=(Floofs-x86_64.AppImage "floofs_${V}_amd64.deb" "floofs-${V}-1.x86_64.rpm")
+          files=(Floofs.AppImage Floofs.deb Floofs.rpm)
           for f in "${files[@]}"; do test -f "$f" || { echo "::error::$f is missing"; exit 1; }; done
           {
             echo "Floofs for Linux $V. One download for every Linux:"
             echo ""
-            echo "- Floofs-x86_64.AppImage: any Linux. Download it, then open it (allow it to run as a program if asked)."
-            echo "- floofs_${V}_amd64.deb: Ubuntu, Linux Mint, Debian, Pop!_OS, Zorin, elementary. Open it to install."
-            echo "- floofs-${V}-1.x86_64.rpm: Fedora, openSUSE. Open it to install."
+            echo "- Floofs.deb: Ubuntu, Linux Mint, Debian, Pop!_OS, Zorin, elementary. Open it to install."
+            echo "- Floofs.rpm: Fedora, openSUSE. Open it to install."
+            echo "- Floofs.AppImage: any other Linux. Download it, allow it to run as a program, then open it."
             echo ""
             echo "Download page: https://floofs-world.miheretab.space/download#linux"
             echo ""

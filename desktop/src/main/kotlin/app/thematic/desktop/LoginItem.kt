@@ -50,10 +50,11 @@ object LoginItem {
                 [Desktop Entry]
                 Type=Application
                 Name=Floofs
+                Comment=Tiny animals that live on your desktop
                 Exec="${exe.replace("\"", "\\\"")}" --login
+                TryExec=$exe
                 Icon=app.thematic.floofs
                 Terminal=false
-                NoDisplay=true
                 X-GNOME-Autostart-enabled=true
                 """.trimIndent() + "\n",
             )
