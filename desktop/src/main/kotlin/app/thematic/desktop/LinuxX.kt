@@ -239,6 +239,47 @@ internal class XConn private constructor(val d: Pointer) {
         } finally { X.lib.XFree(p) }
     }
 
+    /** A property's raw bytes (8-bit items). */
+    fun bytes(w: NativeLong, prop: String, max: Long = 65536): ByteArray? {
+        val st = X.lib.XGetWindowProperty(d, w, atom(prop), NativeLong(0), NativeLong(max / 4), 0, NativeLong(X.AnyPropertyType), aType, aFormat, nItems, after, data)
+        val p = data.value
+        if (st != 0 || p == null) return null
+        try {
+            if (aFormat.value != 8) return null
+            return p.getByteArray(0, nItems.value.toInt())
+        } finally { X.lib.XFree(p) }
+    }
+
+    /**
+     * The desktop's settings for programs (XSETTINGS: what GNOME, Cinnamon, Xfce and MATE tell every app, like the
+     * window scale), as name to value (Int or String). Empty when no settings daemon runs.
+     */
+    fun xsettings(): Map<String, Any> {
+        val owner = X.lib.XGetSelectionOwner(d, atom("_XSETTINGS_S$screen"))
+        if (owner.toLong() == 0L) return emptyMap()
+        val b = bytes(owner, "_XSETTINGS_SETTINGS", 1 shl 20) ?: return emptyMap()
+        return runCatching {
+            val buf = java.nio.ByteBuffer.wrap(b).order(if (b[0].toInt() == 1) java.nio.ByteOrder.BIG_ENDIAN else java.nio.ByteOrder.LITTLE_ENDIAN)
+            val n = buf.getInt(8)
+            var at = 12
+            val out = HashMap<String, Any>()
+            fun pad(x: Int) = (x + 3) and 3.inv()
+            repeat(n) {
+                val type = b[at].toInt()
+                val len = buf.getShort(at + 2).toInt() and 0xffff
+                val name = String(b, at + 4, len, Charsets.UTF_8)
+                at += 4 + pad(len) + 4
+                when (type) {
+                    0 -> { out[name] = buf.getInt(at); at += 4 }
+                    1 -> { val sl = buf.getInt(at); out[name] = String(b, at + 4, sl, Charsets.UTF_8); at += 4 + pad(sl) }
+                    2 -> at += 8
+                    else -> return@runCatching out
+                }
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
     /** The atoms of an atom-list property, by name (asked for once per name). */
     fun atomSet(w: NativeLong, prop: String): Set<Long> = longs(w, prop, 64)?.toSet() ?: emptySet()
 

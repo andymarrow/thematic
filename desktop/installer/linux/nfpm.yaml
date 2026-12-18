@@ -1,0 +1,69 @@
+# The Ubuntu/Mint/Debian (.deb) and Fedora/openSUSE (.rpm) packages: Floofs in /opt/floofs, in the app menu, with
+# its icon, opening floofs:// links. Made by package.sh from the app folder Gradle builds (createDistributable).
+name: floofs
+arch: amd64
+platform: linux
+version: ${FLOOFS_VERSION}
+release: "1"
+section: games
+priority: optional
+maintainer: Floofs
+description: |
+  Tiny animals that live on your desktop.
+  Little hand-drawn animals sit on your panel, nap by the clock, ride your
+  windows and keep you company.
+vendor: Floofs
+homepage: https://floofs-world.miheretab.space
+license: Proprietary
+contents:
+  - src: ${FLOOFS_APP}
+    dst: /opt/floofs
+    type: tree
+  - src: /opt/floofs/bin/Floofs
+    dst: /usr/bin/floofs
+    type: symlink
+  - src: ${FLOOFS_STAGE}/app.thematic.floofs.desktop
+    dst: /usr/share/applications/app.thematic.floofs.desktop
+  - src: ${FLOOFS_STAGE}/app.thematic.floofs.metainfo.xml
+    dst: /usr/share/metainfo/app.thematic.floofs.metainfo.xml
+  - src: ${FLOOFS_STAGE}/icons/48/app.thematic.floofs.png
+    dst: /usr/share/icons/hicolor/48x48/apps/app.thematic.floofs.png
+  - src: ${FLOOFS_STAGE}/icons/64/app.thematic.floofs.png
+    dst: /usr/share/icons/hicolor/64x64/apps/app.thematic.floofs.png
+  - src: ${FLOOFS_STAGE}/icons/128/app.thematic.floofs.png
+    dst: /usr/share/icons/hicolor/128x128/apps/app.thematic.floofs.png
+  - src: ${FLOOFS_STAGE}/icons/256/app.thematic.floofs.png
+    dst: /usr/share/icons/hicolor/256x256/apps/app.thematic.floofs.png
+scripts:
+  postinstall: ${FLOOFS_STAGE}/after-install.sh
+  postremove: ${FLOOFS_STAGE}/after-remove.sh
+overrides:
+  deb:
+    depends:
+      - libx11-6
+      - libxext6
+      - libxrender1
+      - libxtst6
+      - libxi6
+      - libxrandr2
+      - libgl1
+      - libfontconfig1
+    recommends:
+      - libxss1
+  # by the libraries themselves, so Fedora and openSUSE (whose package names differ) both find them
+  rpm:
+    depends:
+      - libX11.so.6()(64bit)
+      - libXext.so.6()(64bit)
+      - libXrender.so.1()(64bit)
+      - libXtst.so.6()(64bit)
+      - libXi.so.6()(64bit)
+      - libXrandr.so.2()(64bit)
+      - libGL.so.1()(64bit)
+      - libfontconfig.so.1()(64bit)
+rpm:
+  group: Amusements/Games
+  summary: Tiny animals that live on your desktop
+deb:
+  fields:
+    Bugs: https://floofs-world.miheretab.space

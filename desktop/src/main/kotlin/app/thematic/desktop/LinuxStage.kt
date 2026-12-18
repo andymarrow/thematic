@@ -80,6 +80,8 @@ object LinuxStage {
     /** A locked screen (or a screen saver) is up: the floofs hide until it's gone. */
     @Volatile var covered = false
         private set
+    /** xscreensaver has blanked or locked the screen. */
+    private var saver = false
 
     fun start(): Boolean {
         if (started || !realLinux) return started
@@ -178,7 +180,16 @@ object LinuxStage {
                 changed(); return false
             }
             X.DestroyNotify -> { if (loose.remove(ev.mapWindow) != null) checkCovered() }
-            X.PropertyNotify -> if (ev.window == c.root.toLong()) { changed(); return true }
+            X.PropertyNotify -> if (ev.window == c.root.toLong()) {
+                // xscreensaver says on the root window when it blanks or locks the screen (it has no other way)
+                if (ev.propAtom == c.atom("_SCREENSAVER_STATUS").toLong()) {
+                    val st = c.longs(c.root, "_SCREENSAVER_STATUS", 3)?.firstOrNull() ?: 0L
+                    val on = st != 0L && (st == c.atom("BLANK").toLong() || st == c.atom("LOCK").toLong())
+                    if (on != saver) { saver = on; checkCovered() }
+                    return false
+                }
+                changed(); return true
+            }
         }
         return false
     }
@@ -187,7 +198,7 @@ object LinuxStage {
 
     /** A window outside the window manager's care covers the whole screen: a locked screen or a screen saver. */
     private fun checkCovered() {
-        val now = loose.values.any { it.mapped && it.l <= 0 && it.t <= 0 && it.r >= screenW && it.b >= screenH }
+        val now = saver || loose.values.any { it.mapped && it.l <= 0 && it.t <= 0 && it.r >= screenW && it.b >= screenH }
         if (now != covered) { covered = now; Log.w(if (now) "screen covered (locked?): floofs hide" else "screen uncovered"); onPress?.invoke() }
     }
 
@@ -242,6 +253,8 @@ object LinuxStage {
         var x = Int.MIN_VALUE; var y = Int.MIN_VALUE; var w = 0; var h = 0
         var inputKey = 0
         var boundKey = 0
+        /** When its pixels were last painted (System.nanoTime). */
+        var paintedAt = 0L
 
         /** Pixels for at least [w] x [h], kept and reused; grown in steps so a walking floof doesn't reallocate. */
         fun fit(w: Int, h: Int): Boolean {
@@ -304,6 +317,17 @@ object LinuxStage {
     private var saidOut = false
     private var hiddenAll = false
 
+    /** How often a group of still floofs is painted (nanoseconds between pictures). */
+    private const val CALM_NS = 80_000_000L
+
+    /** Everyone in the group sits still, and there's nothing else in it (no bubble, no sparkles). */
+    private fun calm(engine: Engine, g: WinStage.Group): Boolean = g.parts.all { part ->
+        part.order == 0 && engine.pets.getOrNull(part.pet)?.let { p ->
+            p.mode == app.thematic.engine.Mode.HIDDEN ||
+                (p.mode == app.thematic.engine.Mode.PERCH && (p.act == app.thematic.engine.Act.IDLE || p.act == app.thematic.engine.Act.SLEEP) && p.vis >= 1f)
+        } == true
+    }
+
     /** One window's update for the windows' thread: where, how big, its pixels, and which of them take clicks. */
     private class Op(val slot: Slot, val x: Int, val y: Int, val w: Int, val h: Int, val input: Memory?, val inputN: Int, val bound: Memory?, val boundN: Int)
 
@@ -334,7 +358,13 @@ object LinuxStage {
         }
         val ops = ArrayList<Op>(plan.size)
         val t1 = System.nanoTime()
-        for ((g, sl) in plan) paint(g, sl, w, h, originX, originY)?.let { ops += it }
+        val now = System.nanoTime()
+        for ((g, sl) in plan) {
+            // a group of floofs sitting still (sleeping, or just breathing) doesn't need all 60 pictures a second
+            // while a friend elsewhere runs about: a dozen is plenty, and costs a fifth
+            if (sl.shown && now - sl.paintedAt < CALM_NS && calm(engine, g) && WinStage.frameOf(g, w, h).let { f -> f[0] + originX == sl.x && f[1] + originY == sl.y }) continue
+            paint(g, sl, w, h, originX, originY)?.let { ops += it; sl.paintedAt = now }
+        }
         for (p in parts) p.pic.close()
         val drop = slots.filter { it !in used && it.shown }
         val t2 = System.nanoTime()

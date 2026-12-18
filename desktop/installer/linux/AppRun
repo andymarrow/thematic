@@ -1,0 +1,4 @@
+#!/bin/sh
+# The one-file download's way in: Floofs itself, wherever the AppImage was opened from.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/floofs/bin/Floofs" "$@"

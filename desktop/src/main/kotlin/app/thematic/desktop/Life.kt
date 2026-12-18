@@ -189,8 +189,12 @@ class Life(
         if (!world.hideAll) { play.step(dt, desk, cx, cy); showOff(dt) }
         if (world.trayBelow) noHanging()
         val busy = engine.isBusy()
+        // someone moving, or held, or fading in or out; rather than only a "z" or a heart drifting up from a floof
+        // sitting still, which reads as smooth at a third of the pace and costs a third
+        val moving = busy && engine.pets.any { it.mode != Mode.HIDDEN && (it.mode != Mode.PERCH || it.act != Act.IDLE && it.act != Act.SLEEP || it.vis < 1f) }
         val fps = when {
-            busy -> 60f
+            moving -> 60f
+            busy -> 24f
             engine.isDormant() -> 2f
             engine.pets.all { it.mode == Mode.HIDDEN || it.act == Act.SLEEP } -> 8f
             else -> 20f

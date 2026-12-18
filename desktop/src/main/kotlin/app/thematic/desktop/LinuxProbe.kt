@@ -251,20 +251,20 @@ class LinuxProbe {
 
     companion object {
         /**
-         * Pixels per point: the desktop's text size setting (Xft.dpi: 96 is 1x, 192 is 2x, 144 is 1.5x), which every
-         * Linux desktop sets for X programs; or GDK_SCALE; or 1.
+         * Pixels per point, the way the desktop tells programs: its window scale (GNOME, Cinnamon and Xfce say it in
+         * their settings for programs), or its text size for X programs (Xft.dpi: 96 is 1x, 144 is 1.5x, 192 is 2x;
+         * KDE says it this way) without GNOME's "large text" on top, or GDK_SCALE if someone set it; at least 1.
          */
         internal fun scaleOf(c: XConn): Float {
+            val xs = c.xsettings()
+            val ws = (xs["Gdk/WindowScalingFactor"] as? Int)?.toFloat() ?: 0f
             val res = c.text(c.root, "RESOURCE_MANAGER", 1 shl 20, '\n').orEmpty()
             val dpi = res.lineSequence().firstOrNull { it.startsWith("Xft.dpi:") }?.substringAfter(':')?.trim()?.toFloatOrNull()
-            val gdk = System.getenv("GDK_SCALE")?.toFloatOrNull()
-            val s = when {
-                dpi != null && dpi >= 72f -> dpi / 96f
-                gdk != null -> gdk
-                else -> 1f
-            }
-            // in quarter steps, so a 1.04 (a large-text setting) doesn't blur the floofs
-            return ((s * 4f).roundToInt() / 4f).coerceIn(1f, 4f)
+                ?: (xs["Xft/DPI"] as? Int)?.takeIf { it > 0 }?.let { it / 1024f } ?: 0f
+            val text = (xs["Gdk/UnscaledDPI"] as? Int)?.takeIf { it > 0 }?.let { it / 1024f / 96f }?.takeIf { it in 0.5f..3f } ?: 1f
+            val gdk = System.getenv("GDK_SCALE")?.toFloatOrNull() ?: 0f
+            val fromDpi = if (dpi >= 72f) ((dpi / text / 96f) * 4f).roundToInt() / 4f else 0f
+            return maxOf(ws, fromDpi, gdk, 1f).coerceAtMost(4f)
         }
 
         /** The battery, if this computer has one: its level and whether it's plugged in. */

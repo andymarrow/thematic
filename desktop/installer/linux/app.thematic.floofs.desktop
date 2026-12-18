@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Floofs
+GenericName=Desktop pets
+Comment=Tiny animals that live on your desktop
+Exec=@EXEC@ %u
+Icon=app.thematic.floofs
+Terminal=false
+Categories=Game;Amusement;
+Keywords=pets;cats;dogs;animals;desktop;cute;
+MimeType=x-scheme-handler/floofs;
+StartupWMClass=Floofs
+StartupNotify=true
