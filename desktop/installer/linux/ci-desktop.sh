@@ -55,6 +55,7 @@ active() { xprop -root _NET_ACTIVE_WINDOW 2> /dev/null | grep -o '0x[0-9a-f]*' |
 
 # a starter squad out at once, the window closing after a while, where each floof is written every second
 FLOOFS_CHECK=1 FLOOFS_TOUR=1 "$app" > "$out/app.log" 2>&1 &
+apppid=$!
 ok=1
 if ! waitfor "check: window closed" 150; then echo "::error::The floofs never came out on $desk"; ok=0; fi
 sleep 2
@@ -115,7 +116,8 @@ fi
 xdotool windowkill "$term" 2> /dev/null; frames window-closed 4 0.5
 
 cp "$log" "$out/Floofs.log" 2> /dev/null
-pkill -f "$app" 2> /dev/null; pkill -f "app.thematic.desktop.MainKt" 2> /dev/null
+# only the Floofs this tour started (another may be running on the same machine)
+pkill -P "$apppid" 2> /dev/null; kill "$apppid" 2> /dev/null
 grep -E "check: |screen (covered|uncovered|locked|unlocked)|tray:|floof windows" "$out/Floofs.log" | tee "$out/summary.txt"
 convert -delay 50 -loop 0 "$out/frames/*.png" -resize 50% "$out/tour.gif" 2> /dev/null
 montage "$out/frames/*.png" -label '%t' -tile 6x -geometry 320x200+3+3 -pointsize 11 "$out/sheet.png" 2> /dev/null

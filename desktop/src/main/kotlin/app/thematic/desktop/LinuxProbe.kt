@@ -214,6 +214,9 @@ class LinuxProbe {
         val items = ArrayList<MenuItem>()
         if (top > 0f) {
             val h = top
+            // a bar this thin has no room to nap on (a floof there would lose its ears off the top of the screen):
+            // the floofs who live by its clock, Wi-Fi and battery hang under them instead
+            items += MenuItem(BarItem.OTHER, Box(screen.l, screen.t, screen.r, screen.t + h))
             if (clockInMiddle) {
                 val cx = (ml + mon[2] / 2f) / k
                 items += MenuItem(BarItem.CLOCK, Box(cx - h * 2.1f, screen.t, cx + h * 2.1f, screen.t + h))
@@ -223,9 +226,6 @@ class LinuxProbe {
                 if (batt != null) items += MenuItem(BarItem.BATTERY, Box(r - h * 1.6f, screen.t, r - h * 0.9f, screen.t + h))
             } else {
                 val r = mr / k - h * 0.2f
-                // a bar full of buttons, the tray and the clock (Xfce, MATE): nobody naps on it; the clock's floof
-                // hangs under the clock instead
-                items += MenuItem(BarItem.OTHER, Box(screen.l, screen.t, screen.r, screen.t + h))
                 items += MenuItem(BarItem.CLOCK, Box(r - h * 3f, screen.t, r, screen.t + h))
                 items += MenuItem(BarItem.WIFI, Box(r - h * 4.1f, screen.t, r - h * 3.3f, screen.t + h))
                 if (batt != null) items += MenuItem(BarItem.BATTERY, Box(r - h * 5.1f, screen.t, r - h * 4.3f, screen.t + h))

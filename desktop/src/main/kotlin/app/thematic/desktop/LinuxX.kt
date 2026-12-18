@@ -39,6 +39,7 @@ internal interface Xlib : Library {
     fun XChangeProperty(d: Pointer, w: NativeLong, prop: NativeLong, type: NativeLong, format: Int, mode: Int, data: Pointer, n: Int): Int
     fun XFree(p: Pointer): Int
     fun XGetSelectionOwner(d: Pointer, selection: NativeLong): NativeLong
+    fun XGetWindowAttributes(d: Pointer, w: NativeLong, attrs: Pointer): Int
     fun XMatchVisualInfo(d: Pointer, screen: Int, depth: Int, cls: Int, info: Pointer): Int
     fun XCreateColormap(d: Pointer, w: NativeLong, visual: Pointer, alloc: Int): NativeLong
     fun XCreateWindow(
@@ -325,6 +326,14 @@ internal class XConn private constructor(val d: Pointer) {
         val out = LongArray(n.value) { ptr.getLong(it * 8L) }
         X.lib.XFree(ptr)
         return out
+    }
+
+    /** A window that takes input only and draws nothing (a guard window, a screen-edge strip), or one that's gone. */
+    fun inputOnly(w: NativeLong): Boolean {
+        val m = Memory(136)
+        if (X.lib.XGetWindowAttributes(d, w, m) == 0) return true
+        // XWindowAttributes.class (LP64): after x, y, width, height, border_width, depth, visual, root
+        return m.getInt(40) == 2
     }
 
     /** The window's class (WM_CLASS: the program's name, and its class), lowercased and joined. */

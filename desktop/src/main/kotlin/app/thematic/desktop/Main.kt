@@ -343,9 +343,10 @@ object Floofs {
             val dt = ((now - last) / 1e9f).coerceIn(0f, 0.25f)
             last = now
             val wait = runCatching { tick(dt) }.onFailure { Log.w("tick: ${it.stackTraceToString().take(2000)}") }.getOrDefault(0.1f)
+            // the next frame is due a frame's time after this one began, not after its work is done
             val spent = (System.nanoTime() - now) / 1_000_000L
             if (wait <= 1f / 45f) delay((16L - spent).coerceAtLeast(2L))
-            else kotlinx.coroutines.withTimeoutOrNull((wait * 1000f).toLong()) { wake.receive() }
+            else kotlinx.coroutines.withTimeoutOrNull(((wait * 1000f).toLong() - spent).coerceAtLeast(2L)) { wake.receive() }
         }
     }
 
