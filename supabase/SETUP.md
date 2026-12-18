@@ -244,6 +244,18 @@ account. It shows visits, new visitors, download presses for phone, Mac and Wind
 for the first time and how many use it, passes sold, the pages people look at and where they came from.
 After an update of `insights.sql`, run the whole file again: it keeps everything already counted.
 
+## The blog
+
+One more file, [`blog.sql`](blog.sql). Run it after `insights.sql`, the same way. It makes the blog, a place for its
+pictures, and six starter posts as drafts.
+
+Then open `https://floofs-world.miheretab.space/admin`, sign in as the admin and choose **Blog**. Read a draft, change
+what you like and press **Publish**: it is on `https://floofs-world.miheretab.space/blog` within a minute, in the
+sitemap and in the feed, and Bing is told about it straight away. **SEO** on the same page checks what search
+engines see, lists what each post still needs, and has ideas for what to write next.
+
+After an update of `blog.sql`, run the whole file again: posts already written stay as they are.
+
 ## Instagram and Facebook
 
 - **Instagram sign-in isn't possible.** Meta shut down the Instagram login for apps

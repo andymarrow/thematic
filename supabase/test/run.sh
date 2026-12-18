@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs collect.sql, battle.sql, extras.sql and insights.sql twice on a fresh database, then the tests. Needs a Postgres 15+ server.
+# Runs collect.sql, battle.sql, extras.sql, insights.sql and blog.sql twice on a fresh database, then the tests. Needs a Postgres 15+ server.
 #   PGHOST=/path/to/socket PGPORT=5499 PGUSER=postgres supabase/test/run.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -17,8 +17,11 @@ q -f "$here/../extras.sql" >/dev/null
 q -f "$here/../extras.sql" >/dev/null    # and again
 q -f "$here/../insights.sql" >/dev/null
 q -f "$here/../insights.sql" >/dev/null
+q -f "$here/../blog.sql" >/dev/null
+q -f "$here/../blog.sql" >/dev/null
 q -o /dev/null -f "$here/test.sql"
 q -o /dev/null -f "$here/battle_test.sql"
 q -o /dev/null -f "$here/extras_test.sql"
 q -o /dev/null -f "$here/insights_test.sql"
+q -o /dev/null -f "$here/blog_test.sql"
 echo "all tests passed"

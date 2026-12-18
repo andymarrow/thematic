@@ -141,7 +141,8 @@ declare
   sr text := lower(coalesce(came, ''));
   d date := private.utc_today();
 begin
-  if pg !~ '^[a-z0-9-]{1,24}$' then return; end if;
+  -- a page, or a blog post as "blog-<its address>"
+  if pg !~ '^[a-z0-9-]{1,90}$' then return; end if;
   sr := regexp_replace(sr, '^www\.', '');
   if sr !~ '^[a-z0-9.-]{0,60}$' then sr := 'other'; end if;
   -- a lid on rows a day
