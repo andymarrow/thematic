@@ -141,19 +141,22 @@ class LinuxProbe {
         }
         if (kinds.size > seen.size + 64) kinds.keys.retainAll(seen)
 
-        // KDE on Wayland: its window manager says where every window is (Floofs, an X program there, sees only the
-        // other X programs' windows); its boxes are in points already
-        val kde = LinuxKde.latest
-        if (kde != null) {
+        // KDE and GNOME on Wayland: the desktop's helper says where every window is (Floofs, an X program there, sees
+        // only the other X programs' windows); its coordinates scale to X's pixels by the screen's size in each
+        val help = LinuxHelpers.latest
+        if (help != null) {
+            val f = help.screen?.let { sc -> X.lib.XDisplayWidth(c.d, c.screen) / sc.w } ?: 1f
+            fun px(v: Float) = (v * f).roundToInt()
             wins.clear(); icons.clear(); frontApp = null; fullScreen = false
-            for (w in kde.windows.asReversed()) {
-                if (w.dock) { panel((w.box.l * k).roundToInt(), (w.box.t * k).roundToInt(), (w.box.r * k).roundToInt(), (w.box.b * k).roundToInt()); continue }
-                if (w.min || !w.here || w.box.w < 40f || w.box.h < 40f) continue
+            for (w in help.windows.asReversed()) {
+                val l = px(w.box.l); val t = px(w.box.t); val r = px(w.box.r); val b = px(w.box.b)
+                if (w.dock) { panel(l, t, r, b); continue }
+                if (w.min || !w.here || r - l < 40 || b - t < 40) continue
                 if (w.front) {
                     frontApp = w.cls.ifBlank { null }
-                    fullScreen = w.full || (w.box.l * k <= ml && w.box.t * k <= mt && w.box.r * k >= mr && w.box.b * k >= mb)
+                    fullScreen = w.full || (l <= ml && t <= mt && r >= mr && b >= mb)
                 }
-                wins += Win(w.id.hashCode().toLong(), w.cls, w.box)
+                wins += Win(w.id.hashCode().toLong(), w.cls, Box(l / k, t / k, r / k, b / k))
             }
         }
 

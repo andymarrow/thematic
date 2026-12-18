@@ -42,7 +42,9 @@ function floofsSend() {
         var a = workspace.clientArea(KWin.MaximizeArea, workspace.activeScreen, workspace.currentDesktop);
         area = { x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.width), h: Math.round(a.height) };
     } catch (e) {}
-    var json = JSON.stringify({ windows: out, area: area });
+    var screen = null;
+    try { var v = workspace.virtualScreenSize; screen = { w: Math.round(v.width), h: Math.round(v.height) }; } catch (e) {}
+    var json = JSON.stringify({ windows: out, area: area, screen: screen });
     if (json === floofsSent) return;
     floofsSent = json;
     callDBus("app.thematic.floofs", "/KWin", "app.thematic.Floofs", "Windows", json);
