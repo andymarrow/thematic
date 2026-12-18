@@ -81,14 +81,16 @@ language sql immutable set search_path = '' as $$
   select left(nullif(regexp_replace(trim(coalesce(t, '')), '[[:cntrl:]]', '', 'g'), ''), n)
 $$;
 
--- A press of a download button: 'get-phone', 'get-mac', 'get-win', or 'get' from before they were told apart.
+-- A press of a download button: 'get-phone', 'get-mac', 'get-win', 'get-linux', or 'get' from before they were told apart.
 create or replace function private.is_download(page text) returns boolean
 language sql immutable set search_path = '' as $$ select page = 'get' or page like 'get-%' $$;
 
--- Which Floofs checked in: the Mac and Windows apps call themselves "Apple" "Mac" and "PC" "Windows PC".
+-- Which Floofs checked in: the Mac, Windows and Linux apps call themselves "Apple" "Mac", "PC" "Windows PC" and
+-- "PC" "Linux PC".
 create or replace function private.kind_of(maker text, model text) returns text
 language sql immutable set search_path = '' as $$
-  select case when model = 'Windows PC' then 'windows' when maker = 'Apple' and model = 'Mac' then 'mac' else 'phone' end
+  select case when model = 'Windows PC' then 'windows' when model = 'Linux PC' then 'linux'
+    when maker = 'Apple' and model = 'Mac' then 'mac' else 'phone' end
 $$;
 
 -- what: 'open' (the app was opened) or 'out' (the daily check-in while the characters are out).
@@ -477,7 +479,8 @@ begin
   with
   sd as (
     select s.day, s.page, s.src, s.views, s.fresh,
-      case s.page when 'get-phone' then 'phone' when 'get-mac' then 'mac' when 'get-win' then 'windows' when 'get' then 'any' end as dl
+      case s.page when 'get-phone' then 'phone' when 'get-mac' then 'mac' when 'get-win' then 'windows' when 'get-linux' then 'linux'
+        when 'get' then 'any' end as dl
     from private.site_days s where s.day >= pf
   ),
   dev as (
@@ -485,7 +488,7 @@ begin
     from private.phones p
   ),
   ad as (select a.day, a.device, dev.kind from private.app_days a join dev on dev.device = a.device where a.day >= pf),
-  kinds as (select x.k, x.i from unnest(array['phone', 'mac', 'windows']) with ordinality as x(k, i)),
+  kinds as (select x.k, x.i from unnest(array['phone', 'mac', 'windows', 'linux']) with ordinality as x(k, i)),
   -- passes bought on the website: kept, or waiting for their buyer to sign in
   sold as (
     select x.since from private.passes x where x.source = 'polar' and x.ended_at is null
@@ -500,6 +503,7 @@ begin
       coalesce(sum(sd.views) filter (where sd.dl = 'phone'), 0) as phone,
       coalesce(sum(sd.views) filter (where sd.dl = 'mac'), 0) as mac,
       coalesce(sum(sd.views) filter (where sd.dl = 'windows'), 0) as windows,
+      coalesce(sum(sd.views) filter (where sd.dl = 'linux'), 0) as linux,
       coalesce(sum(sd.views) filter (where sd.dl = 'any'), 0) as anyk
     from sd where sd.day >= f group by sd.day
   ),
@@ -508,7 +512,7 @@ begin
   days as (
     select coalesce(jsonb_agg(jsonb_build_object(
       'd', x.d, 'visits', coalesce(s.visits, 0), 'visitors', coalesce(s.visitors, 0),
-      'phone', coalesce(s.phone, 0), 'mac', coalesce(s.mac, 0), 'windows', coalesce(s.windows, 0), 'any', coalesce(s.anyk, 0),
+      'phone', coalesce(s.phone, 0), 'mac', coalesce(s.mac, 0), 'windows', coalesce(s.windows, 0), 'linux', coalesce(s.linux, 0), 'any', coalesce(s.anyk, 0),
       'installs', coalesce(nw.installs, 0), 'active', coalesce(a.active, 0)
     ) order by x.d), '[]'::jsonb) as j
     from span_days x left join dsite s on s.day = x.d left join dnew nw on nw.day = x.d left join dact a on a.day = x.d

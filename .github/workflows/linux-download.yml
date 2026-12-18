@@ -1,0 +1,58 @@
+# Puts the newest Linux downloads (built and tested by the Linux workflow) behind the website's "Download for Linux"
+# buttons: a GitHub release named for the Linux version, like linux-1.0.0, with the AppImage (any Linux), the .deb
+# (Ubuntu, Mint, Debian) and the .rpm (Fedora, openSUSE) on it. Run it from the Actions tab (Linux download → Run
+# workflow) once a Linux build has passed. Running it again for the same version replaces the files.
+name: Linux download
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The newest downloads from the Linux workflow
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Floofs-linux-downloads&per_page=1" --jq '.artifacts[0].id // empty')
+          if [ -z "$id" ]; then echo "::error::No Linux downloads yet: let the Linux workflow finish first."; exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > downloads.zip
+          unzip -o downloads.zip
+          for f in *.sha256; do sha256sum -c "$f"; done
+
+      - name: Publish them
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^val linuxVersion = "\(.*\)"/\1/p' desktop/build.gradle.kts)
+          tag="linux-$V"
+          files=(Floofs-x86_64.AppImage "floofs_${V}_amd64.deb" "floofs-${V}-1.x86_64.rpm")
+          for f in "${files[@]}"; do test -f "$f" || { echo "::error::$f is missing"; exit 1; }; done
+          {
+            echo "Floofs for Linux $V. One download for every Linux:"
+            echo ""
+            echo "- Floofs-x86_64.AppImage: any Linux. Download it, then open it (allow it to run as a program if asked)."
+            echo "- floofs_${V}_amd64.deb: Ubuntu, Linux Mint, Debian, Pop!_OS, Zorin, elementary. Open it to install."
+            echo "- floofs-${V}-1.x86_64.rpm: Fedora, openSUSE. Open it to install."
+            echo ""
+            echo "Download page: https://floofs-world.miheretab.space/download#linux"
+            echo ""
+            echo "SHA-256:"
+            for f in "${files[@]}"; do echo "- $f: $(cut -d' ' -f1 "$f.sha256")"; done
+          } > notes.md
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+            gh release edit "$tag" --notes-file notes.md
+          else
+            gh release create "$tag" "${files[@]}" --title "Floofs for Linux $V" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
+          fi
+          for f in "${files[@]}"; do
+            echo "::notice title=$f::https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$f ($(stat -c %s "$f") bytes, SHA-256 $(cut -d' ' -f1 "$f.sha256"))"
+          done

@@ -115,9 +115,11 @@ select public.site_hit('get-phone', '', false);
 select public.site_hit('get-phone', '', false);
 select public.site_hit('get-mac', 'google.com', false);   -- a press isn't a visit, wherever it came from
 select public.site_hit('get-win', '', false);
--- the Mac and Windows apps check in like a phone, and say what they are
+select public.site_hit('get-linux', '', false);
+-- the Mac, Windows and Linux apps check in like a phone, and say what they are
 select public.app_ping('55555555-5555-5555-5555-555555555555', 'open', '1.1.3', '[]', 'sweet', 'Apple', 'Mac', 36, true);
 select public.app_ping('66666666-6666-6666-6666-666666666666', 'open', '1.0.0', '[]', 'sweet', 'PC', 'Windows PC', 36, true);
+select public.app_ping('68686868-6868-6868-6868-686868686868', 'open', '1.0.0', '[]', 'sweet', 'PC', 'Linux PC', 36, true);
 select t.fails('select public.site_report()', 'permission denied');
 reset role;
 -- the week before: Mac presses and a visit from elsewhere
@@ -128,27 +130,28 @@ select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails('select public.site_report()', 'not_allowed');
 select t.as_user('00000000-0000-0000-0000-0000000000e1');
 create temp table r as select public.site_report(7) as j;
-select t.ok((select (j -> 'now' ->> 'downloads')::int = 5 from r), 'every download button counts, the old one too');
+select t.ok((select (j -> 'now' ->> 'downloads')::int = 6 from r), 'every download button counts, the old one too');
 select t.ok((select (j -> 'now' ->> 'visits')::int = 4 from r), 'presses are not visits');
 select t.ok((select (j -> 'before' ->> 'visits')::int = 7 and (j -> 'before' ->> 'visitors')::int = 3 from r), 'the week before');
-select t.ok((select jsonb_path_query_array(j -> 'kinds', '$[*].id') = '["phone","mac","windows"]' from r), 'phone, Mac, Windows, in that order');
+select t.ok((select jsonb_path_query_array(j -> 'kinds', '$[*].id') = '["phone","mac","windows","linux"]' from r), 'phone, Mac, Windows, Linux, in that order');
 select t.ok((select (j -> 'kinds' -> 0 ->> 'downloads')::int = 2 from r), 'phone presses');
 select t.ok((select (j -> 'kinds' -> 1 ->> 'downloads')::int = 1 and (j -> 'kinds' -> 1 ->> 'downloads_before')::int = 5 from r), 'Mac presses, and before');
 select t.ok((select (j -> 'kinds' -> 1 ->> 'ever_downloads')::int = 6 from r), 'Mac presses ever');
 select t.ok((select (j -> 'kinds' -> 2 ->> 'downloads')::int = 1 from r), 'Windows presses');
+select t.ok((select (j -> 'kinds' -> 3 ->> 'downloads')::int = 1 and (j -> 'kinds' -> 3 ->> 'ever_downloads')::int = 1 from r), 'Linux presses');
 select t.ok((select (j -> 'unsplit' ->> 'now')::int = 1 and (j -> 'unsplit' ->> 'ever')::int = 1 from r), 'presses from before the split');
 select t.ok((select (j -> 'kinds' -> 0 ->> 'installs')::int = 4 and (j -> 'kinds' -> 0 ->> 'active')::int = 4 from r), 'four phones opened Floofs');
-select t.ok((select (j -> 'kinds' -> 1 ->> 'installs')::int = 1 and (j -> 'kinds' -> 2 ->> 'installs')::int = 1 from r), 'a Mac and a PC too');
-select t.ok((select (j -> 'now' ->> 'installs')::int = 6 and (j -> 'now' ->> 'active')::int = 6 from r), 'six in all');
+select t.ok((select (j -> 'kinds' -> 1 ->> 'installs')::int = 1 and (j -> 'kinds' -> 2 ->> 'installs')::int = 1 and (j -> 'kinds' -> 3 ->> 'installs')::int = 1 from r), 'a Mac, a Windows PC and a Linux PC too');
+select t.ok((select (j -> 'now' ->> 'installs')::int = 7 and (j -> 'now' ->> 'active')::int = 7 from r), 'seven in all');
 select t.ok((select jsonb_array_length(j -> 'days') = 7 from r), 'one entry a day');
-select t.ok((select (j -> 'days' -> 6 ->> 'phone')::int = 2 and (j -> 'days' -> 6 ->> 'windows')::int = 1
-                    and (j -> 'days' -> 6 ->> 'installs')::int = 6 from r), 'today last');
+select t.ok((select (j -> 'days' -> 6 ->> 'phone')::int = 2 and (j -> 'days' -> 6 ->> 'windows')::int = 1 and (j -> 'days' -> 6 ->> 'linux')::int = 1
+                    and (j -> 'days' -> 6 ->> 'installs')::int = 7 from r), 'today last');
 select t.ok((select (j -> 'days' -> 3 ->> 'active')::int = 1 from r), 'the earlier day');
 select t.ok((select not (j -> 'pages' @> '[{"id":"get-mac"}]') and j -> 'pages' @> '[{"id":"index","views":3}]' from r), 'pages without the presses');
 select t.ok((select j -> 'sources' = '[{"id":"google.com","views":2},{"id":"other","views":1}]' from r), 'where visitors came from, presses left out');
 select t.ok((select (j -> 'now' ->> 'sold') is not null from r), 'passes sold');
 select t.ok((select (public.site_report(9999) ->> 'span')::int = 365), 'span capped at a year');
-select t.ok((select (public.insights_overview(7) -> 'now' ->> 'downloads')::int = 5), 'the app''s Insights count every button too');
+select t.ok((select (public.insights_overview(7) -> 'now' ->> 'downloads')::int = 6), 'the app''s Insights count every button too');
 select t.ok((select (public.insights_overview(7) -> 'now' ->> 'visits')::int = 4), 'and not as visits');
 reset role;
 
