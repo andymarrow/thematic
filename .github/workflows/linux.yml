@@ -159,6 +159,8 @@ jobs:
           - { name: opensuse, image: "opensuse/tumbleweed", kind: rpm }
           - { name: appimage-ubuntu-20.04, image: "ubuntu:20.04", kind: appimage }
           - { name: appimage-fedora, image: "fedora:latest", kind: appimage }
+          # Arch, the base of Omarchy, Manjaro and EndeavourOS
+          - { name: appimage-arch, image: "archlinux:latest", kind: appimage }
     steps:
       - uses: actions/checkout@v4
 

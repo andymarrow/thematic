@@ -80,11 +80,16 @@ fun main(args: Array<String>) {
     if (isPc && !WinLink.claim(args) { link ->
             javax.swing.SwingUtilities.invokeLater { if (link != null) Floofs.link(link) else Floofs.show() }
         }) return
-    if (isLinux && !System.getenv("HYPRLAND_INSTANCE_SIGNATURE").isNullOrBlank() && System.getenv("_JAVA_AWT_WM_NONREPARENTING") == null) {
-        // Hyprland draws no frame around an X window: without this, Java guesses one that isn't there, and the
-        // Floofs window shows a black band at its bottom and right, and its content doesn't follow a resize. (Set in
-        // the process's own environment, before Java's window toolkit first looks.)
-        runCatching { com.sun.jna.NativeLibrary.getInstance("c").getFunction("setenv").invokeInt(arrayOf("_JAVA_AWT_WM_NONREPARENTING", "1", 1)) }
+    if (realLinux && System.getenv("_JAVA_AWT_WM_NONREPARENTING") == null) {
+        // Hyprland, sway and the other tiling desktops put no frame around an X window: without this, Java guesses
+        // one that isn't there, and the Floofs window shows a black band at its bottom and right, or its content
+        // runs past its edge, and doesn't follow a resize. (Set in the process's own environment, before Java's
+        // window toolkit first looks.)
+        val wm = if (System.getenv("HYPRLAND_INSTANCE_SIGNATURE").isNullOrBlank()) XConn.wmName() else "Hyprland"
+        if (wm != null && noFrames(wm)) {
+            Log.w("linux: no window frames ($wm)")
+            runCatching { com.sun.jna.NativeLibrary.getInstance("c").getFunction("setenv").invokeInt(arrayOf("_JAVA_AWT_WM_NONREPARENTING", "1", 1)) }
+        }
     }
     if (isLinux) {
         // the app's windows say they're Floofs (Java would call them "app-thematic-desktop-MainKt"): the panel

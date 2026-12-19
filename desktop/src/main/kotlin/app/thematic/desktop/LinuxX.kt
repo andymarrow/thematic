@@ -394,6 +394,27 @@ internal class XConn private constructor(val d: Pointer) {
     fun close() { XErrors.drop(d); runCatching { X.lib.XCloseDisplay(d) } }
 
     companion object {
+        /**
+         * The name the window manager gives itself (_NET_WM_NAME of its check window), read before Java's window
+         * toolkit starts, on a short connection of its own whose mistakes are ignored. Null when there's none.
+         */
+        fun wmName(): String? {
+            if (!realLinux || System.getenv("DISPLAY").isNullOrBlank()) return null
+            return runCatching {
+                val d = X.lib.XOpenDisplay(null) ?: return null
+                val quiet = object : XErrors.Handler { override fun invoke(d: Pointer, e: Pointer) = 0 }
+                X.lib.XSetErrorHandler(quiet)
+                try {
+                    val c = XConn(d)
+                    c.long(c.root, "_NET_SUPPORTING_WM_CHECK")?.let { c.text(NativeLong(it), "_NET_WM_NAME") }
+                } finally {
+                    runCatching { X.lib.XCloseDisplay(d) }
+                    X.lib.XSetErrorHandler(null)   // back to Xlib's own, as Java expects to find it
+                    java.lang.ref.Reference.reachabilityFence(quiet)
+                }
+            }.getOrNull()
+        }
+
         /** A new connection to the screen Floofs runs on ($DISPLAY), or null when there's none. */
         fun open(): XConn? {
             if (!realLinux) return null
@@ -402,6 +423,18 @@ internal class XConn private constructor(val d: Pointer) {
             return XConn(d)
         }
     }
+}
+
+/**
+ * Whether the window manager called [wm] puts X windows on the screen as they are, with no frame window around
+ * them: every Wayland desktop built on wlroots (sway, river, labwc, Wayfire...: "wlroots wm"), Hyprland ("Hyprland
+ * :D"), niri (through xwayland-satellite), and the X tiling ones that don't frame (bspwm, dwm, xmonad, qtile,
+ * spectrwm, LeftWM). GNOME, KDE, COSMIC, Cinnamon, Xfce, MATE, i3 and Openbox do frame their windows.
+ */
+internal fun noFrames(wm: String): Boolean {
+    val n = wm.trim().lowercase()
+    return n.startsWith("wlroots") || n.startsWith("hyprland") || n == "xwayland-satellite" ||
+        n in setOf("bspwm", "dwm", "xmonad", "qtile", "spectrwm", "leftwm", "lg3d")
 }
 
 /** A scratch XEvent (192 bytes), read at its fields' offsets. */

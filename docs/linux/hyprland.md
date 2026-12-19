@@ -94,6 +94,16 @@ pill in each top corner, and restyles the dock and notifications. Read from its 
   down. In its "full screen" mode the room starts below the notch (a top margin), not under it.
 - Its blur rules name its own layers only; nothing of the floofs' is blurred.
 
+## Other tiling desktops
+
+sway, river, niri, labwc and the X tiling window managers (bspwm, dwm, xmonad, qtile) put no frame around an X
+window either. Floofs asks the window manager its name before Java's window toolkit starts (`XConn.wmName`,
+`noFrames`) and tells Java so, as on Hyprland: the Floofs window's content fills it and follows a resize. On these
+the floofs live as on any other Linux, in windows of their own; Hyprland is the one with a room of their own.
+
+Arch (Omarchy's base, also Manjaro and EndeavourOS) takes the AppImage: the Linux CI opens it on a fresh Arch, and
+it was opened through FUSE (fuse3, which Omarchy has through gvfs) as a person would.
+
 ## Known limit
 
 Hyprland doesn't tell other programs where an app's own menus and tooltips are. A menu that opens right on top of a

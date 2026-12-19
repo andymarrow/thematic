@@ -49,8 +49,8 @@ val macCode = 5
 val winVersion = "1.0.0"
 val winCode = 1
 // the same for Linux (app.json's "linux" line); the Linux app is built on Linux
-val linuxVersion = "1.0.0"
-val linuxCode = 1
+val linuxVersion = "1.1.0"
+val linuxCode = 2
 val onWindows = System.getProperty("os.name").lowercase().startsWith("windows")
 val onLinux = System.getProperty("os.name").lowercase().contains("linux")
 val appVersion = if (onWindows) winVersion else if (onLinux) linuxVersion else macVersion
