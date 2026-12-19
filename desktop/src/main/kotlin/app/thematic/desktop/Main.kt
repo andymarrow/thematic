@@ -85,7 +85,8 @@ fun main(args: Array<String>) {
         // one that isn't there, and the Floofs window shows a black band at its bottom and right, or its content
         // runs past its edge, and doesn't follow a resize. (Set in the process's own environment, before Java's
         // window toolkit first looks.)
-        val wm = if (System.getenv("HYPRLAND_INSTANCE_SIGNATURE").isNullOrBlank()) XConn.wmName() else "Hyprland"
+        // (niri: X programs come through xwayland-satellite, started by niri only once one connects)
+        val wm = if (!System.getenv("HYPRLAND_INSTANCE_SIGNATURE").isNullOrBlank()) "Hyprland" else if (Niri.on) "xwayland-satellite" else XConn.wmName()
         if (wm != null && noFrames(wm)) {
             Log.w("linux: no window frames ($wm)")
             runCatching { com.sun.jna.NativeLibrary.getInstance("c").getFunction("setenv").invokeInt(arrayOf("_JAVA_AWT_WM_NONREPARENTING", "1", 1)) }
@@ -105,13 +106,17 @@ fun main(args: Array<String>) {
     }
     Log.w("start Floofs ${app.thematic.BuildConfig.VERSION_NAME} on ${android.os.Build.DISPLAY} (${System.getProperty("os.arch")}) java ${System.getProperty("java.version")} pid ${ProcessHandle.current().pid()}")
     Thread.setDefaultUncaughtExceptionHandler { _, e -> Log.w("crash: ${e.stackTraceToString().take(4000)}") }
-    // Hyprland (Omarchy): the floofs in a layer of their own, like the bar (windows there get blur, shadows and
-    // slides); anywhere else, or if that can't be opened, their own small X windows
+    // Hyprland (Omarchy) and niri: the floofs in a layer of their own, like the bar (windows there get blur, shadows
+    // and slides; niri would keep X windows inside the Floofs window); anywhere else, or if that can't be opened,
+    // their own small X windows
     if (isLinux && Hypr.on) {
         val screen = runCatching { Floofs.hyprProbe.read(Floofs.display); Floofs.hyprProbe.monitor?.name }.getOrNull()
-        Log.w("hyprland: on screen ${screen ?: "?"}")
-        // the Floofs window opens floating in the middle, not as a tile first
-        runCatching { Floofs.hyprProbe.floatRule() }
+        Log.w("${Hypr.kind}: on screen ${screen ?: "?"}")
+        // the Floofs window opens floating in the middle, not as a tile first (niri takes no rules from outside: it
+        // opens it floating as a window that can't change its size, see AppWindow)
+        if (Hypr.kind == "hyprland") runCatching { Floofs.hyprProbe.floatRule() }
+        // (niri doesn't say where its bars are: the layer finds out)
+        WlStage.measureWork = Hypr.kind == "niri"
         WlStage.start(screen)
     }
     Floofs.start()
@@ -140,7 +145,7 @@ object Floofs {
     val life by lazy { Life() }
     private val winProbe by lazy { WinProbe() }
     val linuxProbe by lazy { LinuxProbe() }
-    val hyprProbe by lazy { HyprProbe() }
+    val hyprProbe by lazy { HyprProbe(seatRoom = { life.headroom() }) }
     private val macProbe by lazy { Probe() }
     /** Hyprland: the floofs are in their layer (also while it opens again after the connection ended). */
     val wl: Boolean get() = isLinux && WlStage.chosen && !WlStage.gaveUp
@@ -181,7 +186,7 @@ object Floofs {
         else if (roomRightSince == 0L) roomRightSince = now
         else if (now - roomRightSince > 30_000L) roomAgain = 0
         val again = want > 0 && hyprProbe.roomMisplaced && roomAgain < 2 && now - roomAgainAt > 5_000L
-        if (again) { roomAgain++; roomAgainAt = now; Log.w("hyprland: the floofs' room is between the bar and the edge: made again") }
+        if (again) { roomAgain++; roomAgainAt = now; Log.w("${Hypr.kind}: the floofs' room is between the bar and the edge: made again") }
         WlStage.askRoom(want, hyprProbe.roomAtTop, again, hyprProbe.roomMargin, hyprProbe.roomLevel)
     }
     /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
@@ -336,7 +341,7 @@ object Floofs {
             WinTaskbar.latest?.let { r -> appendLine("taskbar buttons ${r.buttons.size}, clock ${r.clock != null}, wifi ${r.wifi != null}, battery ${r.battery != null}") }
                 ?: appendLine("taskbar buttons: not read yet")
         } else if (isLinux) {
-            if (wl) appendLine("desktop Hyprland (${linuxProbe.desktop.ifBlank { "?" }}), floofs' ${WlStage.describe()}, " +
+            if (wl) appendLine("desktop ${if (Hypr.kind == "niri") "niri" else "Hyprland"} (${linuxProbe.desktop.ifBlank { "?" }}), floofs' ${WlStage.describe()}, " +
                 "screen ${hyprProbe.monitor?.name} at ${hyprProbe.monitor?.scale}x, X programs at its pixels ${hyprProbe.xZero}")
             else appendLine("desktop ${linuxProbe.desktop.ifBlank { "?" }}, session ${System.getenv("XDG_SESSION_TYPE") ?: "?"}, floof windows ${LinuxStage.describe()}, covered ${LinuxStage.covered}")
             appendLine("tray ${LinuxDesk.trayState()}")
@@ -451,13 +456,16 @@ object Floofs {
         if (wl) {
             WlStage.onPress = { wake.trySend(Unit) }
             WlStage.onChange = { hyprProbe.poke(); deskWake.trySend(Unit) }
+            val niri = Hypr.kind == "niri"
             Hypr.onEvent = { e, _ ->
-                if (hyprProbe.matters(e)) { hyprProbe.poke(); deskWake.trySend(Unit) }
+                // (niri: its overview opening or closing too)
+                if (hyprProbe.matters(e) || e == Niri.OVERVIEW) { hyprProbe.poke(); deskWake.trySend(Unit) }
                 // Hyprland read its settings again: the rule that floats the Floofs window went with them
-                if (e.startsWith("configreloaded")) scope.launch(Dispatchers.IO) { hyprProbe.floatRule() }
+                if (e.startsWith("configreloaded") && !niri) scope.launch(Dispatchers.IO) { hyprProbe.floatRule() }
             }
-            // where the cursor is, for the floofs who chase it: a few times a second, fewer when nobody's about
-            hyprProbe.watchCursor { if (WlStage.asleep) 1000L else if (MacScreen.sinceInput() > 60.0) 500L else 120L }
+            // where the cursor is, for the floofs who chase it: a few times a second, fewer when nobody's about (niri
+            // doesn't say: the floofs know it only while it's over one of them)
+            if (!niri) hyprProbe.watchCursor { if (WlStage.asleep) 1000L else if (MacScreen.sinceInput() > 60.0) 500L else 120L }
             Hypr.listen()
         }
         var last = System.nanoTime()
@@ -592,7 +600,11 @@ private fun AppWindow(onClose: () -> Unit) {
             else WindowPosition((d.box.l + (d.box.w - w) / 2f).dp, (d.box.t + d.top + (d.box.h - d.top - d.bottom - h) / 2f).dp),
         size = DpSize(w.dp, h.dp),
     )
-    Window(onCloseRequest = onClose, title = "Floofs", state = state, icon = remember { BitmapPainter(appIcon()) }) {
+    // niri takes no rules from outside, but opens a window that can't change its size floating: so the Floofs window
+    // opens that way there (never as a tile first), and can change its size again once it floats (told to X
+    // directly: Java would take the window off the screen and put it back, a new window to niri)
+    val fixedFirst = remember { (Hypr.kind == "niri" && hb != null).also { if (it) Floofs.hyprProbe.ownSizeLocked = true } }
+    Window(onCloseRequest = onClose, title = "Floofs", state = state, icon = remember { BitmapPainter(appIcon()) }, resizable = !fixedFirst) {
         LaunchedEffect(Unit) {
             if (isMac) {
                 // the den goes right up under the traffic lights: a see-through title bar, no title
@@ -600,9 +612,27 @@ private fun AppWindow(onClose: () -> Unit) {
                 window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
                 window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
             }
-            // (on a small Linux screen it may be a little shorter, so it never comes to fill the screen)
-            val minH = if (isLinux && hb == null) minOf(600f * z, maxOf(500f * z, h)) else 600f * z
-            window.minimumSize = java.awt.Dimension((860 * z).toInt().coerceAtMost(d.box.w.toInt()), minH.toInt().coerceAtMost(d.box.h.toInt()))
+            // (on a small Linux screen it may be a little shorter, so it never comes to fill the screen; on Hyprland and
+            // niri never bigger than its place, between the bar and the floofs' room)
+            val minH = if (hb != null) minOf(600f * z, h) else if (isLinux) minOf(600f * z, maxOf(500f * z, h)) else 600f * z
+            val minW = if (hb != null) minOf(860f * z, w) else 860f * z
+            window.minimumSize = java.awt.Dimension(minW.toInt().coerceAtMost(d.box.w.toInt()), minH.toInt().coerceAtMost(d.box.h.toInt()))
+            if (fixedFirst) launch {
+                try {
+                    // (once niri has it floating: never before it has seen it, or it would open it as a tile)
+                    delay(700)
+                    val until = System.currentTimeMillis() + 8000L
+                    while (!Floofs.hyprProbe.ownFloats && System.currentTimeMillis() < until) delay(150)
+                    val k = window.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
+                    val n = withContext(Dispatchers.IO) {
+                        XConn.open()?.let { c -> runCatching { c.freeSize(ProcessHandle.current().pid(), "floofs", (minW * k).toInt(), (minH * k).toInt()) }.getOrDefault(0).also { c.close() } } ?: 0
+                    }
+                    Log.w("${Hypr.kind}: the Floofs window can change its size (${if (Floofs.hyprProbe.ownFloats) "floating" else "not floating yet"}, $n)")
+                } finally {
+                    // (then put in its place, at its size)
+                    Floofs.hyprProbe.ownSizeLocked = false
+                }
+            }
             if (isMac) AppKit.activate()
             window.toFront()
             if (isLinux) { delay(1500); LinuxDesk.drawnBy(window.renderApi) }

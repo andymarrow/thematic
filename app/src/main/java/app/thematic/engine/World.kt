@@ -11,6 +11,11 @@ data class Anchor(
     val rect: RectF,
     val pkg: String? = null,
     val label: String? = null,
+    /**
+     * A window's top: the whole window, when [rect] is only the free part of its top (the rest behind a window in
+     * front). A free part that only got narrower or wider is then told apart from the window moving.
+     */
+    val frame: RectF? = null,
 )
 
 /**

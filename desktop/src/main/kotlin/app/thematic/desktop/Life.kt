@@ -132,8 +132,11 @@ class Life(
         Spot.APPS, Spot.NOTIFICATIONS, Spot.ROAM -> Spot.ROAM
     }
 
-    /** Windows and Linux: how much room a floof needs above a window top to sit on it with its head on screen (points). */
-    private fun headroom(): Float = if (isPc) 36f * size else 0f
+    /**
+     * Windows and Linux: how much room a floof needs above a window top to sit on it with its head on screen (points).
+     * On Hyprland and niri the Floofs window is placed to leave it.
+     */
+    internal fun headroom(): Float = if (isPc) 36f * size else 0f
 
     private fun cameraSeat(d: Desk?): Boolean = d != null && (d.notch != null || d.barItems.any { it.kind == BarItem.START })
 

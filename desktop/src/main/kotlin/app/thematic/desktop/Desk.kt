@@ -21,7 +21,8 @@ enum class BarItem { BATTERY, WIFI, CLOCK, NOTIFS, START, OTHER }
 
 data class MenuItem(val kind: BarItem, val box: Box)
 data class DockIcon(val id: String, val label: String, val box: Box)
-data class Win(val id: Long, val app: String, val box: Box)
+/** A window: [box] where it is (or only the part of it that may be sat on), [frame] the whole window when not all of it. */
+data class Win(val id: Long, val app: String, val box: Box, val frame: Box? = null)
 
 /** Everything Floofs knows about one display at a moment. Points, global coordinates. */
 data class Desk(
@@ -158,9 +159,12 @@ object DeskMap {
         return shelves(d, headroom).mapNotNull { w ->
             // only the part of the top that's on screen and not behind a window in front: its longest visible stretch
             val (l, r) = visibleTop(d, w) ?: return@mapNotNull null
+            // (with the whole window, so a top that only got narrower or wider isn't taken for the window moving)
+            val f = w.frame ?: w.box
             Anchor("win:${w.id}", AnchorKind.APP_ICON,
                 RectF((l - d.screen.l) * k, (w.box.t - d.screen.t) * k, (r - d.screen.l) * k, (w.box.b - d.screen.t) * k),
-                pkg = w.app, label = w.app)
+                pkg = w.app, label = w.app,
+                frame = RectF((f.l - d.screen.l) * k, (f.t - d.screen.t) * k, (f.r - d.screen.l) * k, (f.b - d.screen.t) * k))
         }
     }
 

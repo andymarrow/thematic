@@ -176,12 +176,13 @@ class HyprProbeTest {
         val (p, asked) = probe(tiles + client("0x1005", "Floofs", 802, 515, 788, 475, focus = 4, pid = 4242), lua = true)
         p.read(display)
         // floated (Lua knows "enable", not "set"), then its own size, in the middle between the bar and the floofs'
-        // room (it would keep the tile's size, around the tile's middle)
+        // room (it would keep the tile's size, around the tile's middle), leaving room above it for a floof to sit
+        // on it (78 points: a floof's 72, and a little more, 20 of them the window's own margin)
         assertEquals(listOf(
             "hl.dsp.window.float({ action = \"enable\", window = \"address:0x1005\" })",
-            "hl.dsp.window.resize({ x = 1300, y = 838, window = \"address:0x1005\" })",
+            "hl.dsp.window.resize({ x = 1300, y = 780, window = \"address:0x1005\" })",
             // (to the very place: Hyprland's "center" would use the room it keeps now, before the floofs' room)
-            "hl.dsp.window.move({ x = 150, y = 46, window = \"address:0x1005\" })",
+            "hl.dsp.window.move({ x = 150, y = 104, window = \"address:0x1005\" })",
         ), asked.dispatched)
         // and from the start next time: a rule for this session, in Lua
         p.floatRule()
@@ -367,6 +368,113 @@ class HyprProbeTest {
         // Hyprland busy for a moment: no answer in time; the windows are where they were, not gone
         asked.answers.remove("j/clients")
         assertEquals(1, p.read(display).windows.size)
+    }
+
+    @Test
+    fun noSeatBehindAWindowInFront() {
+        // a floating window in front (used last) over pavucontrol's top: pavucontrol isn't somewhere to sit, the one in
+        // front is (nothing above it)
+        val kitty = client("0x4002", "kitty", 400, 300, 700, 500, floating = true, focus = 0)
+        val behind = floater.replace("\"focusHistoryID\": 0", "\"focusHistoryID\": 1")
+        assertEquals(listOf("kitty"), probe(listOf(kitty, behind)).first.read(display).windows.map { it.app })
+        // over part of its top only: the rest of it is
+        val small = client("0x4003", "kitty", 300, 300, 400, 300, floating = true, focus = 0)
+        val d = probe(listOf(small, behind)).first.read(display)
+        val pav = d.windows.first { it.app == "pavucontrol" }
+        assertEquals(Box(700f, 420f, 1020f, 780f), pav.box)
+        // (the whole window goes with it: the free part only got narrower, the window didn't move)
+        assertEquals(Box(500f, 420f, 1020f, 780f), pav.frame)
+        // nor where a window in front reaches into the room above it (a floof there would be drawn over that window)
+        val low = client("0x4004", "kitty", 450, 150, 700, 240, floating = true, focus = 0)
+        assertEquals(listOf("kitty"), probe(listOf(low, behind)).first.read(display).windows.map { it.app })
+    }
+
+    @Test
+    fun theFloofsWindowIsASeat() {
+        // floating over the tiles where Floofs put it (room left above it), the window in use: the floofs' own
+        // window, somewhere to sit (another floating window over the tiles isn't: the room above it is someone's work)
+        val ours = client("0x1005", "Floofs", 150, 104, 1300, 780, floating = true, focus = 0, pid = 4242)
+        val other = client("0x1006", "kitty", 150, 104, 1300, 780, floating = true, focus = 0)
+        assertEquals(listOf("Floofs"), probe(tiles + ours).first.read(display).windows.map { it.app })
+        assertTrue(probe(tiles + other).first.read(display).windows.isEmpty())
+        // gone back to a tile: above the Floofs window is that tile's work, so not somewhere to sit any more (the
+        // floofs on it hop down)
+        val idle = ours.replace("\"focusHistoryID\": 0", "\"focusHistoryID\": 4")
+        val inUse = tiles.map { it.replace("\"focusHistoryID\": 1", "\"focusHistoryID\": 0") }
+        assertTrue(probe(inUse + idle).first.read(display).windows.isEmpty())
+        // with only the desktop above it, it is, in use or not
+        assertEquals(listOf("Floofs"), probe(listOf(idle)).first.read(display).windows.map { it.app })
+        // and where only part of the room above it is a tile's: that part's not
+        val narrow = client("0x1001", "Alacritty", 10, 36, 600, 954, focus = 0)
+        val part = probe(listOf(narrow, idle)).first.read(display).windows.single()
+        assertEquals(Box(610f, 104f, 1450f, 884f), part.box)
+        // right under the bar: not even ours (no room for a floof's head)
+        assertTrue(probe(tiles + ours.replace("\"at\": [150, 104]", "\"at\": [150, 46]")).first.read(display).windows.isEmpty())
+    }
+
+    @Test
+    fun bigFloofsNeedMoreRoom() {
+        // XL floofs (122 points of room above a window top): no seat where a window in front comes down within that,
+        // and no lowering of the Floofs window for a seat they couldn't use
+        val front = client("0x4005", "kitty", 400, 200, 700, 140, floating = true, focus = 0)
+        val behind = floater.replace("\"focusHistoryID\": 0", "\"focusHistoryID\": 1")
+        fun probeXl(clients: List<String>, mons: String = monitors(), room: Int = 0): HyprProbe {
+            val a = mapOf("j/monitors" to mons, "j/layers" to layers(), "j/clients" to clients.joinToString(",", "[", "]"))
+            return HyprProbe({ a[it] }, { room }, { false }, HyprNotch(createTempDir("no-notch")), { false }, { 122f }).also { it.ourPid = 4242 }
+        }
+        // (M floofs: the 80 points between kitty's bottom and pavucontrol's top are enough)
+        assertEquals(listOf("kitty", "pavucontrol"), probe(listOf(front, behind)).first.read(display).windows.map { it.app })
+        assertEquals(listOf("kitty"), probeXl(listOf(front, behind)).read(display).windows.map { it.app })
+        // 1280 x 800 points with a 150-point room: no room for XL floofs above the window and it 500 tall: not lowered,
+        // in the middle between the bar and the room
+        val small = monitors(scale = 1.0).replace("\"width\": 2880, \"height\": 1800", "\"width\": 1280, \"height\": 800")
+        val p = probeXl(tiles, mons = small, room = 150)
+        p.read(display)
+        val b = assertNotNull(p.windowBox())
+        assertEquals(46f, b[1]); assertEquals(584f, b[3])
+    }
+
+    @Test
+    fun theFloofsWindowFitsSmallScreens() {
+        // a 1080p laptop at 1.5 (1280 x 720 points), and 960 x 600 points: between the bar and the floofs' room (96
+        // before it's there), on the screen, still 500 tall where it can be
+        for ((w, h) in listOf(1280 to 720, 960 to 600, 1600 to 1000)) {
+            val mons = monitors(scale = 1.0).replace("\"width\": 2880, \"height\": 1800", "\"width\": $w, \"height\": $h")
+            val (p, _) = probe(tiles, mons = mons)
+            p.read(display)
+            val b = assertNotNull(p.windowBox(), "$w x $h")
+            assertTrue(b[0] >= 0f && b[0] + b[2] <= w, "$w x $h: ${b.toList()}")
+            assertTrue(b[1] >= 26f + 20f && b[1] + b[3] <= h - 96f, "$w x $h: ${b.toList()}")
+            assertTrue(b[3] >= minOf(500f, h - 26f - 96f - 40f), "$w x $h: ${b.toList()}")
+        }
+    }
+
+    @Test
+    fun waybarsOwnSettings() {
+        // no settings of the person's own: Waybar's, in /etc/xdg (its stock bar: the clock at the right end)
+        val home = createTempDir("floofs-home"); val etc = createTempDir("floofs-etc")
+        val old = System.getProperty("user.home")
+        try {
+            File(etc, "waybar").mkdirs()
+            File(etc, "waybar/config.jsonc").writeText("""
+                // -*- mode: jsonc -*-
+                { "modules-left": ["sway/workspaces", "sway/mode"], "modules-center": ["sway/window"],
+                  "modules-right": ["pulseaudio", "network", "cpu", "memory", "battery", "clock", "tray"] }
+            """.trimIndent())
+            System.setProperty("user.home", home.absolutePath)
+            if (System.getenv("XDG_CONFIG_HOME") != null) return
+            val lay = assertNotNull(HyprProbe.BarLayout.read(listOf(etc.absolutePath)))
+            val clock = assertNotNull(lay.place(BarItem.CLOCK, 0f, 1600f, 26f))
+            assertTrue(clock[0] > 1400f, "clock at the right end: ${clock.toList()}")
+            // the person's own win over the system's
+            File(home, ".config/waybar").mkdirs()
+            File(home, ".config/waybar/config").writeText("""{ "modules-center": ["clock"] }""")
+            val mine = assertNotNull(HyprProbe.BarLayout.read(listOf(etc.absolutePath)))
+            assertTrue(assertNotNull(mine.place(BarItem.CLOCK, 0f, 1600f, 26f)).let { it[0] < 800f && it[1] > 800f })
+        } finally {
+            System.setProperty("user.home", old)
+            home.deleteRecursively(); etc.deleteRecursively()
+        }
     }
 
     @Test

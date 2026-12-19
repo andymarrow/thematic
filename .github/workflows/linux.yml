@@ -4,7 +4,8 @@
 # - installs the .deb and shows it around three desktops on a virtual screen (Xfce, Linux Mint's Cinnamon, and a plain
 #   one with no effects), with pictures, a GIF and what it cost: desktop/installer/linux/ci-desktop.sh;
 # - installs and opens each download on the oldest and newest Linuxes people use (Ubuntu 20.04 to 26.04, Debian 12
-#   and 13, Mint's base, Fedora, openSUSE), so "it works on any Linux" is checked, not hoped.
+#   and 13, Mint's base, Fedora, openSUSE), so "it works on any Linux" is checked, not hoped;
+# - shows the AppImage around niri on Arch (niri in a window of a sway with no screen): desktop/installer/linux/ci-niri.sh.
 # Built on Ubuntu 22.04 with Temurin's Java, so the app runs on Linuxes as old as Ubuntu 20.04.
 # "Linux download" puts the downloads on the website.
 name: Linux
@@ -64,7 +65,10 @@ jobs:
           chmod +x appimagetool && sudo mv appimagetool /usr/local/bin/
 
       - name: Test and build the app
-        run: xvfb-run -a ./gradlew :desktop:test --tests app.thematic.desktop.LinuxScreensTest --tests app.thematic.desktop.LinuxWordsTest :desktop:createDistributable --no-daemon
+        run: |
+          xvfb-run -a ./gradlew :desktop:test --tests app.thematic.desktop.LinuxScreensTest --tests app.thematic.desktop.LinuxWordsTest \
+            --tests app.thematic.desktop.HyprProbeTest --tests app.thematic.desktop.HyprNotchTest --tests app.thematic.desktop.NoFramesTest \
+            --tests app.thematic.desktop.NiriTest :desktop:createDistributable --no-daemon
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -140,6 +144,30 @@ jobs:
         with:
           name: linux-tour-${{ matrix.desktop }}
           path: linux-${{ matrix.desktop }}
+          if-no-files-found: ignore
+
+  niri:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Floofs-linux-downloads
+          path: downloads
+
+      # niri needs a graphics card for a screen of its own: it runs in a window of a sway with no screen, in Arch (sway
+      # carries the cap_sys_nice file capability, so the container is given it)
+      - name: Show me around niri (Arch)
+        run: docker run --rm --cap-add SYS_NICE -v "$PWD:/w" -w /w archlinux:latest bash desktop/installer/linux/ci-niri.sh linux-niri 5
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-tour-niri
+          path: linux-niri
           if-no-files-found: ignore
 
   distros:

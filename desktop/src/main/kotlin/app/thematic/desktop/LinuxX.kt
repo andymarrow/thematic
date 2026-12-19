@@ -381,6 +381,33 @@ internal class XConn private constructor(val d: Pointer) {
         return cur
     }
 
+    /**
+     * Lets the program's own windows of class [cls] (process [pid]) be sized again, from [minW] x [minH] pixels up:
+     * their size hints ("WM_NORMAL_HINTS") lose the fixed size, keeping the rest. Done here rather than through Java,
+     * which would take the window off the screen and put it back (a new window to niri). Returns how many.
+     */
+    fun freeSize(pid: Long, cls: String, minW: Int, minH: Int): Int {
+        var n = 0
+        for (id in stack()) {
+            val w = NativeLong(id)
+            if (cls !in wmClass(w).split(' ')) continue
+            val p = long(w, "_NET_WM_PID")
+            if (p != null && p != pid) continue
+            val h = longs(w, "WM_NORMAL_HINTS", 18) ?: continue
+            if (h.size < 18 || (h[0] and 32L) == 0L) continue
+            val m = Memory(18 * 8L)
+            for (i in 0 until 18) m.setLong(i * 8L, h[i])
+            // flags: no maximum (32), the minimum (16) as given
+            m.setLong(0, (h[0] and 32L.inv()) or 16L)
+            m.setLong(5 * 8L, minW.toLong()); m.setLong(6 * 8L, minH.toLong())
+            m.setLong(7 * 8L, 0L); m.setLong(8 * 8L, 0L)
+            X.lib.XChangeProperty(d, w, atom("WM_NORMAL_HINTS"), atom("WM_SIZE_HINTS"), 32, 0, m, 18)
+            n++
+        }
+        X.lib.XFlush(d)
+        return n
+    }
+
     /** The root's children, bottom to top (the stacking order). */
     fun stack(): LongArray {
         val r = NativeLongByReference(); val p = NativeLongByReference(); val ch = PointerByReference(); val n = IntByReference()

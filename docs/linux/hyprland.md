@@ -46,12 +46,16 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
   Floofs live in it and never hang from the bar, so a workspace change never sends them climbing or falling across
   windows. Sparkles, notes and the like end at the strip's top.
 - **The bar**: found from the room Hyprland keeps for it (or its layer). The battery, Wi-Fi and clock floofs sit on
-  the floor below where those are on the bar (Waybar's own settings say which side each one is on). A bar along the
-  bottom stays at the edge and the floofs' room is just above it: they stand on the bar, as on a Windows taskbar. (If
-  the bar opens again later and Hyprland puts it above the room, the room is made again so it goes back on top.)
+  the floor below where those are on the bar (Waybar's settings say which side each one is on: the person's own, or
+  else Waybar's stock ones in /etc/xdg). A bar along the bottom stays at the edge and the floofs' room is just above
+  it: they stand on the bar, as on a Windows taskbar. (If the bar opens again later and Hyprland puts it above the
+  room, the room is made again so it goes back on top.)
 - **Windows**: the ones on the workspace you're looking at. Floofs ride a floating window only when there is nothing
-  but the desktop above it (above one over the tiles is someone's work), never the top edge of a tile. While a
-  floating window is dragged it is looked at every frame (only that window is asked about).
+  but the desktop above it (above one over the tiles is someone's work), never the top edge of a tile, and only the
+  part of its top that no window in front of it covers or reaches over (a floof there would be drawn over that
+  window). The Floofs window too, and anywhere along its top while it's the window in use: go back to a tile and
+  the floofs on it over the tiles hop down. While a floating window is dragged it is
+  looked at every frame (only that window is asked about).
 - **The floor**: the bottom of their room.
 - **Omarchy 4's dock** keeps no room of its own and comes back when the pointer reaches the bottom edge. With a strip
   along the bottom it would sit above it, and that edge would no longer bring it back. So while a dock is along the
@@ -70,10 +74,12 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
   stops saying it then.
 - **Hyprland slow to answer**: the windows stay where they were; the cursor is asked for on a thread of its own.
 - **The connection to the desktop ends**: the layer opens again (and if it can't, the floofs go back to windows).
-- **The Floofs window** opens floating in the middle of the screen at its usual size, clear of the floofs' room: a
-  window rule for this session of Hyprland floats it from the start (in Hyprland's own words, or in Lua from 0.55
-  on), and the window asks for the same size and place Floofs gives it. In its first few seconds it is put right
-  if it ends up elsewhere; once it has been right, it's the person's to move and size.
+- **The Floofs window** opens floating in the middle of the screen at its usual size, clear of the floofs' room and
+  with room above it for a floof to sit on it (as much as a floof needs, as long as the window can stay 500 points
+  tall; never into the room nor off the screen, its smallest size never more than its place): a window rule for this
+  session of Hyprland floats it from the start (in Hyprland's own words, or in Lua from 0.55 on), and the window asks
+  for the same size and place Floofs gives it. In its first few seconds it is put right if it ends up elsewhere;
+  once it has been right, it's the person's to move and size.
 - **Scale changes**: drawn at the scale the desktop asks for as soon as it asks; nothing is shown at the old size.
 
 ## Plugins: Omarchy's Notch
@@ -103,12 +109,57 @@ pill in each top corner, and restyles the dock and notifications. Read from its 
   down. In its "full screen" mode the room starts below the notch (a top margin), not under it.
 - Its blur rules name its own layers only; nothing of the floofs' is blurred.
 
+## niri
+
+A person on niri saw the floofs only inside the Floofs window, and Floofs ended after a while. niri runs X programs
+through xwayland-satellite, which turns each small floof window into a pop-up of the Floofs window, and niri keeps a
+pop-up inside its window's column. When satellite stumbles (it can, with many small windows moving all the time),
+every X program goes with it, Floofs too. So on niri the floofs live as on Hyprland: in a layer of their own, with a room
+of their own along the bottom. niri's real answers, recorded for the tests, are in
+`desktop/src/test/resources/niri/`.
+
+- **Asking niri**: its socket (`$NIRI_SOCKET`) takes one line of JSON and answers with one line, on a connection
+  kept open; a second connection hears what happens (windows opened, moved, closed; the workspace changed; the
+  overview opened). `Niri` puts niri's answers in Hyprland's shape, so the floofs' map of the screen is the same
+  code as on Hyprland (`HyprProbe`).
+- **The bars**: niri doesn't say where they are. A see-through layer on the background level that keeps no room is
+  given the size of what the bars leave free; two tiny pop-ups of a see-through dot in the corner, asked for far off
+  up-left and down-right, are slid by niri into that free part and say where it is; one more says where the floofs'
+  room is. From that the bar along the top (or the bottom, or a side) is known, and named after one of niri's
+  layers (Waybar, a dock). niri makes room for layers in the order they opened, whatever their level: a bar opened
+  after the floofs' room ends up inside it, and the room is made again.
+- **Windows**: as on Hyprland. niri says where the floating ones are. Where the tiles are it says only from its
+  release after 26.04; before that, tiles side by side that all fit on the screen are worked out from their sizes and
+  niri's gaps (read from its settings file, the main ones, not a screen's or a workspace's own; 16 if not set), and
+  tiles that don't all fit are taken to fill the screen, so no floating window over them is taken for a seat. Windows
+  of other workspaces, and tiles scrolled off the screen, aren't there; nor is a full-screen column scrolled half
+  away (it hides nothing).
+- **The Floofs window** floats in the middle at its usual size, room above it for a floof to sit, as on Hyprland.
+  niri takes no rules from outside, but opens a window that can't change its size floating: the Floofs window opens
+  so (never as a tile first, the other columns never move), and once niri has it floating it can change its size
+  again (said to X directly: Java would take it off the screen and put it back, a new window to niri). It is the X
+  window called Floofs: satellite gives every X window its own number, not Floofs'.
+- **niri slow to answer** (busy, or stopped for a moment): nothing is made up from part of an answer; the screen and
+  its windows stay as they were.
+- **The overview** hides the floofs, as a window filling the screen does (their layer would stay full size above
+  the shrunken workspaces).
+- **The pointer**: niri doesn't say where it is, so the floofs know it only while it's over one of them.
+- **Notifications and launchers** aren't stepped aside from: niri doesn't say where they are.
+
+Checked on a real niri (26.04 from Arch, and its main branch, with its animations), nested in a headless sway in a
+container: the floofs roam the whole width in their room, above every window, no X windows; the Floofs window opens
+floating in the middle (no column, the others don't move) and can be resized; a floof dropped above it lands on it; a
+floating window behind it is no seat; it fits at 1152 x 720 and 960 x 600 points; full screen and the overview hide
+them; niri stopped for 4 seconds changes nothing; ten minutes without a crash. The build checks the same on every
+change (`desktop/installer/linux/ci-niri.sh`, Arch in a container).
+
 ## Other tiling desktops
 
 sway, river, niri, labwc and the X tiling window managers (bspwm, dwm, xmonad, qtile) put no frame around an X
 window either. Floofs asks the window manager its name before Java's window toolkit starts (`XConn.wmName`,
 `noFrames`) and tells Java so, as on Hyprland: the Floofs window's content fills it and follows a resize. On these
-the floofs live as on any other Linux, in windows of their own; Hyprland is the one with a room of their own.
+(but niri) the floofs live as on any other Linux, in windows of their own; Hyprland and niri give them a room of
+their own.
 
 Arch (Omarchy's base, also Manjaro and EndeavourOS) takes the AppImage: the Linux CI opens it on a fresh Arch, and
 it was opened through FUSE (fuse3, which Omarchy has through gvfs) as a person would.

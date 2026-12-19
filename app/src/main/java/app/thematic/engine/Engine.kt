@@ -1096,7 +1096,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 if (b == null) { p.roam = null; lastPlan = -1 }
                 else if (a != null) {
                     val hw = halfW(p, p.homeSize) + 2f * dp
-                    p.homeX = (p.homeX + b.rect.left - a.rect.left).within(b.rect.left + hw, b.rect.right - hw)
+                    // (along with the window, kept on the free part of its top)
+                    p.homeX = (p.homeX + (b.frame ?: b.rect).left - (a.frame ?: a.rect).left).within(b.rect.left + hw, b.rect.right - hw)
                     p.homeY = b.rect.top
                     p.roam?.let { g -> if (g.surf == Surf.SHELF && g.id == b.id) p.roam = g.copy(x = p.homeX, y = p.homeY) }
                 }
@@ -1110,9 +1111,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 fall(p, 0f, 0f)
                 continue
             }
-            val dx = b.rect.left - a.rect.left
-            val dy = b.rect.top - a.rect.top
-            if (dx == 0f && dy == 0f) continue
+            // (how far the window itself moved: the free part of its top may only have got narrower or wider)
+            val dx = (b.frame ?: b.rect).left - (a.frame ?: a.rect).left
+            val dy = (b.frame ?: b.rect).top - (a.frame ?: a.rect).top
+            if (dx == 0f && dy == 0f) {
+                if (b.frame != null && b.rect != a.rect) keepOnFree(p, b)
+                continue
+            }
             p.x += dx; p.y += dy; p.walkTo += dx; p.walkY += dy
             // the window got narrower under them: off the end they go
             if (p.x < b.rect.left - 2f * dp || p.x > b.rect.right + 2f * dp) { p.surface = Surf.AIR; fall(p, 0f, 0f); continue }
@@ -1131,6 +1136,22 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 p.setAct(Act.GIGGLE, 0.8f)   // wheee
             }
         }
+    }
+
+    /**
+     * The same window's top, less (or more) of it free now ([b]): one still on the free part stays put (a walk there
+     * stays on it); one now behind the window in front walks back onto the free part, or hops down if there's no room
+     * for them there.
+     */
+    private fun keepOnFree(p: Pet, b: Anchor) {
+        val hw = halfW(p, sitSize(p)) + 2f * dp
+        val l = b.rect.left + hw; val r = b.rect.right - hw
+        // well inside the part now covered (walking out would cross the window in front): down they hop
+        val out = max(l - p.x, p.x - r)
+        if (r < l || out > hw * 2f) { p.surface = Surf.AIR; p.setAct(Act.SURPRISED, 0.9f); fall(p, 0f, 0f); return }
+        if (out > 2f * dp) { if (p.act != Act.IDLE) p.setAct(Act.IDLE, 0f); startWalk(p, p.x.coerceIn(l, r), p.y) }
+        else if (p.mode == Mode.WALK) p.walkTo = p.walkTo.coerceIn(l, r)
+        p.roam?.let { g -> if (g.surf == Surf.SHELF && g.id == b.id && (g.x < l || g.x > r)) p.roam = g.copy(x = g.x.coerceIn(l, r)) }
     }
 
     private fun ledges(p: Pet): List<Ledge> {

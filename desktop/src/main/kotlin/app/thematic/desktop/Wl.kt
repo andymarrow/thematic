@@ -105,6 +105,10 @@ internal object Wl {
     val fractional = newInterface()
     val cursorManager = newInterface()
     val cursorDevice = newInterface()
+    val wmBase = newInterface()
+    val positioner = newInterface()
+    val xdgSurface = newInterface()
+    val xdgPopup = newInterface()
 
     /** False where the system has no Wayland library, or one too old to name its own interfaces. */
     val ready: Boolean = lib != null && c != null && runCatching {
@@ -131,6 +135,20 @@ internal object Wl {
             Msg("destroy", ""), Msg("get_pointer", "no", cursorDevice, pointer), Msg("get_tablet_tool_v2", "no", cursorDevice, null),
         ), emptyList())
         fill(cursorDevice, "wp_cursor_shape_device_v1", 1, listOf(Msg("destroy", ""), Msg("set_shape", "uu")), emptyList())
+        // xdg_shell, only its popups (niri): a popup is slid into the room the bars leave, and says where it ended up
+        fill(wmBase, "xdg_wm_base", 1, listOf(
+            Msg("destroy", ""), Msg("create_positioner", "n", positioner), Msg("get_xdg_surface", "no", xdgSurface, surface), Msg("pong", "u"),
+        ), listOf(Msg("ping", "u")))
+        fill(positioner, "xdg_positioner", 1, listOf(
+            Msg("destroy", ""), Msg("set_size", "ii"), Msg("set_anchor_rect", "iiii"), Msg("set_anchor", "u"), Msg("set_gravity", "u"),
+            Msg("set_constraint_adjustment", "u"), Msg("set_offset", "ii"),
+        ), emptyList())
+        fill(xdgSurface, "xdg_surface", 1, listOf(
+            Msg("destroy", ""), Msg("get_toplevel", "n", null), Msg("get_popup", "n?oo", xdgPopup, xdgSurface, positioner),
+            Msg("set_window_geometry", "iiii"), Msg("ack_configure", "u"),
+        ), listOf(Msg("configure", "u")))
+        fill(xdgPopup, "xdg_popup", 1, listOf(Msg("destroy", ""), Msg("grab", "ou", null, null)),
+            listOf(Msg("configure", "iiii"), Msg("popup_done", "")))
         true
     }.onFailure { Log.w("wayland: $it") }.getOrDefault(false)
 

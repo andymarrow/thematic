@@ -120,6 +120,45 @@ object WlStage {
         private set
     /** Told when the desktop changes the scale it would like the floofs drawn at, or the room (the screen is read again). */
     @Volatile var onChange: (() -> Unit)? = null
+
+    /**
+     * niri says nothing of where its bars are, so the layer finds out from niri itself (set before [start]; never on
+     * Hyprland, which says). A see-through layer on the background level, anchored to all four edges and keeping no
+     * room of its own, is given the size of what the bars leave free (the "work area"), and given it again whenever a
+     * bar comes, goes or changes. Where that is comes from two tiny pop-ups of a see-through dot in the screen's
+     * corner, asked for far off up-left and far off down-right: niri slides pop-ups of the background level into the
+     * work area and says where they ended up. One more, of the floofs' room (on the top level: slid into the screen),
+     * says where the room is.
+     */
+    @Volatile var measureWork = false
+    /** The screen the floofs' layer is on ("eDP-1"; null: the desktop's choice). */
+    val screenName: String? get() = onScreen
+    /** What the bars leave free on the floofs' screen, in points from its top-left (left, top, width, height); null: not known. */
+    @Volatile var workArea: IntArray? = null
+        private set
+    /** The top of the floofs' room, in points from the screen's top (-1: no room, or not known yet). */
+    @Volatile var roomY = -1
+        private set
+    private var wmBase: Pointer? = null
+    private var sizeSurface: Pointer? = null
+    private var sizeLayer: Pointer? = null
+    private var sizeViewport: Pointer? = null
+    private var cornerSurface: Pointer? = null
+    private var cornerLayer: Pointer? = null
+    private var probeBuf: Buf? = null
+    private var cornerReady = false
+    /** Pop-ups asked for and not answered yet (in look [measureGen], asked at [measureAt]); another look wanted once they are. */
+    private var measuring = 0
+    private var measureGen = 0
+    private var measureAt = 0L
+    private var measureAgain = false
+    private val measured = HashMap<String, IntArray>()
+    /** Pop-ups asked for and not done with yet (pop-up, its xdg surface, its surface). */
+    private val pops = ArrayList<Array<Pointer>>()
+    /** The work area's size as the size probe was given it (0: not yet): the pop-ups' answer must agree with it. */
+    private var sizeW = 0
+    private var sizeH = 0
+    private var saidDisagree = false
     /** The picture asked to be told about when shown, and when it was handed over (0: none waiting). */
     @Volatile private var frameCb: Pointer? = null
     @Volatile private var frameAskedAt = 0L
@@ -194,6 +233,7 @@ object WlStage {
             "wp_viewporter" -> viewporter = bind(g, Wl.viewporter, 1)
             "wp_fractional_scale_manager_v1" -> fracManager = bind(g, Wl.fractionalManager, 1)
             "wp_cursor_shape_manager_v1" -> cursorManager = bind(g, Wl.cursorManager, 1)
+            "xdg_wm_base" -> if (measureWork) wmBase = bind(g, Wl.wmBase, 1)?.also { w -> Wl.listen(w) { op, a -> if (op == 0) Wl.send(w, 3, Wl.int(a, 0)) } }
             "wl_seat" -> if (seat == null) {
                 seatV = minOf(g.version, 5, Wl.versionOf(Wl.core("wl_seat")!!))
                 seat = bind(g, Wl.core("wl_seat")!!, 5)
@@ -255,12 +295,14 @@ object WlStage {
         // nothing takes clicks yet
         region(emptyList())
         Wl.send(s, 6)
+        if (measureWork) runCatching { openProbes(out) }.onFailure { Log.w("wayland: the work area: $it") }
         Wl.lib!!.wl_display_flush(d!!)
     }
 
     /** Closes the layer (on this thread), the pixels with it. */
     private fun close() {
         closeRoom()
+        closeProbes()
         Wl.destroy(frac, 0); frac = null
         Wl.destroy(viewport, 0); viewport = null
         Wl.destroy(layer, 7); layer = null
@@ -324,6 +366,7 @@ object WlStage {
                         if (room != h) { room = h; onChange?.invoke() }
                     }
                     Wl.send(s, 6)
+                    if (measureWork) measure()
                 }
                 1 -> closeRoom()
             }
@@ -338,17 +381,180 @@ object WlStage {
         val r = Wl.make(compositor!!, 1, Wl.core("wl_region")!!, compositorV, null)
         if (r != null) { Wl.send(s, 5, r); Wl.destroy(r, 0) }
         Wl.send(s, 6)
-        Log.w("hyprland: the floofs' room along the ${if (top) "top, under the bar" else "bottom"}, $points points")
+        Log.w("${Hypr.kind.ifEmpty { "hyprland" }}: the floofs' room along the ${if (top) "top, under the bar" else "bottom"}, $points points")
     }
 
     private fun closeRoom() {
+        // (a pop-up of the room goes before it: the look is given up and made again)
+        if (measureWork && pops.isNotEmpty()) { dropPops(); measureAgain = true }
         Wl.destroy(roomViewport, 0); roomViewport = null
         Wl.destroy(roomLayer, 7); roomLayer = null
         Wl.destroy(roomSurface, 0); roomSurface = null
         roomBuf?.let { freeBuf(it, alive = true) }; roomBuf = null
         val had = room > 0
         room = 0; roomAsked = 0; roomAtTop = false; roomAskedMargin = 0; roomAskedLevel = 2
+        if (measureWork) roomY = -1
         if (had) onChange?.invoke()
+    }
+
+    // ---------------------------------------------------------------- what the bars leave free (niri)
+
+    /** The two see-through probes on [out] (the floofs' screen), on the background level (on this thread). */
+    private fun openProbes(out: Out?) {
+        if (wmBase == null || layerShell == null) return
+        val buf = probeBuf ?: newBuf(1, 1) ?: return
+        probeBuf = buf
+        // what the bars leave free: its size (anchored to all four edges, keeping no room, the size left to niri)
+        val s = Wl.make(compositor!!, 0, Wl.core("wl_surface")!!, compositorV, null) ?: return
+        val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, 0, "$NAMESPACE-probe") ?: run { Wl.destroy(s, 0); return }
+        sizeSurface = s; sizeLayer = l
+        sizeViewport = Wl.make(viewporter!!, 1, Wl.viewport, 1, null, s)
+        Wl.listen(l) { op, a ->
+            when (op) {
+                0 -> {
+                    val w = Wl.int(a, 1); val h = Wl.int(a, 2)
+                    Wl.send(l, 6, Wl.int(a, 0))
+                    sizeW = w; sizeH = h
+                    if (w > 0 && h > 0) {
+                        sizeViewport?.let { v -> Wl.send(v, 2, w, h) }
+                        Wl.send(s, 1, buf.proxy, 0, 0)
+                        if (compositorV >= 4) Wl.send(s, 9, 0, 0, 1, 1) else Wl.send(s, 2, 0, 0, w, h)
+                    }
+                    Wl.send(s, 6)
+                    measure()
+                }
+                1 -> closeProbes()
+            }
+        }
+        Wl.send(l, 1, ANCHOR_ALL)
+        Wl.send(l, 0, 0, 0)
+        Wl.send(l, 2, 0)
+        Wl.send(l, 4, 0)
+        noClicks(s)
+        Wl.send(s, 6)
+        // a dot in the screen's corner, over any bar's room, whose pop-ups say where the work area is
+        val cs = Wl.make(compositor!!, 0, Wl.core("wl_surface")!!, compositorV, null) ?: return
+        val cl = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, cs, out?.proxy, 0, "$NAMESPACE-probe") ?: run { Wl.destroy(cs, 0); return }
+        cornerSurface = cs; cornerLayer = cl
+        Wl.listen(cl) { op, a ->
+            when (op) {
+                0 -> {
+                    Wl.send(cl, 6, Wl.int(a, 0))
+                    Wl.send(cs, 1, buf.proxy, 0, 0)
+                    if (compositorV >= 4) Wl.send(cs, 9, 0, 0, 1, 1) else Wl.send(cs, 2, 0, 0, 1, 1)
+                    Wl.send(cs, 6)
+                    cornerReady = true
+                    measure()
+                }
+                1 -> closeProbes()
+            }
+        }
+        Wl.send(cl, 1, 1 or 4 /* top, left */)
+        Wl.send(cl, 0, 1, 1)
+        Wl.send(cl, 2, -1)
+        Wl.send(cl, 4, 0)
+        noClicks(cs)
+        Wl.send(cs, 6)
+    }
+
+    private fun noClicks(s: Pointer) {
+        val r = Wl.make(compositor!!, 1, Wl.core("wl_region")!!, compositorV, null) ?: return
+        Wl.send(s, 5, r); Wl.destroy(r, 0)
+    }
+
+    private fun closeProbes() {
+        dropPops()
+        Wl.destroy(sizeViewport, 0); sizeViewport = null
+        Wl.destroy(sizeLayer, 7); sizeLayer = null
+        Wl.destroy(sizeSurface, 0); sizeSurface = null
+        Wl.destroy(cornerLayer, 7); cornerLayer = null
+        Wl.destroy(cornerSurface, 0); cornerSurface = null
+        cornerReady = false
+        // (answers still on their way are from this screen: not taken for the next one's)
+        measureGen++; measuring = 0; measureAgain = false; measured.clear(); sizeW = 0; sizeH = 0
+        if (workArea != null) { workArea = null; onChange?.invoke() }
+    }
+
+    /**
+     * Looks again where the work area and the floofs' room are (on this thread): pop-ups 1 point across, asked for
+     * 100000 points off; their answers come in [pop]'s handlers. One look at a time.
+     */
+    private fun measure() {
+        val corner = cornerLayer ?: return
+        if (!cornerReady || wmBase == null) return
+        // (one look at a time; one niri never answered is given up on after a few seconds)
+        if (measuring > 0 && System.currentTimeMillis() - measureAt < 3000L) { measureAgain = true; return }
+        measured.clear()
+        dropPops()
+        measuring = 0; measureGen++; measureAt = System.currentTimeMillis()
+        pop(corner, "first", -100_000)
+        pop(corner, "last", 100_000)
+        roomLayer?.let { pop(it, "room", -100_000) }
+    }
+
+    /** One pop-up of layer [parent], asked for [off] points right and down of its corner; where it went is kept as [key]. */
+    private fun pop(parent: Pointer, key: String, off: Int) {
+        val base = wmBase ?: return
+        val s = Wl.make(compositor!!, 0, Wl.core("wl_surface")!!, compositorV, null) ?: return
+        val pos = Wl.make(base, 1, Wl.positioner, 1, null) ?: run { Wl.destroy(s, 0); return }
+        Wl.send(pos, 1, 1, 1)
+        Wl.send(pos, 2, 0, 0, 1, 1)
+        Wl.send(pos, 3, 5 /* top left */)
+        Wl.send(pos, 4, 8 /* bottom right */)
+        Wl.send(pos, 5, 1 or 2 /* slide x, slide y */)
+        Wl.send(pos, 6, off, off)
+        val xs = Wl.make(base, 2, Wl.xdgSurface, 1, null, s) ?: run { Wl.destroy(pos, 0); Wl.destroy(s, 0); return }
+        val p = Wl.make(xs, 2, Wl.xdgPopup, 1, null, null, pos) ?: run { Wl.destroy(xs, 0); Wl.destroy(pos, 0); Wl.destroy(s, 0); return }
+        Wl.send(parent, 5, p)
+        Wl.destroy(pos, 0)
+        measuring++
+        val gen = measureGen
+        val rec = arrayOf(p, xs, s)
+        pops += rec
+        var at: IntArray? = null
+        // its answer (or niri dismissing it before it gave one: no answer, the look carries on)
+        fun answered() {
+            if (!pops.remove(rec)) return
+            Wl.destroy(p, 0); Wl.destroy(xs, 0); Wl.destroy(s, 0)
+            if (gen != measureGen) return
+            at?.let { measured[key] = it }
+            if (--measuring == 0) done()
+        }
+        Wl.listen(p) { op, a -> if (op == 0) at = intArrayOf(Wl.int(a, 0), Wl.int(a, 1)) else if (op == 1) answered() }
+        Wl.listen(xs) { op, _ -> if (op == 0) answered() }
+        Wl.send(s, 6)
+    }
+
+    /** Lets go of the pop-ups still out (on this thread): their answers, if any come, are no longer wanted. */
+    private fun dropPops() {
+        for (r in pops) { Wl.destroy(r[0], 0); Wl.destroy(r[1], 0); Wl.destroy(r[2], 0) }
+        if (pops.isNotEmpty()) { pops.clear(); measureGen++; measuring = 0 }
+    }
+
+    /** A look that never finished (its pop-ups weren't answered), or one asked for meanwhile: tried again (this thread). */
+    private fun lookAgain() {
+        if ((measuring > 0 || measureAgain) && System.currentTimeMillis() - measureAt > 3000L) { measureAgain = false; measure() }
+    }
+
+    /**
+     * All pop-ups answered: the work area and the room's place, told to the app if they changed. The pop-ups' work
+     * area must be as big as the size probe's: if not (niri slid them into another part than the one it keeps free
+     * of bars), the last good answer stands (none yet: the probe's size, the bars taken to be along the top).
+     */
+    private fun done() {
+        val a = measured["first"]; val b = measured["last"]
+        var wa = if (a != null && b != null && b[0] >= a[0] && b[1] >= a[1]) intArrayOf(a[0], a[1], b[0] + 1 - a[0], b[1] + 1 - a[1]) else null
+        val sw = sizeW; val sh = sizeH
+        if (wa != null && sw > 0 && sh > 0 && (abs(wa[2] - sw) > 1 || abs(wa[3] - sh) > 1)) {
+            val keep = workArea ?: if (wa[2] >= sw && wa[3] >= sh) intArrayOf(wa[0], wa[1] + wa[3] - sh, sw, sh) else null
+            if (!saidDisagree) { saidDisagree = true; Log.w("wayland: the pop-ups say ${wa.toList()} is free, the probe ${sw}x$sh: taken ${keep?.toList()}") }
+            wa = keep
+        }
+        val ry = measured["room"]?.let { -it[1] } ?: -1
+        val changed = !(wa contentEquals workArea) || ry != roomY
+        workArea = wa; roomY = if (roomLayer != null) ry else -1
+        if (changed) { Log.w("wayland: the bars leave ${wa?.toList()} free, the floofs' room at $roomY"); onChange?.invoke() }
+        if (measureAgain) { measureAgain = false; measure() }
     }
 
     private fun seatCaps(caps: Int) {
@@ -401,6 +607,7 @@ object WlStage {
             if (lib.wl_display_dispatch_pending(dp) < 0) { lost(); return }
             if (n > 0 && (pfd.getShort(14).toInt() and 1) != 0) c.read(wakeFds[0], buf, buf.size.toLong())
             while (true) { val t = tasks.poll() ?: break; runCatching { t.run() }.onFailure { Log.w("wayland task: $it") } }
+            if (measureWork) lookAgain()
             lib.wl_display_flush(dp)
             if (lib.wl_display_get_error(dp) != 0) { lost(); return }
         }
@@ -434,6 +641,11 @@ object WlStage {
         frac = null; frameCb = null; configured = false; closed = false; ready = false
         roomSurface = null; roomLayer = null; roomViewport = null; roomBuf?.let { b -> runCatching { b.surf.close() }; Wl.c!!.munmap(b.mem, b.bytes) }
         roomBuf = null; roomAsked = 0; room = 0; roomAtTop = false; layerOut = null
+        wmBase = null; sizeSurface = null; sizeLayer = null; sizeViewport = null; cornerSurface = null; cornerLayer = null
+        probeBuf?.let { b -> runCatching { b.surf.close() }; Wl.c!!.munmap(b.mem, b.bytes) }
+        probeBuf = null; cornerReady = false; measuring = 0; measureGen++; measureAgain = false; measured.clear(); workArea = null; roomY = -1
+        pops.clear()
+        sizeW = 0; sizeH = 0
         outs.clear()
         Wl.forgetAll()
         for (i in 0..1) { if (wakeFds[i] >= 0) Wl.c!!.close(wakeFds[i]); wakeFds[i] = -1 }

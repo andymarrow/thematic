@@ -18,6 +18,8 @@ import kotlin.concurrent.thread
  * screens, windows and layers are, where the pointer is), answered right away, and one that announces what happens
  * (a window opened, the workspace changed, a notification showed). Hyprland answers questions while everything else
  * waits, so each one is asked on a fresh connection that is closed straight after, with a short time limit.
+ *
+ * On niri the same questions go to [Niri], which answers them in Hyprland's words from niri's own answers.
  */
 internal object Hypr {
     private val sig: String? = System.getenv("HYPRLAND_INSTANCE_SIGNATURE")?.takeIf { it.isNotBlank() && '/' !in it }
@@ -29,11 +31,19 @@ internal object Hypr {
             .firstOrNull { File(it, ".socket.sock").exists() }
     }
 
-    /** Floofs runs on Hyprland (and can ask it things). */
-    val on: Boolean by lazy { realLinux && dir != null && !System.getenv("WAYLAND_DISPLAY").isNullOrBlank() }
+    /** Floofs runs on Hyprland. */
+    private val hyprland: Boolean by lazy { realLinux && dir != null && !System.getenv("WAYLAND_DISPLAY").isNullOrBlank() }
+    /** Floofs runs on niri (asked through [Niri]). */
+    private val niri: Boolean by lazy { dir == null && Niri.on }
+
+    /** Floofs runs on a desktop it can ask things (Hyprland, or niri): the floofs go in a layer of their own there. */
+    val on: Boolean by lazy { hyprland || niri }
+    /** Which one, for the log: "hyprland", "niri", or "" (neither). */
+    val kind: String by lazy { if (hyprland) "hyprland" else if (niri) "niri" else "" }
 
     /** One question ("j/clients", "dispatch ..."); the answer, or null if Hyprland didn't answer in time. */
     fun ask(cmd: String, timeoutMs: Long = 400): String? {
+        if (niri) return Niri.ask(cmd, timeoutMs)
         val d = dir ?: return null
         return runCatching {
             SocketChannel.open(StandardProtocolFamily.UNIX).use { ch ->
@@ -89,6 +99,7 @@ internal object Hypr {
 
     /** Hears Hyprland's announcements from now on (a thread of its own; it reconnects if Hyprland restarts). */
     fun listen() {
+        if (niri) { Niri.listen { e, data -> onEvent?.invoke(e, data) }; return }
         val d = dir ?: return
         if (listening) return
         listening = true
