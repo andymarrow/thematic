@@ -24,11 +24,13 @@ import kotlin.math.roundToInt
  * they do everywhere else, and they are drawn at the screen's own scale, sharp at 1.25x or 1.5x.
  *
  * The layer is opened once and never moves or changes size: the floofs move inside it. Only the parts that changed
- * are painted again and handed over. Clicks reach the layer only where a floof is drawn (its "input region");
- * everywhere else they go to whatever is below, as if the layer weren't there.
+ * are painted again and handed over; the rest of a picture is copied from the one before. Clicks reach the layer only
+ * where a floof is drawn (its "input region"); everywhere else they go to whatever is below, as if it weren't there.
+ * While the desktop doesn't show the layer (a locked screen, the screen asleep, a window filling it), nothing is
+ * painted: the desktop says when it shows a picture ("frame done"), and stops saying it then.
  *
- * Everything said to the desktop happens on a small thread of its own ("floofs-wl"); the app's thread paints into the
- * shared pixels and hands them over.
+ * Everything said to the desktop goes out from a small thread of its own ("floofs-wl"); the app's thread paints into
+ * the shared pixels. If the connection to the desktop ends, the layer opens again on a new one.
  */
 object WlStage {
     const val NAMESPACE = "floofs"
@@ -36,9 +38,22 @@ object WlStage {
     private const val ANCHOR_ALL = 15
     private const val BTN_LEFT = 0x110
     private const val SHAPE_DEFAULT = 1
+    /** A picture handed over and not shown within this long: the desktop isn't showing the layer. */
+    private const val UNSEEN_NS = 400_000_000L
+    /** Clicks are taken in cells of this many points (a floof's outline, to within a few points). */
+    private const val CELL = 3
 
-    /** The layer is open and working. */
+    /** The app draws the floofs here: from the first time the layer opens until it gives up on it for good. */
+    @Volatile var chosen = false
+        private set
+    /** The layer is open and working right now. */
     @Volatile var on = false
+        private set
+    /** The connection ended and couldn't be made again: the app falls back to its X windows. */
+    @Volatile var gaveUp = false
+        private set
+    /** The desktop isn't showing the layer just now: nothing is painted (the app's clock can slow down). */
+    @Volatile var asleep = false
         private set
 
     private var d: Pointer? = null
@@ -56,8 +71,10 @@ object WlStage {
     private var pointerDev: Pointer? = null
     private var cursorDev: Pointer? = null
 
-    private class Out(val proxy: Pointer) { var name: String? = null }
-    private val outs = ArrayList<Out>()
+    private class Global(val name: Int, val iface: String, val version: Int)
+    private class Out(val proxy: Pointer, val global: Int, val version: Int) { @Volatile var name: String? = null }
+    private val outs = java.util.concurrent.CopyOnWriteArrayList<Out>()
+    @Volatile private var ready = false
 
     private var surface: Pointer? = null
     private var layer: Pointer? = null
@@ -70,12 +87,19 @@ object WlStage {
     @Volatile private var closed = false
     /** The screen the layer is on ("eDP-1"; null: the desktop's choice). */
     @Volatile private var onScreen: String? = null
+    /** The screen the app wants the floofs on. */
+    @Volatile private var wantScreen: String? = null
     /** The scale the desktop would like the layer drawn at (0: it didn't say). */
     @Volatile var preferred = 0.0
         private set
+    /** The picture asked to be told about when shown, and when it was handed over (0: none waiting). */
+    @Volatile private var frameCb: Pointer? = null
+    @Volatile private var frameAskedAt = 0L
 
     private val tasks = ConcurrentLinkedQueue<Runnable>()
     private val wakeFds = IntArray(2) { -1 }
+    /** Held while the app's thread paints, and while the pixels are taken away: never both at once. */
+    private val paint = Any()
 
     // ---------------------------------------------------------------- start
 
@@ -83,34 +107,58 @@ object WlStage {
     fun start(screen: String?): Boolean {
         if (on) return true
         if (!Wl.ready) { Log.w("wayland: no Wayland library here"); return false }
-        val ready = CompletableFuture<Boolean>()
+        wantScreen = screen
+        val result = CompletableFuture<Boolean>()
         thread(name = "floofs-wl", isDaemon = true) {
             val ok = runCatching { setUp(screen) }.onFailure { Log.w("wayland: ${it.stackTraceToString().take(1500)}") }.getOrDefault(false)
-            ready.complete(ok)
+            if (!ok) cleanUp()
+            result.complete(ok)
             if (ok) loop()
         }
-        on = runCatching { ready.get(6, TimeUnit.SECONDS) }.getOrDefault(false)
+        on = runCatching { result.get(6, TimeUnit.SECONDS) }.getOrDefault(false)
+        if (on) chosen = true
         Log.w("floofs' layer ${if (on) "ready: ${cfgW}x$cfgH points on ${onScreen ?: "the desktop's screen"}" else "not ready"}")
         return on
     }
 
-    private class Global(val name: Int, val iface: String, val version: Int)
+    private fun bind(g: Global, iface: Pointer, max: Int): Pointer? {
+        val v = minOf(g.version, max, Wl.versionOf(iface))
+        return Wl.make(registry!!, 0, iface, v, g.name, g.iface, v, null)
+    }
+
+    private fun addOutput(g: Global) {
+        val iface = Wl.core("wl_output") ?: return
+        val v = minOf(g.version, 4, Wl.versionOf(iface))
+        val p = bind(g, iface, 4) ?: return
+        val o = Out(p, g.name, v); outs += o
+        // (its name, "eDP-1", comes as an event: version 4 and later)
+        Wl.listen(p) { op, a -> if (op == 4) o.name = Wl.str(a, 0) }
+    }
+
+    private fun removeOutput(global: Int) {
+        val o = outs.firstOrNull { it.global == global } ?: return
+        outs -= o
+        if (o.version >= 3) Wl.destroy(o.proxy, 0) else Wl.drop(o.proxy)
+    }
 
     private fun setUp(screen: String?): Boolean {
         val lib = Wl.lib!!
+        ready = false
         val dp = lib.wl_display_connect(null) ?: run { Log.w("wayland: can't reach the desktop"); return false }
         d = dp
         val globals = ArrayList<Global>()
         val reg = Wl.make(dp, 1, Wl.core("wl_registry")!!, 1, null) ?: return false
         registry = reg
         Wl.listen(reg) { op, a ->
-            if (op == 0) globals += Global(Wl.int(a, 0), Wl.str(a, 1).orEmpty(), Wl.int(a, 2))
+            when (op) {
+                0 -> Global(Wl.int(a, 0), Wl.str(a, 1).orEmpty(), Wl.int(a, 2)).let { g ->
+                    // a screen plugged in later: known from then on
+                    if (ready && g.iface == "wl_output") addOutput(g) else globals += g
+                }
+                1 -> removeOutput(Wl.int(a, 0))
+            }
         }
         lib.wl_display_roundtrip(dp)
-        fun bind(g: Global, iface: Pointer, max: Int): Pointer? {
-            val v = minOf(g.version, max, Wl.versionOf(iface))
-            return Wl.make(reg, 0, iface, v, g.name, g.iface, v, null)
-        }
         for (g in globals) when (g.iface) {
             "wl_compositor" -> { compositorV = minOf(g.version, 4); compositor = bind(g, Wl.core("wl_compositor")!!, 4) }
             "wl_shm" -> shm = bind(g, Wl.core("wl_shm")!!, 1)
@@ -122,12 +170,9 @@ object WlStage {
                 seatV = minOf(g.version, 5, Wl.versionOf(Wl.core("wl_seat")!!))
                 seat = bind(g, Wl.core("wl_seat")!!, 5)
             }
-            "wl_output" -> bind(g, Wl.core("wl_output")!!, 4)?.let { p ->
-                val o = Out(p); outs += o
-                // (its name, "eDP-1", comes as an event: version 4 and later)
-                Wl.listen(p) { op, a -> if (op == 4) o.name = Wl.str(a, 0) }
-            }
+            "wl_output" -> addOutput(g)
         }
+        ready = true
         if (compositor == null || shm == null || layerShell == null || viewporter == null) {
             Log.w("wayland: this desktop has no layers for programs (compositor ${compositor != null}, shm ${shm != null}, " +
                 "layers ${layerShell != null}, viewporter ${viewporter != null})")
@@ -148,6 +193,7 @@ object WlStage {
         val out = outs.firstOrNull { screen != null && it.name == screen }
         onScreen = if (out != null) screen else null
         configured = false; closed = false
+        frameCb = null
         val s = Wl.make(compositor!!, 0, Wl.core("wl_surface")!!, compositorV, null)!!
         surface = s
         val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, LAYER_TOP, NAMESPACE)!!
@@ -178,13 +224,14 @@ object WlStage {
         Wl.lib!!.wl_display_flush(d!!)
     }
 
+    /** Closes the layer (on this thread), the pixels with it. */
     private fun close() {
         Wl.destroy(frac, 0); frac = null
         Wl.destroy(viewport, 0); viewport = null
         Wl.destroy(layer, 7); layer = null
+        frameCb?.let { Wl.drop(it) }; frameCb = null
         Wl.destroy(surface, 0); surface = null
-        for (b in bufs) freeBuf(b)
-        bufs.clear()
+        synchronized(paint) { for (b in bufs) freeBuf(b, alive = true); bufs.clear(); lastBuf = null }
         configured = false
     }
 
@@ -224,14 +271,17 @@ object WlStage {
         val pfd = Memory(16)
         val buf = ByteArray(64)
         while (true) {
-            while (lib.wl_display_prepare_read(dp) != 0) lib.wl_display_dispatch_pending(dp)
+            while (lib.wl_display_prepare_read(dp) != 0) if (lib.wl_display_dispatch_pending(dp) < 0) { lost(); return }
             lib.wl_display_flush(dp)
             pfd.setInt(0, fd); pfd.setShort(4, 1.toShort()); pfd.setShort(6, 0.toShort())
             pfd.setInt(8, wakeFds[0]); pfd.setShort(12, 1.toShort()); pfd.setShort(14, 0.toShort())
             val n = c.poll(pfd, 2, 1000)
-            if (n > 0 && (pfd.getShort(6).toInt() and 1) != 0) {
+            val ev = pfd.getShort(6).toInt()
+            if (n > 0 && (ev and 1) != 0) {
                 if (lib.wl_display_read_events(dp) < 0) { lost(); return }
             } else lib.wl_display_cancel_read(dp)
+            // (the desktop hung up: POLLHUP or POLLERR)
+            if (n > 0 && (ev and 0x18) != 0 && (ev and 1) == 0) { lost(); return }
             if (lib.wl_display_dispatch_pending(dp) < 0) { lost(); return }
             if (n > 0 && (pfd.getShort(14).toInt() and 1) != 0) c.read(wakeFds[0], buf, buf.size.toLong())
             while (true) { val t = tasks.poll() ?: break; runCatching { t.run() }.onFailure { Log.w("wayland task: $it") } }
@@ -240,9 +290,36 @@ object WlStage {
         }
     }
 
+    /** The connection ended: everything of it let go, and a new one tried, a few times; then the X windows. */
     private fun lost() {
-        Log.w("wayland: the connection to the desktop ended (error ${d?.let { Wl.lib!!.wl_display_get_error(it) }})")
+        Log.w("wayland: the connection to the desktop ended (error ${d?.let { Wl.lib!!.wl_display_get_error(it) }}): opening the layer again")
         on = false
+        cleanUp()
+        thread(name = "floofs-wl-again", isDaemon = true) {
+            for (attempt in 1..6) {
+                Thread.sleep(1000L * attempt)
+                if (start(wantScreen)) { Log.w("wayland: the floofs' layer is back"); return@thread }
+            }
+            gaveUp = true; chosen = false
+            Log.w("wayland: the desktop's layer couldn't be opened again: the floofs go back to windows")
+        }
+    }
+
+    /** Lets go of a connection and everything made on it (its objects die with it: only our own memory is freed). */
+    private fun cleanUp() {
+        synchronized(paint) {
+            for (b in bufs) freeBuf(b, alive = false); bufs.clear(); lastBuf = null
+            gs.clear(); lastRegion = null; shownW = 0; shownH = 0
+        }
+        tasks.clear()
+        d?.let { runCatching { Wl.lib!!.wl_display_disconnect(it) } }
+        d = null; registry = null; compositor = null; shm = null; layerShell = null; viewporter = null; fracManager = null
+        cursorManager = null; seat = null; pointerDev = null; cursorDev = null; surface = null; layer = null; viewport = null
+        frac = null; frameCb = null; configured = false; closed = false; ready = false
+        outs.clear()
+        Wl.forgetAll()
+        for (i in 0..1) { if (wakeFds[i] >= 0) Wl.c!!.close(wakeFds[i]); wakeFds[i] = -1 }
+        inside = false; down = false
     }
 
     private fun <T> onThread(f: () -> T): T? {
@@ -265,11 +342,14 @@ object WlStage {
     /** One picture's worth of shared pixels: the desktop reads them until it says it's done ("release"). */
     private class Buf(val proxy: Pointer, val mem: Pointer, val bytes: Long, val w: Int, val h: Int, val surf: Surface) {
         @Volatile var busy = false
-        /** Where these pixels are behind the picture on screen (painted since into the other buffer). */
+        /** Where these pixels are behind the last picture handed over (painted since into another buffer). */
         val stale = ArrayList<IntArray>()
     }
     private val bufs = ArrayList<Buf>()
+    /** The buffer of the last picture handed over: the others catch up from it. */
+    private var lastBuf: Buf? = null
 
+    /** New shared pixels (all see-through), made from the app's thread (the library allows it). */
     private fun newBuf(w: Int, h: Int): Buf? {
         val c = Wl.c!!
         val bytes = w.toLong() * h * 4
@@ -279,9 +359,10 @@ object WlStage {
             if (c.ftruncate(fd, bytes) != 0) return null
             val mem = c.mmap(null, bytes, 3, 1, fd, 0) ?: return null
             if (Pointer.nativeValue(mem) == -1L) return null
-            val pool = Wl.make(shm!!, 0, Wl.core("wl_shm_pool")!!, 1, null, fd, bytes.toInt()) ?: return null
-            val p = Wl.make(pool, 0, Wl.core("wl_buffer")!!, 1, null, 0, w, h, w * 4, 0 /* ARGB8888 */) ?: return null
+            val pool = Wl.make(shm!!, 0, Wl.core("wl_shm_pool")!!, 1, null, fd, bytes.toInt()) ?: run { c.munmap(mem, bytes); return null }
+            val p = Wl.make(pool, 0, Wl.core("wl_buffer")!!, 1, null, 0, w, h, w * 4, 0 /* ARGB8888 */)
             Wl.destroy(pool, 1)
+            if (p == null) { c.munmap(mem, bytes); return null }
             val surf = Surface.makeRasterDirect(ImageInfo.makeN32Premul(w, h), Pointer.nativeValue(mem), w * 4)
             val b = Buf(p, mem, bytes, w, h, surf)
             Wl.listen(p) { op, _ -> if (op == 0) b.busy = false }
@@ -289,9 +370,10 @@ object WlStage {
         } finally { c.close(fd) }
     }
 
-    private fun freeBuf(b: Buf) {
+    /** Frees a buffer; [alive]: its connection still works (its Wayland object is destroyed too). */
+    private fun freeBuf(b: Buf, alive: Boolean) {
         runCatching { b.surf.close() }
-        Wl.destroy(b.proxy, 0)
+        if (alive) Wl.destroy(b.proxy, 0)
         Wl.c!!.munmap(b.mem, b.bytes)
     }
 
@@ -321,7 +403,15 @@ object WlStage {
     private var shownH = 0
     private var drawNanos = 0L
     private var drawFrames = 0
+    private var copiedRows = 0L
+    private var regions = 0
     private var saidOut = false
+    private var saidAsleep = false
+    /** The next picture is handed over as wholly new (new pixels: nothing of the last one carries over). */
+    private var damageAll = false
+    /** When the click area was last handed over, and a newer one waiting its turn. */
+    private var regionAt = 0L
+    private var pendingRegion: List<IntArray>? = null
 
     /**
      * Paints the floofs and hands the picture over. [k]: pixels per point; [originX], [originY]: where the floofs'
@@ -330,6 +420,7 @@ object WlStage {
      */
     fun render(engine: Engine, w: Float, h: Float, originX: Int, originY: Int, k: Float, popups: List<IntArray>, barCut: Int, screen: String?) {
         if (!on) return
+        wantScreen = screen
         if (closed || (screen != null && screen != onScreen && outs.any { it.name == screen })) {
             // its screen went away, or the floofs moved to another: the layer opens again there
             onThread { close(); open(screen); var n = 0; while (!configured && !closed && n++ < 20) Wl.lib!!.wl_display_roundtrip(d!!) }
@@ -337,21 +428,45 @@ object WlStage {
             return
         }
         if (!configured || cfgW <= 0 || cfgH <= 0) return
+        // the last picture handed over not shown yet, long after: the desktop isn't showing the layer (locked, the
+        // screen asleep, a window filling it). Nothing to paint until it is again.
+        val waiting = frameCb != null && System.nanoTime() - frameAskedAt > UNSEEN_NS
+        if (waiting != asleep) {
+            asleep = waiting
+            if (waiting && !saidAsleep) { saidAsleep = true; Log.w("floofs' layer: not on screen just now (nothing painted until it is)") }
+        }
+        if (waiting) return
+        synchronized(paint) { if (on) paintNow(engine, w, h, originX, originY, k, popups, barCut) }
+    }
+
+    private fun paintNow(engine: Engine, w: Float, h: Float, originX: Int, originY: Int, k: Float, popups: List<IntArray>, barCut: Int) {
         val t0 = System.nanoTime()
         pixelScale = k
         val bw = (cfgW * k).roundToInt(); val bh = (cfgH * k).roundToInt()
         if (bw != shownW || bh != shownH) {
-            // a new size (or scale): fresh pixels, everything painted again
-            onThread { for (b in bufs) freeBuf(b); bufs.clear(); repeat(2) { newBuf(bw, bh)?.let { bufs += it } } }
+            // a new size (or scale): fresh pixels, everything painted again; the old ones go once every picture
+            // handed over before has gone out
+            val old = ArrayList(bufs)
+            bufs.clear(); lastBuf = null
+            if (old.isNotEmpty()) post { synchronized(paint) { for (b in old) freeBuf(b, alive = true) } }
+            newBuf(bw, bh)?.let { bufs += it } ?: return
             shownW = bw; shownH = bh
             gs.clear(); lastRegion = null
-            if (bufs.isEmpty()) return
-            // (the first picture in them covers the whole layer)
-            for (o in bufs) o.stale += intArrayOf(0, 0, bw, bh)
+            damageAll = true
             Log.w("floofs' layer drawn at ${bw}x$bh pixels (${"%.2f".format(k)}x)")
         }
         val hide = LinuxDesk.locked
         val parts = if (hide) emptyList() else WinStage.parts(engine, w, h)
+        try {
+            paintParts(engine, parts, originX, originY, k, popups, barCut, bw, bh)
+        } finally {
+            for (p in parts) p.pic.close()
+        }
+        drawNanos += System.nanoTime() - t0; drawFrames++
+    }
+
+    private fun paintParts(engine: Engine, parts: List<WinStage.Part>, originX: Int, originY: Int, k: Float, popups: List<IntArray>,
+                           barCut: Int, bw: Int, bh: Int) {
         val groups = WinStage.group(parts)
         val now = System.nanoTime()
 
@@ -395,22 +510,34 @@ object WlStage {
         }
         val gone = gs.keys.filter { it !in cur }
         for (key in gone) gs[key]?.rect?.let { dirty += it }
-        if (dirty.isEmpty()) { for (p in parts) p.pic.close(); return }
-        // a group touched by a change is painted again whole (half of one an older picture would show a seam)
-        fun spread(area: MutableList<IntArray>) {
-            var grew = true
-            while (grew) {
-                grew = false
-                for ((key, n) in cur) if (key !in redraw && area.any { overlaps(it, n.r) }) { redraw += key; area += n.r; dirty += n.r; grew = true }
+        if (dirty.isEmpty()) {
+            pendingRegion?.let { pr ->
+                if (System.currentTimeMillis() - regionAt >= 100L) {
+                    pendingRegion = null; lastRegion = pr; regions++; regionAt = System.currentTimeMillis()
+                    post { val sf = surface ?: return@post; if (on) { region(pr); Wl.send(sf, 6) } }
+                }
             }
+            return
         }
-        spread(dirty)
-        // (both pictures still with the desktop: this one is skipped, the next one catches up)
-        val b = bufs.firstOrNull { !it.busy } ?: run { for (p in parts) p.pic.close(); return }
-        val area = ArrayList<IntArray>(dirty).also { it += b.stale }
-        spread(area)
+        // a group touched by a change is painted again whole (half of one an older picture would show a seam)
+        var grew = true
+        while (grew) {
+            grew = false
+            for ((key, n) in cur) if (key !in redraw && dirty.any { overlaps(it, n.r) }) { redraw += key; dirty += n.r; grew = true }
+        }
+        // a buffer the desktop is done with (a second one only when the first is still out)
+        val b = bufs.firstOrNull { !it.busy } ?: (if (bufs.size < 2) newBuf(bw, bh)?.also { nb ->
+            nb.stale += intArrayOf(0, 0, bw, bh); bufs += nb
+        } else null) ?: return
         // overlapping pieces joined into one (each floof is then drawn once, not once for every piece it's in)
-        val pieces = merge(area)
+        val pieces = merge(dirty)
+
+        // catch up: what changed since these pixels were last handed over is copied from the last picture
+        val from = lastBuf
+        if (from != null && from !== b && b.stale.isNotEmpty()) {
+            for (r in merge(b.stale)) copy(from, b, r)
+        } else if (from == null && b.stale.isNotEmpty()) b.surf.canvas.clear(0)
+        b.stale.clear()
 
         // paint
         val c = b.surf.canvas
@@ -435,7 +562,6 @@ object WlStage {
             c.restore()
         }
         b.surf.flushAndSubmit()
-        for (p in parts) p.pic.close()
         for (key in gone) gs.remove(key)
 
         // what takes clicks: the floofs themselves, as painted (a bubble or a sparkle lets clicks through)
@@ -446,25 +572,56 @@ object WlStage {
             st.clicks = clicksOf(b, n.g, originX, originY, k, n.r)
         }
         val all = gs.values.flatMap { it.clicks }
-        val newRegion = if (all == lastRegion) null else all
-        if (newRegion != null) lastRegion = newRegion
+        // (handed over only when it really changed, and at most ten times a second unless a floof is held or a
+        // floof came or went: a walking floof's outline is a moment behind it at most)
+        var newRegion = if (same(all, lastRegion)) null else all
+        val nowMs = System.currentTimeMillis()
+        if (newRegion != null && hold == null && gone.isEmpty() && redraw.all { gs[it]?.clicks?.isNotEmpty() == true } &&
+            nowMs - regionAt < 100L && (lastRegion?.isNotEmpty() == true)) { pendingRegion = newRegion; newRegion = null }
+        if (newRegion != null) { lastRegion = newRegion; regions++; regionAt = nowMs; pendingRegion = null }
 
-        for (o in bufs) if (o !== b) { o.stale += dirty; if (o.stale.size > 64) { o.stale.clear(); o.stale += intArrayOf(0, 0, bw, bh) } }
-        b.stale.clear()
+        for (o in bufs) if (o !== b) { o.stale += pieces; if (o.stale.size > 64) { o.stale.clear(); o.stale += intArrayOf(0, 0, bw, bh) } }
         b.busy = true
-        val damage = pieces
+        lastBuf = b
+        val damage = if (damageAll) listOf(intArrayOf(0, 0, bw, bh)) else pieces
+        damageAll = false
         post {
             val s = surface ?: return@post
+            if (!on) return@post
             Wl.send(s, 1, b.proxy, 0, 0)
             for (r in damage) {
                 if (compositorV >= 4) Wl.send(s, 9, r[0], r[1], r[2] - r[0], r[3] - r[1])
                 else Wl.send(s, 2, floor(r[0] / k).toInt(), floor(r[1] / k).toInt(), ceil((r[2] - r[0]) / k).toInt() + 1, ceil((r[3] - r[1]) / k).toInt() + 1)
             }
             if (newRegion != null) region(newRegion)
+            // to be told when this picture is shown (not at all while the desktop isn't showing the layer)
+            if (frameCb == null) Wl.make(s, 3, Wl.core("wl_callback")!!, 1, null)?.let { cb ->
+                frameCb = cb; frameAskedAt = System.nanoTime()
+                Wl.listen(cb) { op, _ -> if (op == 0) { frameCb = null; Wl.drop(cb) } }
+            }
             Wl.send(s, 6)
         }
         if (!saidOut && cur.isNotEmpty()) { saidOut = true; Log.w("floofs out in their layer (${cur.size} groups)") }
-        drawNanos += System.nanoTime() - t0; drawFrames++
+    }
+
+    /** Copies one rectangle of pixels from one buffer to another (a row at a time). */
+    private fun copy(from: Buf, to: Buf, r: IntArray) {
+        val l = r[0].coerceIn(0, to.w); val rr = r[2].coerceIn(0, to.w)
+        val t = r[1].coerceIn(0, to.h); val bb = r[3].coerceIn(0, to.h)
+        if (rr <= l || bb <= t || from.w != to.w || from.h != to.h) return
+        val n = (rr - l) * 4L
+        val src = Pointer.nativeValue(from.mem); val dst = Pointer.nativeValue(to.mem)
+        for (y in t until bb) {
+            val off = y.toLong() * to.w * 4 + l * 4L
+            Wl.c!!.memcpy(Pointer(dst + off), Pointer(src + off), n)
+        }
+        copiedRows += (bb - t)
+    }
+
+    private fun same(a: List<IntArray>, b: List<IntArray>?): Boolean {
+        if (b == null || a.size != b.size) return false
+        for (i in a.indices) if (!a[i].contentEquals(b[i])) return false
+        return true
     }
 
     private fun overlaps(a: IntArray, b: IntArray) = a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
@@ -487,7 +644,10 @@ object WlStage {
         return out
     }
 
-    /** The parts of a group's floofs that take clicks, in points: runs of drawn pixels, row by row, joined up. */
+    /**
+     * The parts of a group's floofs that take clicks, in points: cells of [CELL] points where a floof is drawn, row by
+     * row, rows alike joined into one rectangle (a floof's outline in a dozen or so rectangles).
+     */
     private fun clicksOf(b: Buf, g: WinStage.Group, ox: Int, oy: Int, k: Float, clip: IntArray): List<IntArray> {
         val out = ArrayList<IntArray>()
         val row = ByteArray(b.w * 4)
@@ -496,30 +656,35 @@ object WlStage {
             val l = maxOf(clip[0], floor(p.l).toInt() + ox - 2); val r = minOf(clip[2], ceil(p.r).toInt() + ox + 2)
             val t = maxOf(clip[1], floor(p.t).toInt() + oy - 2); val bt = minOf(clip[3], ceil(p.b).toInt() + oy + 2)
             if (r <= l || bt <= t) continue
-            // one row of points at a time, read from the middle of its pixels
-            val open = HashMap<Long, IntArray>()
-            var ly = floor(t / k).toInt()
+            var openSpans: List<IntArray> = emptyList()
+            val opened = ArrayList<IntArray>()
+            var ly = (floor(t / k).toInt() / CELL) * CELL
             val end = ceil(bt / k).toInt()
             while (ly < end) {
-                val y = ((ly + 0.5f) * k).toInt()
-                val spans = HashSet<Long>()
-                if (y in t until bt) {
-                    b.mem.read(y.toLong() * b.w * 4 + l * 4L, row, 0, (r - l) * 4)
-                    var x = 0
-                    while (x < r - l) {
-                        if ((row[x * 4 + 3].toInt() and 0xff) >= 24) {
-                            val x0 = x
-                            while (x < r - l && (row[x * 4 + 3].toInt() and 0xff) >= 24) x++
-                            val lx0 = floor((l + x0) / k).toInt(); val lx1 = ceil((l + x) / k).toInt()
-                            val id = (lx0.toLong() shl 32) or (lx1.toLong() and 0xffffffffL)
-                            spans += id
-                            val o = open[id]
-                            if (o != null && o[3] == ly) o[3] = ly + 1 else open[id] = intArrayOf(lx0, ly, lx1, ly + 1).also { out += it }
-                        } else x++
-                    }
+                // the band's middle row of pixels
+                val y = ((ly + CELL / 2f) * k).toInt().coerceIn(t, bt - 1)
+                val spans = ArrayList<IntArray>()
+                b.mem.read(y.toLong() * b.w * 4 + l * 4L, row, 0, (r - l) * 4)
+                var x = 0
+                while (x < r - l) {
+                    if ((row[x * 4 + 3].toInt() and 0xff) >= 24) {
+                        val x0 = x
+                        while (x < r - l && (row[x * 4 + 3].toInt() and 0xff) >= 24) x++
+                        val lx0 = (floor((l + x0) / k).toInt() / CELL) * CELL
+                        val lx1 = ((ceil((l + x) / k).toInt() + CELL - 1) / CELL) * CELL
+                        val prev = spans.lastOrNull()
+                        if (prev != null && lx0 <= prev[1]) prev[1] = maxOf(prev[1], lx1) else spans += intArrayOf(lx0, lx1)
+                    } else x++
                 }
-                open.keys.retainAll(spans)
-                ly++
+                // about the same spans as the band above (within a cell): those rectangles grow down (and a little wider)
+                if (opened.size == spans.size && spans.indices.all { i -> abs(openSpans[i][0] - spans[i][0]) <= CELL && abs(openSpans[i][1] - spans[i][1]) <= CELL }) {
+                    for ((i, o) in opened.withIndex()) { o[3] = ly + CELL; o[0] = minOf(o[0], spans[i][0]); o[2] = maxOf(o[2], spans[i][1]) }
+                } else {
+                    opened.clear()
+                    for (s in spans) intArrayOf(s[0], ly, s[1], ly + CELL).also { out += it; opened += it }
+                    openSpans = spans
+                }
+                ly += CELL
             }
         }
         return out
@@ -538,21 +703,15 @@ object WlStage {
     /** Called (on the layer's thread) when something was pressed, so the app looks sooner than it planned to. */
     @Volatile var onPress: (() -> Unit)? = null
 
-    private var cursorAt = 0L
-    private var cursor: IntArray? = null
-
     /**
      * Where the pointer is, in the layer's pixels: from the layer itself while it's over a floof (or holding one), from
-     * Hyprland otherwise (a few times a second). Null: not on the floofs' screen.
+     * Hyprland otherwise (asked on a thread of its own). Null: not on the floofs' screen.
      */
     fun pointer(probe: HyprProbe, k: Float): IntArray? {
-        if (down || inside) return intArrayOf(px, py, if (down) 0x100 else 0)
-        val now = System.currentTimeMillis()
-        if (now - cursorAt > 80) {
-            cursorAt = now
-            cursor = probe.cursor()?.let { intArrayOf((it[0] * k).roundToInt(), (it[1] * k).roundToInt(), 0) }
-        }
-        return cursor
+        val mine = down || inside
+        probe.cursorWanted = !mine
+        if (mine) return intArrayOf(px, py, if (down) 0x100 else 0)
+        return probe.lastCursor()?.let { intArrayOf((it[0] * k).roundToInt(), (it[1] * k).roundToInt(), 0) }
     }
 
     // ---------------------------------------------------------------- taps and drags (as on the other desktops)
@@ -610,7 +769,7 @@ object WlStage {
     // ---------------------------------------------------------------- the report and the build's check
 
     fun describe(): String = "layer ${cfgW}x$cfgH points on ${onScreen ?: "?"}, drawn at ${shownW}x$shownH, ${bufs.size} buffers, " +
-        "asked scale ${"%.2f".format(preferred)}, pointer ${pointerDev != null}, arrow ${cursorDev != null}"
+        "asked scale ${"%.2f".format(preferred)}, pointer ${pointerDev != null}, arrow ${cursorDev != null}, on screen ${!asleep}"
 
     /** For the build's launch check: each floof is drawn, and a click at its middle would reach it. */
     fun selfCheck(life: Life, originX: Int, originY: Int) {
@@ -618,20 +777,22 @@ object WlStage {
         val region = lastRegion.orEmpty()
         var drawn = 0; var clickable = 0; var tried = 0
         val r = android.graphics.RectF()
-        val b = bufs.firstOrNull { true }
-        for (p in life.engine.pets) {
-            if (p.mode == app.thematic.engine.Mode.HIDDEN || p.vis < 0.9f) continue
-            life.engine.visualBounds(p, r)
-            tried++
-            val x = originX + r.centerX().toInt(); val y = originY + r.centerY().toInt()
-            if (region.any { q -> x / k >= q[0] && x / k < q[2] && y / k >= q[1] && y / k < q[3] }) clickable++
-            if (bufs.any { bb -> x in 0 until bb.w && y in 0 until bb.h && (bb.mem.getByte(y.toLong() * bb.w * 4 + x * 4L + 3).toInt() and 0xff) > 0 }) drawn++
+        synchronized(paint) {
+            val b = lastBuf
+            for (p in life.engine.pets) {
+                if (p.mode == app.thematic.engine.Mode.HIDDEN || p.vis < 0.9f) continue
+                life.engine.visualBounds(p, r)
+                tried++
+                val x = originX + r.centerX().toInt(); val y = originY + r.centerY().toInt()
+                if (region.any { q -> x / k >= q[0] && x / k < q[2] && y / k >= q[1] && y / k < q[3] }) clickable++
+                if (b != null && x in 0 until b.w && y in 0 until b.h && (b.mem.getByte(y.toLong() * b.w * 4 + x * 4L + 3).toInt() and 0xff) > 0) drawn++
+            }
         }
         Log.w("check: floofs' layer: ${describe()}")
         Log.w("check: a floof is drawn: $drawn of $tried; takes clicks at its middle: $clickable of $tried (${region.size} click areas)")
         val n = drawFrames.coerceAtLeast(1)
-        Log.w("check: drawing the floofs takes ${"%.2f".format(drawNanos / 1e6 / n)} ms a frame ($drawFrames frames so far)")
+        Log.w("check: drawing the floofs takes ${"%.2f".format(drawNanos / 1e6 / n)} ms a frame ($drawFrames frames so far, " +
+            "$regions click areas handed over, ${copiedRows / n} rows copied a frame)")
         for (p in life.engine.pets) Log.w("check: ${p.member.name}/${p.spot} ${p.mode} ${p.stance} on ${p.surface} at ${p.x.toInt()},${p.y.toInt()} home ${p.homeSurf} ${p.homeId} act ${p.act}")
-        if (b == null) Log.w("check: no pixels yet")
     }
 }

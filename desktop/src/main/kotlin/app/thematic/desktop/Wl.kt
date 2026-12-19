@@ -47,6 +47,7 @@ internal interface WlC : Library {
     fun pipe(fds: IntArray): Int
     fun read(fd: Int, buf: ByteArray, n: Long): Long
     fun write(fd: Int, buf: ByteArray, n: Long): Long
+    fun memcpy(dst: Pointer, src: Pointer, n: Long): Pointer?
 }
 
 internal object Wl {
@@ -135,11 +136,14 @@ internal object Wl {
 
     // ---------------------------------------------------------------- requests and events
 
+    /** Each thread's room for a request's arguments (requests are sent one at a time: it's reused). */
+    private val argRoom = ThreadLocal.withInitial { Memory(8L * 8) }
+
     /** The arguments of one request, 8 bytes each: Int, Pointer, String or null (an absent object, a new one's slot). */
     fun args(vararg a: Any?): Memory? {
         if (a.isEmpty()) return null
-        val m = Memory(8L * a.size)
-        m.clear()
+        val m = if (a.size <= 8) argRoom.get() else Memory(8L * a.size)
+        m.clear(8L * a.size)
         val strings = ArrayList<Memory>()
         for ((i, v) in a.withIndex()) when (v) {
             null -> m.setPointer(8L * i, null)
@@ -194,6 +198,9 @@ internal object Wl {
     }
 
     private fun forget(proxy: Pointer) { handlers.remove(Pointer.nativeValue(proxy)) }
+
+    /** A connection ended: every object of it is gone. */
+    fun forgetAll() = handlers.clear()
 
     fun int(args: Pointer, i: Int): Int = args.getInt(8L * i)
     fun ptr(args: Pointer, i: Int): Pointer? = args.getPointer(8L * i)

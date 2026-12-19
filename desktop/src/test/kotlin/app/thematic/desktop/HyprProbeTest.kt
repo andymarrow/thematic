@@ -15,10 +15,10 @@ import kotlin.test.assertTrue
 class HyprProbeTest {
     private val display = Display(Box(0f, 0f, 2880f, 1800f), 0f, 0f, 0f, 0f, 1f)
 
-    private fun monitors(scale: Double = 1.8, transform: Int = 0, ws: Int = 1, special: Int = 0) = """
+    private fun monitors(scale: Double = 1.8, transform: Int = 0, ws: Int = 1, special: Int = 0, reserved: String = "0, 26, 0, 0") = """
         [{"id": 0, "name": "eDP-1", "description": "Laptop screen", "width": 2880, "height": 1800, "refreshRate": 120.0,
           "x": 0, "y": 0, "activeWorkspace": {"id": $ws, "name": "$ws"}, "specialWorkspace": {"id": $special, "name": "special:scratch"},
-          "reserved": [0, 26, 0, 0], "scale": $scale, "transform": $transform, "focused": true, "dpmsStatus": true,
+          "reserved": [$reserved], "scale": $scale, "transform": $transform, "focused": true, "dpmsStatus": true,
           "vrr": false, "disabled": false}]
     """.trimIndent()
 
@@ -28,8 +28,10 @@ class HyprProbeTest {
           "1": [],
           "2": [${if (bottomBar) """{"address": "0x5a2", "x": 0, "y": 974, "w": 1600, "h": 26, "namespace": "waybar", "pid": 901}"""
                  else """{"address": "0x5a2", "x": 0, "y": 0, "w": 1600, "h": 26, "namespace": "waybar", "pid": 901}"""},
-                {"address": "0x5a3", "x": 1180, "y": 36, "w": 400, "h": 90, "namespace": "notifications", "pid": 902},
-                {"address": "0x5a4", "x": 0, "y": 0, "w": 1600, "h": 1000, "namespace": "floofs", "pid": 4242}],
+                {"address": "0x5a3", "x": 1180, "y": 36, "w": 400, "h": 90, "namespace": "notifications", "pid": 902, "alpha": 1.0},
+                {"address": "0x5a4", "x": 0, "y": 0, "w": 1600, "h": 1000, "namespace": "floofs", "pid": 4242},
+                {"address": "0x5a5", "x": 0, "y": 740, "w": 1600, "h": 260, "namespace": "omarchy-dock", "pid": 903, "alpha": 1.0},
+                {"address": "0x5a6", "x": 600, "y": 300, "w": 400, "h": 300, "namespace": "walker", "pid": 904, "alpha": 0.0}],
           "3": []}}}
     """.trimIndent()
 
@@ -50,22 +52,29 @@ class HyprProbeTest {
     )
     private val floater = client("0x1004", "pavucontrol", 500, 420, 520, 360, floating = true, focus = 0)
 
-    private class Asked(val answers: Map<String, String>) {
+    private class Asked(val answers: MutableMap<String, String>, val lua: Boolean = false) {
         val dispatched = ArrayList<String>()
         fun ask(cmd: String): String? {
-            if (cmd.startsWith("dispatch ")) { dispatched += cmd.removePrefix("dispatch "); return "ok" }
+            if (cmd.startsWith("dispatch ")) {
+                val d = cmd.removePrefix("dispatch ")
+                dispatched += d
+                // Hyprland with a Lua config takes only Lua (src/ipc/s1/Commands.cpp, 0.57)
+                return if (!lua || d.startsWith("hl.dsp.")) "ok"
+                else "error: [string \"return hl.dispatch(setfloating ...)\"]\n\n → Note: dispatch in lua is a shorthand for hl.dispatch(...), your syntax might need to be updated."
+            }
             return answers[cmd]
         }
     }
 
-    private fun probe(clients: List<String>, mons: String = monitors(), lay: String = layers()): Pair<HyprProbe, Asked> {
-        val a = Asked(mapOf(
+    private fun probe(clients: List<String>, mons: String = monitors(), lay: String = layers(), lua: Boolean = false): Pair<HyprProbe, Asked> {
+        val a = Asked(mutableMapOf(
             "j/monitors" to mons, "j/layers" to lay, "j/clients" to clients.joinToString(",", "[", "]"),
             "j/getoption xwayland:force_zero_scaling" to """{"option": "xwayland:force_zero_scaling", "int": 1, "set": true}""",
             "j/cursorpos" to """{"x": 820, "y": 300}""",
-        ))
+        ), lua)
         val p = HyprProbe { a.ask(it) }
         p.ourPid = 4242
+        p.hangGraceMs = 0L; p.dropGraceMs = 0L
         return p to a
     }
 
@@ -77,7 +86,9 @@ class HyprProbeTest {
         assertEquals(Box(0f, 0f, 1600f, 1000f), d.screen)
         assertEquals(1.8f, d.scale, 0.001f)
         assertEquals(26f, d.menuBar)
-        assertFalse(d.trayBelow)
+        // tiles right under the bar: hanging from it would cover their tabs and buttons, so the floofs sit below
+        assertTrue(d.trayBelow)
+        assertTrue(d.barItems.isEmpty(), "${d.barItems}")
         assertEquals(47, p.barCut)
         assertTrue(p.xZero)
         // in front: the floating window; the tile with another right above it isn't somewhere to sit
@@ -87,12 +98,9 @@ class HyprProbeTest {
         assertFalse("obsidian" in apps, "a tile pressed under another isn't a seat: $apps")
         assertTrue(p.floating)
         assertEquals("pavucontrol", d.frontApp)
-        // Waybar's own settings aren't here: the clock in the middle, the battery and Wi-Fi at the right end
-        val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
-        assertTrue(clock.l < 800f && clock.r > 800f, "clock $clock")
-        d.barItems.firstOrNull { it.kind == BarItem.WIFI }?.let { assertTrue(it.box.l > 1400f, "wifi ${it.box}") }
-        // the notification: the floofs step aside under it (in the layer's pixels); the floofs' own layer isn't one
-        assertEquals(1, p.popups.size)
+        // the notification: the floofs step aside under it (in the layer's pixels); not their own layer, not the
+        // dock (it reaches high above its icons for its menus), not a launcher faded out
+        assertEquals(1, p.popups.size, p.popups.joinToString { it.toList().toString() })
         val n = p.popups.first()
         assertEquals(1180 * 1.8f, n[0].toFloat(), 2f); assertEquals(36 * 1.8f, n[1].toFloat(), 2f)
         assertEquals(1580 * 1.8f, n[2].toFloat(), 3f); assertEquals(126 * 1.8f, n[3].toFloat(), 3f)
@@ -129,7 +137,7 @@ class HyprProbeTest {
 
     @Test
     fun barAlongTheBottom() {
-        val d = probe(tiles, lay = layers(bottomBar = true)).first.read(display)
+        val d = probe(tiles, lay = layers(bottomBar = true), mons = monitors(reserved = "0, 0, 0, 26")).first.read(display)
         assertEquals(0f, d.menuBar)
         assertTrue(d.trayBelow)
         assertEquals(974f, assertNotNull(d.dock).t)
@@ -140,6 +148,51 @@ class HyprProbeTest {
     fun turnedScreen() {
         val d = probe(tiles, mons = monitors(scale = 1.0, transform = 1)).first.read(display)
         assertEquals(1800f, d.screen.w); assertEquals(2880f, d.screen.h)
+    }
+
+    @Test
+    fun hangOnlyWhereNothingIsUnderTheBar() {
+        // an empty workspace but for a floating window lower down: the bar is clear, the floofs hang from it
+        val d = probe(listOf(floater)).first.read(display)
+        assertFalse(d.trayBelow)
+        // Waybar's own settings aren't here: the clock in the middle, the battery and Wi-Fi at the right end
+        val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
+        assertTrue(clock.l < 800f && clock.r > 800f, "clock $clock")
+        d.barItems.firstOrNull { it.kind == BarItem.WIFI }?.let { assertTrue(it.box.l > 1400f, "wifi ${it.box}") }
+        // a floating window right under the bar: they come down
+        assertTrue(probe(listOf(client("0x4001", "kitty", 300, 40, 600, 400, floating = true, focus = 0))).first.read(display).trayBelow)
+        // with a moment's grace each way, so passing through a workspace doesn't send them up and down
+        val (p, _) = probe(tiles)
+        p.dropGraceMs = 600L; p.hangGraceMs = 2500L
+        assertTrue(p.read(display).trayBelow)
+    }
+
+    @Test
+    fun luaHyprlandFloatsItsOwnWay() {
+        val (p, asked) = probe(tiles + client("0x1005", "Floofs", 802, 515, 788, 475, focus = 4, pid = 4242), lua = true)
+        p.read(display)
+        assertEquals("setfloating address:0x1005", asked.dispatched.first())
+        assertTrue(asked.dispatched.any { it == "hl.dsp.window.float({ action = \"set\", window = \"address:0x1005\" })" }, "${asked.dispatched}")
+        // (Hyprland puts a newly floating window in the middle by itself there)
+        assertFalse(asked.dispatched.any { it.startsWith("movewindowpixel") })
+    }
+
+    @Test
+    fun specialWorkspaceByName() {
+        // Hyprland 0.57: a special workspace has a name and no number
+        val mons = monitors().replace("\"specialWorkspace\": {\"id\": 0, \"name\": \"special:scratch\"}", "\"specialWorkspace\": {\"name\": \"special:scratchpad\"}")
+        val scratch = client("0x3002", "scratch", 300, 300, 800, 500, floating = true, focus = 6).replace("\"workspace\": {\"id\": 1, \"name\": \"1\"}", "\"workspace\": {\"name\": \"special:scratchpad\"}")
+        val d = probe(tiles + scratch, mons = mons).first.read(display)
+        assertEquals("scratch", d.windows.first().app)
+    }
+
+    @Test
+    fun aSlowAnswerKeepsTheWindows() {
+        val (p, asked) = probe(tiles + floater)
+        assertEquals(3, p.read(display).windows.size)
+        // Hyprland busy for a moment: no answer in time; the windows are where they were, not gone
+        asked.answers.remove("j/clients")
+        assertEquals(3, p.read(display).windows.size)
     }
 
     @Test

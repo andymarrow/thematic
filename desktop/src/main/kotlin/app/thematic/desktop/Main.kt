@@ -128,8 +128,19 @@ object Floofs {
     private val winProbe by lazy { WinProbe() }
     val linuxProbe by lazy { LinuxProbe() }
     val hyprProbe by lazy { HyprProbe() }
-    private val probe: (Display) -> Desk by lazy {
-        if (isWindows) winProbe::read else if (isLinux && WlStage.on) hyprProbe::read else if (isLinux) linuxProbe::read else Probe()::read
+    private val macProbe by lazy { Probe() }
+    /** Hyprland: the floofs are in their layer (also while it opens again after the connection ended). */
+    val wl: Boolean get() = isLinux && WlStage.chosen && !WlStage.gaveUp
+    private var fellBack = false
+    private val probe: (Display) -> Desk = { d ->
+        if (isWindows) winProbe.read(d) else if (wl) hyprProbe.read(d) else if (isLinux) linuxProbe.read(d) else macProbe.read(d)
+    }
+
+    /** The layer couldn't be opened again: the floofs go back to their own X windows (once). */
+    private fun fallBack() {
+        if (fellBack || !isLinux || !WlStage.gaveUp) return
+        fellBack = true
+        LinuxStage.start()
     }
     /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
     private val deskWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -170,7 +181,7 @@ object Floofs {
                 javax.swing.SwingUtilities.invokeLater {
                     val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
                     runCatching {
-                        if (isLinux && WlStage.on) WlStage.selfCheck(life, hyprProbe.origin[0], hyprProbe.origin[1])
+                        if (wl) WlStage.selfCheck(life, hyprProbe.origin[0], hyprProbe.origin[1])
                         else if (isLinux) LinuxStage.selfCheck(life, linuxProbe.origin[0], linuxProbe.origin[1]) else WinStage.selfCheck(life, ox, oy)
                     }.onFailure { Log.w("check: $it") }
                     Log.w("check: ${report().lines().take(12).joinToString(" | ")}")
@@ -247,7 +258,7 @@ object Floofs {
 
     /** Where the floofs' world starts on screen, in pixels (on Linux, beside a dock down the side). */
     private fun origin(): Pair<Int, Int> =
-        if (isLinux && WlStage.on) hyprProbe.origin.let { it[0] to it[1] }
+        if (wl) hyprProbe.origin.let { it[0] to it[1] }
         else if (isLinux) linuxProbe.origin.let { it[0] to it[1] }
         else (display.box.l * display.scale).roundToInt() to (display.box.t * display.scale).roundToInt()
 
@@ -261,7 +272,7 @@ object Floofs {
             WinTaskbar.latest?.let { r -> appendLine("taskbar buttons ${r.buttons.size}, clock ${r.clock != null}, wifi ${r.wifi != null}, battery ${r.battery != null}") }
                 ?: appendLine("taskbar buttons: not read yet")
         } else if (isLinux) {
-            if (WlStage.on) appendLine("desktop Hyprland (${linuxProbe.desktop.ifBlank { "?" }}), floofs' ${WlStage.describe()}, " +
+            if (wl) appendLine("desktop Hyprland (${linuxProbe.desktop.ifBlank { "?" }}), floofs' ${WlStage.describe()}, " +
                 "screen ${hyprProbe.monitor?.name} at ${hyprProbe.monitor?.scale}x, X programs at its pixels ${hyprProbe.xZero}")
             else appendLine("desktop ${linuxProbe.desktop.ifBlank { "?" }}, session ${System.getenv("XDG_SESSION_TYPE") ?: "?"}, floof windows ${LinuxStage.describe()}, covered ${LinuxStage.covered}")
             appendLine("tray ${LinuxDesk.trayState()}")
@@ -297,11 +308,13 @@ object Floofs {
             // for a minute, nothing moves the windows: look less often
             if (isLinux) {
                 // Linux says when the windows change: look then (at most 30 times a second), or every second anyway
-                val wl = WlStage.on
-                delay(if (if (wl) hyprProbe.moving else linuxProbe.moving) 33L else 50L)
+                val layered = wl
+                // Hyprland says nothing while a floating window is dragged: while one moves, looked at every frame
+                if (layered && hyprProbe.moving) { delay(16L); continue }
+                delay(if (!layered && linuxProbe.moving) 33L else 50L)
                 // Hyprland says nothing while a floating window is dragged: looked at a few times a second then
                 kotlinx.coroutines.withTimeoutOrNull(when {
-                    wl && hyprProbe.floating -> 250L
+                    layered && hyprProbe.floating -> 150L
                     MacScreen.sinceInput() > 60.0 -> 2000L
                     else -> 1000L
                 }) { deskWake.receive() }
@@ -326,7 +339,7 @@ object Floofs {
         // Windows and Linux: the floofs' own windows heard the clicks; turn them into taps and drags
         val (ox, oy) = origin()
         if (isWindows) WinStage.handle(life, ox, oy)
-        if (isLinux && WlStage.on) {
+        if (wl) {
             WlStage.handle(life, ox, oy)
             WlStage.pointer(hyprProbe, hyprProbe.latest?.scale ?: 1f)?.let { m -> life.pointer((m[0] - ox).toFloat(), (m[1] - oy).toFloat(), dt) }
         } else if (isLinux) {
@@ -347,11 +360,14 @@ object Floofs {
             WinStage.render(life.engine, life.world.width, life.world.height, ox, oy)
             if (WinStage.holding) return minOf(wait, 1f / 60f)
         }
-        if (isLinux && WlStage.on) {
+        if (wl) {
             WlStage.render(life.engine, life.world.width, life.world.height, ox, oy, hyprProbe.latest?.scale ?: 1f,
                 hyprProbe.popups, hyprProbe.barCut, hyprProbe.monitor?.name)
             if (WlStage.holding) return minOf(wait, 1f / 60f)
+            // the layer isn't on screen (locked, the screen asleep): a few looks a second are plenty
+            if (WlStage.asleep || !WlStage.on) return maxOf(wait, 0.25f)
         } else if (isLinux) {
+            fallBack()
             LinuxStage.render(life.engine, life.world.width, life.world.height, ox, oy)
             if (LinuxStage.holding) return minOf(wait, 1f / 60f)
         }
@@ -367,9 +383,11 @@ object Floofs {
         LinuxStage.onPress = { wake.trySend(Unit) }
         LinuxStage.onDesk = { deskWake.trySend(Unit) }
         LinuxHelpers.onChange = { deskWake.trySend(Unit) }
-        if (WlStage.on) {
+        if (wl) {
             WlStage.onPress = { wake.trySend(Unit) }
             Hypr.onEvent = { e, _ -> if (hyprProbe.matters(e)) { hyprProbe.poke(); deskWake.trySend(Unit) } }
+            // where the cursor is, for the floofs who chase it: a few times a second, fewer when nobody's about
+            hyprProbe.watchCursor { if (WlStage.asleep) 1000L else if (MacScreen.sinceInput() > 60.0) 500L else 120L }
             Hypr.listen()
         }
         var last = System.nanoTime()
@@ -544,7 +562,7 @@ private fun AppWindow(onClose: () -> Unit) {
 private fun linuxZoom(javaScale: Float): Float {
     // Hyprland: X programs are drawn at the screen's own pixels where it says so (Omarchy does), and scaled up by
     // Hyprland (a little blurred) where it doesn't
-    val want = if (WlStage.on) (if (Floofs.hyprProbe.xZero) Floofs.hyprProbe.latest?.scale ?: 1f else 1f)
+    val want = if (Floofs.wl) (if (Floofs.hyprProbe.xZero) Floofs.hyprProbe.latest?.scale ?: 1f else 1f)
         else Floofs.linuxProbe.latest?.scale ?: runCatching { XConn.open()?.let { c -> LinuxProbe.scaleOf(c).also { c.close() } } }.getOrNull() ?: 1f
     return (want / javaScale.coerceAtLeast(1f)).coerceIn(1f, 3f)
 }
