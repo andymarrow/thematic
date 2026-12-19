@@ -179,14 +179,15 @@ object Floofs {
                 delay(8_000)
                 javax.swing.SwingUtilities.invokeLater { windowOpen.value = false; Log.w("check: window closed") }
             }
-            // the build's tour (FLOOFS_TOUR=1): where each floof is, every second, so it can pick one up
+            // the build's tour (FLOOFS_TOUR=1): where each floof is, every second (or FLOOFS_TOUR_MS), so it can pick one up
             if (System.getenv("FLOOFS_TOUR") == "1") scope.launch {
+                val every = System.getenv("FLOOFS_TOUR_MS")?.toLongOrNull()?.coerceIn(50L, 5000L) ?: 1000L
                 WinStage.verbose = true; LinuxStage.verbose = true; WlStage.verbose = true
                 val f = if (isLinux) java.io.File(Log.path?.parentFile ?: android.content.Dirs.root, "tour.txt")
                     else java.io.File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Floofs/tour.txt")
                 val r = android.graphics.RectF()
                 while (true) {
-                    delay(1000)
+                    delay(every)
                     javax.swing.SwingUtilities.invokeLater {
                         val (ox, oy) = origin()
                         val lines = life.engine.pets.map { p ->

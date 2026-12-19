@@ -67,7 +67,7 @@ swaymsg exec "foot --app-id termB" > /dev/null; sleep 1
 swaymsg splitv > /dev/null
 swaymsg exec "foot --app-id termC" > /dev/null; sleep 1.5
 
-swaymsg exec "env HYPRLAND_INSTANCE_SIGNATURE=$SIG XDG_STATE_HOME=$XDG_STATE_HOME XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR FLOOFS_CHECK=1 FLOOFS_QUIET=1 FLOOFS_TOUR=1 $APP > $OUT/app.out 2>&1" > /dev/null
+swaymsg exec "env HYPRLAND_INSTANCE_SIGNATURE=$SIG XDG_STATE_HOME=$XDG_STATE_HOME XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR FLOOFS_CHECK=1 FLOOFS_QUIET=1 FLOOFS_TOUR=1 FLOOFS_TOUR_MS=200 $APP > $OUT/app.out 2>&1" > /dev/null
 for i in $(seq 1 120); do grep -q "check: window closed" "$LOG" 2>/dev/null && break; sleep 1; done
 # (the app itself, not the shell that started it)
 PID=$(pgrep -x Floofs | head -1)
@@ -137,12 +137,12 @@ if [ -n "$landed" ]; then
   # (straight up: a window slid sideways from under a floof lets it drop, as it should)
   swaymsg '[app_id=floaty] move absolute position 460 300' > /dev/null
   rode=""
-  for i in $(seq 1 8); do
-    sleep 0.25; set -- $(at "$landed")
-    [ "$4" = "SHELF" ] && [ $(( y0 - $2 )) -gt 120 ] && { rode="$y0 -> $2 in $((i * 250)) ms"; break; }
+  for i in $(seq 1 10); do
+    sleep 0.2; set -- $(at "$landed")
+    [ "$4" = "SHELF" ] && [ $(( y0 - $2 )) -gt 120 ] && { rode="$y0 -> $2 in $((i * 200)) ms"; break; }
   done
-  # (not a failure when it didn't: the floofs' positions are read once a second, and one may have been hopping down
-  # just then; riding is the engine's own, checked on the other desktops)
+  # (not a failure when it didn't: one may have been hopping down just then; a floof carried up often hops back down
+  # to its own spot soon after, which is the engine's own, the same on every desktop)
   if [ -n "$rode" ]; then ok "$landed rides the window up ($rode)"
   else echo "  note: $landed after the window moved: $(at "$landed") (was $s0 at y $y0)"; fi
 else
