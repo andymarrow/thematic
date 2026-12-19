@@ -22,6 +22,8 @@ class HyprProbe(
     private val ownRoom: () -> Int = { WlStage.room },
     /** The floofs' room is along the top, under the bar (not along the bottom). */
     private val ownRoomAtTop: () -> Boolean = { WlStage.roomAtTop },
+    /** Omarchy's Notch plugin, when its bar is there (see [HyprNotch]). */
+    private val notch: HyprNotch = HyprNotch(),
 ) {
     /** The screen the floofs live on. [w], [h]: its size in points. */
     class Mon(val id: Int, val name: String, val x: Float, val y: Float, val w: Float, val h: Float, val scale: Float,
@@ -59,6 +61,16 @@ class HyprProbe(
     @Volatile var fxFloor = 0
         private set
     private var dockSeenAt = 0L
+    /** The room along the top starts this far down (points): under a bar that keeps no room of its own. */
+    @Volatile var roomMargin = 0
+        private set
+    /**
+     * The level the floofs' room is made on: Hyprland makes room for layers level by level (bottom, top, overlay)
+     * and then in the order they opened, so the room has to be on the bar's own level to be placed after it, below
+     * it: the Notch's bar is on the overlay level, Waybar and Omarchy's own on the top one.
+     */
+    @Volatile var roomLevel = 2
+        private set
     /** X programs draw at the screen's own pixels here (Omarchy's choice): the Floofs window is scaled by Floofs. */
     @Volatile var xZero = false
         private set
@@ -153,6 +165,8 @@ class HyprProbe(
         var top = 0f; var bottom: Box? = null; var left = 0f; var right = 0f
         var barH = 0f
         var dockBelow = false
+        var notchBar = false
+        var notchY = 0f
         val over = ArrayList<IntArray>()
         for (level in listOf("1", "2", "3")) {
             val a = mine?.optJSONArray(level) ?: continue
@@ -163,6 +177,8 @@ class HyprProbe(
                 val x = l.optDouble("x", 0.0).toFloat() - m.x; val y = l.optDouble("y", 0.0).toFloat() - m.y
                 val w = l.optDouble("w", 0.0).toFloat(); val h = l.optDouble("h", 0.0).toFloat()
                 if (w < 4f || h < 4f) continue
+                // the Notch plugin's bar (as tall as the open notch while it's open: its own files say the rest)
+                if (ns == HyprNotch.NAMESPACE) { if (y + h > 2f) { notchBar = true; notchY = y }; continue }
                 // a dock (Omarchy 4's) keeps no room of its own and reaches high above its icons for its menus: not
                 // something open over the floofs. Along the bottom, the bottom edge is its own (pushing the pointer
                 // there brings it back): the floofs' room goes along the top, under the bar, instead. (Not a layer
@@ -195,14 +211,25 @@ class HyprProbe(
         // the room Hyprland keeps for the bars is exact (their own height and margins): it wins over the layers'
         // outlines, which may hold more than the bar (a shadow, a backdrop). (It holds the floofs' room too: along
         // the top that is taken off; along the bottom the bar's outline is used.)
-        val rt = m.reserved.getOrElse(1) { 0 } - (if (ownTop) own else 0); val rb = m.reserved.getOrElse(3) { 0 }
+        val rt = m.reserved.getOrElse(1) { 0 } - (if (ownTop) own else 0) - (if (ownTop) roomMargin else 0); val rb = m.reserved.getOrElse(3) { 0 }
         if (rt in 8..(m.h * 0.15f).toInt() && topEdge == 0f) top = rt.toFloat()
+        if (notchBar) {
+            // the Notch: its closed height (it keeps none in its "full screen" mode), and the notch while open (or
+            // showing a toast) is over whatever's under it, like a notification
+            notch.refresh(now)
+            top = max(top, notch.height); barH = notch.height
+            notch.open(m.w)?.let { b -> over += intArrayOf((b[0] * k).toInt(), (b[1] * k).toInt(), (b[2] * k).roundToInt() + 1, (b[3] * k).roundToInt() + 1) }
+        }
         if (!roomOn && rb in 8..(m.h * 0.15f).toInt()) bottom = Box(0f, m.h - rb, m.w, m.h)
         popups = over
         // a bar that opened after the room went to the edge, with the room between it and the windows: made again
-        roomMisplaced = roomBox != null && (if (ownTop) topEdge > 0f && top > topEdge + 2f else bottom != null && bottom.b <= roomBox.t + 2f)
+        roomMisplaced = roomBox != null && (if (ownTop) (topEdge > 0f && top > topEdge + 2f) || (notchBar && notchY > 2f && notchY >= roomBox.b - 2f)
+            else bottom != null && bottom.b <= roomBox.t + 2f)
         if (dockBelow) dockSeenAt = now
         roomAtTop = dockSeenAt > 0L && now - dockSeenAt < 15_000L
+        // (a bar along the top that keeps no room of its own, the Notch in "full screen": the room starts under it)
+        roomMargin = if (roomAtTop && top > 0f && rt < 8) top.roundToInt() else 0
+        roomLevel = if (roomAtTop && notchBar) 3 else 2
 
         // the windows on the workspace being looked at (and the special one, if it's open over it), front to back
         val wins = ArrayList<Pair<Win, Int>>()
@@ -296,9 +323,10 @@ class HyprProbe(
         val lay = bar ?: BarLayout.DEFAULT
         // (the bar's own height: the room Hyprland keeps for it, not a taller see-through backdrop of its)
         val ih = if (rt in 8..(m.h * 0.15f).toInt() && topEdge == 0f) rt.toFloat() else if (barH > 0f) barH else if (top > 0f) top else bot?.h ?: 26f
-        lay.place(BarItem.CLOCK, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], floor.t, it[1], floor.b)) }
-        lay.place(BarItem.WIFI, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], floor.t, it[1], floor.b)) }
-        if (batt != null) lay.place(BarItem.BATTERY, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], floor.t, it[1], floor.b)) }
+        fun placeOf(item: BarItem): FloatArray? = if (notchBar) notch.place(item, m.w) else lay.place(item, floor.l, floor.r, ih)
+        placeOf(BarItem.CLOCK)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], floor.t, it[1], floor.b)) }
+        placeOf(BarItem.WIFI)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], floor.t, it[1], floor.b)) }
+        if (batt != null) placeOf(BarItem.BATTERY)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], floor.t, it[1], floor.b)) }
         val d = Desk(
             screen = screen, scale = k,
             menuBar = top,

@@ -71,13 +71,13 @@ class HyprProbeTest {
     }
 
     private fun probe(clients: List<String>, mons: String = monitors(), lay: String = layers(), lua: Boolean = false, room: Int = 0,
-                      roomTop: Boolean = false): Pair<HyprProbe, Asked> {
+                      roomTop: Boolean = false, notch: HyprNotch = HyprNotch(createTempDir("no-notch"))): Pair<HyprProbe, Asked> {
         val a = Asked(mutableMapOf(
             "j/monitors" to mons, "j/layers" to lay, "j/clients" to clients.joinToString(",", "[", "]"),
             "j/getoption xwayland:force_zero_scaling" to """{"option": "xwayland:force_zero_scaling", "int": 1, "set": true}""",
             "j/cursorpos" to """{"x": 820, "y": 300}""",
         ), lua)
-        val p = HyprProbe({ a.ask(it) }, { room }, { roomTop })
+        val p = HyprProbe({ a.ask(it) }, { room }, { roomTop }, notch)
         p.ourPid = 4242
         return p to a
     }
@@ -295,6 +295,49 @@ class HyprProbeTest {
         val (p, _) = probe(tiles, lay = layers(more2 = roomLayer), mons = monitors(reserved = "0, 26, 0, 40"), room = 40)
         p.read(display)
         assertEquals(1728, p.fxCut)
+    }
+
+    @Test
+    fun theNotchPlugin() {
+        // Omarchy's Notch plugin in place of the bar: an overlay layer the width of the screen, as tall as its open
+        // notch now and then; it keeps 34 points at the top (none in its "full screen" mode)
+        val dir = createTempDir("mike-notch")
+        File(dir, "prefs.json").writeText("""{"notchStyle": "attached", "layout": {"left": ["workspaces", "media"], "center": ["agents", "clock", "privacy"], "right": ["wifi", "bluetooth", "battery"]}}""")
+        File(dir, "notch.json").writeText("""{"height": 34}""")
+        val bar = """{"address": "0x5e1", "x": 0, "y": 0, "w": 1600, "h": 62, "namespace": "mike-notch", "pid": 908}"""
+        val noWaybar = { s: String -> s.replace(""""namespace": "waybar"""", """"namespace": "wallpaper-ish"""").replace(""""h": 26, "namespace": "wallpaper-ish"""", """"h": 1, "namespace": "wallpaper-ish"""") }
+        val (p, _) = probe(tiles, lay = noWaybar(layers(more3 = bar)), mons = monitors(reserved = "0, 34, 0, 0"), notch = HyprNotch(dir))
+        val d = p.read(display)
+        assertEquals(34f, d.menuBar)
+        assertEquals(1, p.popups.size, "the notch itself isn't over anything: ${p.popups.map { it.toList() }}")
+        // the time in the middle; Wi-Fi, Bluetooth and the battery in the right corner, 16 points in from the edge
+        val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
+        assertEquals(800f, (clock.l + clock.r) / 2f, 1f)
+        val wifi = d.barItems.first { it.kind == BarItem.WIFI }.box
+        assertEquals(1600f - 16f - 32f - 11f - 10f - 11f - 8f, (wifi.l + wifi.r) / 2f, 1f)
+        // open (hovered): the floofs step aside under it, like under a notification
+        File(dir, "notch.json").writeText("""{"height": 222}""")
+        p.read(display)
+        assertTrue(p.popups.any { it[0] <= (800 - 420) * 1.8f + 2 && it[2] >= (800 + 420) * 1.8f - 2 && it[3] >= 222 * 1.8f - 2 }, "${p.popups.map { it.toList() }}")
+        // "full screen" (keeps no room) with a dock along the bottom: the floofs' room under the bar, not under the notch
+        File(dir, "notch.json").writeText("""{"height": 34}""")
+        val dock = """, {"address": "0x5d1", "x": 0, "y": 740, "w": 1600, "h": 260, "namespace": "omarchy-dock", "pid": 906, "alpha": 1.0}"""
+        val (q, _) = probe(tiles, lay = noWaybar(layers(more2 = dock, more3 = bar)), mons = monitors(reserved = "0, 0, 0, 0"), notch = HyprNotch(dir))
+        q.read(display)
+        assertTrue(q.roomAtTop)
+        assertEquals(34, q.roomMargin)
+        // (the room on the Notch's own level, the overlay: made after it, Hyprland puts it under it)
+        assertEquals(3, q.roomLevel)
+        // Hyprland put the room first and the notch under it (the shell started again later): the room is made anew
+        val first = """, {"address": "0x5b3", "x": 0, "y": 0, "w": 1600, "h": 92, "namespace": "floofs-room", "pid": 4242}"""
+        val pushed = bar.replace("\"y\": 0,", "\"y\": 92,")
+        val (u, _) = probe(tiles, lay = noWaybar(layers(more2 = dock + first, more3 = pushed)), mons = monitors(reserved = "0, 126, 0, 0"), room = 92, roomTop = true, notch = HyprNotch(dir))
+        u.read(display)
+        assertTrue(u.roomMisplaced)
+        // floating, the bar is 8 points below the edge
+        File(dir, "prefs.json").writeText("""{"notchStyle": "floating"}""")
+        val (f, _) = probe(tiles, lay = noWaybar(layers(more3 = bar)), mons = monitors(reserved = "0, 42, 0, 0"), notch = HyprNotch(dir))
+        assertEquals(42f, f.read(display).menuBar)
     }
 
     @Test

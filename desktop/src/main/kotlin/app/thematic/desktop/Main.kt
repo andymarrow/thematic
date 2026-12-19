@@ -171,7 +171,7 @@ object Floofs {
         else if (now - roomRightSince > 30_000L) roomAgain = 0
         val again = want > 0 && hyprProbe.roomMisplaced && roomAgain < 2 && now - roomAgainAt > 5_000L
         if (again) { roomAgain++; roomAgainAt = now; Log.w("hyprland: the floofs' room is between the bar and the edge: made again") }
-        WlStage.askRoom(want, hyprProbe.roomAtTop, again)
+        WlStage.askRoom(want, hyprProbe.roomAtTop, again, hyprProbe.roomMargin, hyprProbe.roomLevel)
     }
     /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
     private val deskWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)

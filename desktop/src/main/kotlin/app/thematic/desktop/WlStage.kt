@@ -108,6 +108,10 @@ object WlStage {
     private var roomBuf: Buf? = null
     @Volatile private var roomAsked = 0
     @Volatile private var roomAskedTop = false
+    @Volatile private var roomAskedMargin = 0
+    @Volatile private var roomAskedLevel = 2
+    /** The level the room was made on. */
+    @Volatile private var roomLevelNow = 2
     /** How tall the room Hyprland keeps for the floofs is now, in points (0: none yet). */
     @Volatile var room = 0
         private set
@@ -271,35 +275,38 @@ object WlStage {
      * ([top]: a dock has the bottom edge) (0: none). [again]: made anew, so Hyprland places it after the layers there
      * now (a bar that opened after it). From the app's thread.
      */
-    fun askRoom(points: Int, top: Boolean = false, again: Boolean = false) {
-        if (!on || (points == roomAsked && top == roomAskedTop && !again)) return
-        roomAsked = points; roomAskedTop = top
+    fun askRoom(points: Int, top: Boolean = false, again: Boolean = false, margin: Int = 0, level: Int = 2) {
+        if (!on || (points == roomAsked && top == roomAskedTop && margin == roomAskedMargin && level == roomAskedLevel && !again)) return
+        roomAsked = points; roomAskedTop = top; roomAskedMargin = margin; roomAskedLevel = level
         post {
             runCatching {
-                // (another edge: a new room there; the same edge, a new size: the room grows or shrinks in place)
-                if (again || (roomLayer != null && top != roomAtTop)) closeRoom()
-                roomAsked = points; roomAskedTop = top
-                roomNow(points, top)
+                // (another edge or level: a new room there; the same, a new size: the room grows or shrinks in place)
+                if (again || (roomLayer != null && (top != roomAtTop || level != roomLevelNow))) closeRoom()
+                roomAsked = points; roomAskedTop = top; roomAskedMargin = margin; roomAskedLevel = level
+                roomNow(points, top, margin, level)
             }.onFailure { Log.w("wayland: the floofs' room: $it") }
         }
     }
 
-    private fun roomNow(points: Int, top: Boolean) {
+    private fun roomNow(points: Int, top: Boolean, margin: Int, level: Int) {
         if (points <= 0) { closeRoom(); return }
         val existing = roomLayer
         if (existing != null) {
             Wl.send(existing, 0, 0, points); Wl.send(existing, 2, points)
+            Wl.send(existing, 3, if (top) margin else 0, 0, 0, 0)
             Wl.send(roomSurface!!, 6)
             return
         }
         // (on the floofs' own screen: the one their layer was opened on)
         val out = layerOut?.takeIf { it in outs }
         val s = Wl.make(compositor!!, 0, Wl.core("wl_surface")!!, compositorV, null) ?: return
-        val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, 2 /* top, with the bars */, "$NAMESPACE-room")
+        // (on the bar's own level: top, with Waybar and Omarchy's bar, or overlay, with the Notch's)
+        val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, level.coerceIn(2, 3), "$NAMESPACE-room")
         if (l == null) { Wl.destroy(s, 0); return }
         roomSurface = s
         roomLayer = l
         roomAtTop = top
+        roomLevelNow = level
         roomViewport = Wl.make(viewporter!!, 1, Wl.viewport, 1, null, s)
         // (a single see-through pixel, stretched over the room: nothing to see, nothing to click)
         roomBuf = roomBuf ?: newBuf(1, 1)
@@ -325,6 +332,8 @@ object WlStage {
         Wl.send(l, 1, if (top) 13 /* top, left, right */ else 14 /* bottom, left, right */)
         Wl.send(l, 0, 0, points)
         Wl.send(l, 2, points)
+        // (along the top under a bar that keeps no room of its own: below it, not under it)
+        if (top && margin > 0) Wl.send(l, 3, margin, 0, 0, 0)
         Wl.send(l, 4, 0)
         val r = Wl.make(compositor!!, 1, Wl.core("wl_region")!!, compositorV, null)
         if (r != null) { Wl.send(s, 5, r); Wl.destroy(r, 0) }
@@ -338,7 +347,7 @@ object WlStage {
         Wl.destroy(roomSurface, 0); roomSurface = null
         roomBuf?.let { freeBuf(it, alive = true) }; roomBuf = null
         val had = room > 0
-        room = 0; roomAsked = 0; roomAtTop = false
+        room = 0; roomAsked = 0; roomAtTop = false; roomAskedMargin = 0; roomAskedLevel = 2
         if (had) onChange?.invoke()
     }
 

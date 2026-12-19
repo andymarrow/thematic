@@ -76,6 +76,24 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
   if it ends up elsewhere; once it has been right, it's the person's to move and size.
 - **Scale changes**: drawn at the scale the desktop asks for as soon as it asks; nothing is shown at the old size.
 
+## Plugins: Omarchy's Notch
+
+The Notch plugin (github.com/mikaelendale/omarchy-notch, Omarchy 4) replaces the bar with a notch in the middle and a
+pill in each top corner, and restyles the dock and notifications. Read from its source (`HyprNotch`):
+
+- Its bar is one layer ("mike-notch") on the overlay level, the width of the screen, as tall as the open notch while
+  it's open. It keeps the closed notch's height at the top (34 points, 8 more when it floats), or nothing in its
+  "full screen" mode. Floofs take that height as the bar's, whatever the layer's own height is just then.
+- The time, Wi-Fi and battery floofs sit right under those items: where each one is (left corner, notch, right
+  corner, and in which order) comes from the plugin's own settings (`~/.local/state/mike-notch/prefs.json`), and the
+  item sizes, spacing and padding from its QML.
+- While the notch is open or showing a toast (it writes how far down it reaches to `notch.json`), the floofs under
+  it step aside, as under a notification.
+- With its dock along the bottom, the floofs' room goes under the bar. Hyprland makes room for layers level by level
+  (the overlay last), so the room is made on the overlay level too, after the notch: under it, never pushing it
+  down. In its "full screen" mode the room starts below the notch (a top margin), not under it.
+- Its blur rules name its own layers only; nothing of the floofs' is blurred.
+
 ## Known limit
 
 Hyprland doesn't tell other programs where an app's own menus and tooltips are. A menu that opens right on top of a
