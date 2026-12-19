@@ -118,6 +118,9 @@ def lua(args):
         x = re.search(r'x = (\d+)', args); y = re.search(r'y = (\d+)', args)
         if x and y: sway(sel + ' resize set %s %s' % (x.group(1), y.group(1)))
     elif args.startswith('hl.dsp.window.center('): sway(sel + ' move position center')
+    elif args.startswith('hl.dsp.window.move('):
+        x = re.search(r'x = (-?\d+)', args); y = re.search(r'y = (-?\d+)', args)
+        if x and y: sway(sel + ' move absolute position %s %s' % (x.group(1), y.group(1)))
     else: return 'error: unknown'
     return 'ok'
 

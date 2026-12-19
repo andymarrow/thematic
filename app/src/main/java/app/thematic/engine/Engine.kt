@@ -715,6 +715,11 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         // come flying in from the edge, just fade back in at home
         if (p.homeValid && p.mode != Mode.HIDDEN && p.mode != Mode.DRAG && !p.teleport && p.homeX > 0f && p.homeX < world.width &&
             (p.x < -2f * halfW(p) || p.x > world.width + 2f * halfW(p))) p.teleport = true
+        // below a floor high up the screen (let go there, or the floor just moved up): fade back in at home
+        if (world.floorUp && p.homeValid && p.mode != Mode.HIDDEN && p.mode != Mode.DRAG && !p.teleport && p.y > world.floorY() + 24f * dp) {
+            p.teleport = true
+            if (p.mode == Mode.FALL || p.mode == Mode.JUMP) { p.vx = 0f; p.vy = 0f; p.mode = Mode.PERCH; p.modeT = 0f }
+        }
         val wanted = (p.homeValid && !p.teleport) || p.mode == Mode.DRAG || p.mode == Mode.FALL
         p.unwantedT = if (wanted) 0f else p.unwantedT + dt
         if (p.mode == Mode.HIDDEN) {

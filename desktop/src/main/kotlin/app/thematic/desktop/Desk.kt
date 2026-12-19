@@ -52,6 +52,8 @@ data class Desk(
      * out of reach.
      */
     val keepOut: List<Box> = emptyList(),
+    /** The floor is a strip high up the screen, the windows below it (see [app.thematic.engine.World.floorUp]). */
+    val floorUp: Boolean = false,
 )
 
 /** Turns what the Mac reports into the engine's world: pixels, relative to the display's top-left corner. */
@@ -124,6 +126,7 @@ object DeskMap {
         }
         val dock = d.dockIcons.map { Anchor("dock:${it.id}", AnchorKind.APP_ICON, px(it.box), pkg = it.id, label = it.label) }
         world.trayBelow = d.trayBelow
+        world.floorUp = d.floorUp
         world.footShift = if (d.trayBelow) DeskFeet::shift else null
         if (d.trayBelow) {
             // Windows: the tray is part of the taskbar; its clock, battery and Wi-Fi are seats like the app buttons.
@@ -131,7 +134,7 @@ object DeskMap {
             // sink into the taskbar. Each seat is the taskbar's top edge above its icon, level with the floor the
             // others stand on (a seat is its top plus 5; the floor line is 2 above the edge). Each floof's drawing
             // is then placed so its lowest edge meets the taskbar's edge exactly (DeskFeet).
-            val edge = d.dock?.let { it.t * k } ?: Float.NaN
+            val edge = d.dock?.let { (it.t - oy) * k } ?: Float.NaN
             fun onEdge(a: Anchor): Anchor = if (edge.isNaN()) a else a.copy(rect = RectF(a.rect.left, edge - 7f * world.dp, a.rect.right, a.rect.bottom))
             world.statusAnchors = emptyList()
             world.statusExtras = emptyList()
@@ -180,5 +183,5 @@ object DeskMap {
     /** Whether anything the engine plans around changed (not just the windows). */
     fun sameLayout(a: Desk?, b: Desk): Boolean = a != null && a.screen == b.screen && a.scale == b.scale &&
         a.menuBar == b.menuBar && a.dock == b.dock && a.dockIcons == b.dockIcons && a.barItems == b.barItems && a.keepOut == b.keepOut &&
-        a.notch == b.notch && a.fullScreen == b.fullScreen && a.trayBelow == b.trayBelow
+        a.notch == b.notch && a.fullScreen == b.fullScreen && a.trayBelow == b.trayBelow && a.floorUp == b.floorUp
 }

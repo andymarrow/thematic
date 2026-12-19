@@ -55,9 +55,11 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
 - **The floor**: the bottom of their room.
 - **Omarchy 4's dock** keeps no room of its own and comes back when the pointer reaches the bottom edge. With a strip
   along the bottom it would sit above it, and that edge would no longer bring it back. So while a dock is along the
-  bottom, the floofs' room goes along the top, right under the bar, instead: the floofs stand there, the clock and
-  battery ones right under the clock and the battery, the tiles start below them, and the bottom edge stays the
-  dock's. Omarchy 4's column for notifications (see-through, always there, down the right) is not taken for
+  bottom, the floofs' room goes along the top, right under the bar, instead: the floofs stand there (from the first
+  moment, before the room is made), the clock and battery ones right under the clock and the battery, the tiles
+  start below them, and the bottom edge stays the dock's. Their world is still the whole screen: a floof can be
+  carried anywhere and jumps up past the bar's edge; one let go below its room fades out and back in at home. (Only
+  a dock along the bottom counts, not a dock's grid of apps over the whole screen.) Omarchy 4's column for notifications (see-through, always there, down the right) is not taken for
   something open over the floofs; the cards in it are drawn above them, as a window would be.
 - **Stepping aside**: under a notification, a launcher or anything else that opens over the screen as a layer, the
   part of a floof there isn't drawn or clicked.

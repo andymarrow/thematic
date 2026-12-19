@@ -54,6 +54,12 @@ class World {
     /** Flat tops to walk along besides the floor and icons: the windows on a computer screen (empty on a phone). */
     var shelves: List<Anchor> = emptyList()
     var keyboardTop: Float? = null
+    /**
+     * Desktops whose floor is a strip high up the screen (Hyprland with a dock along the bottom: the floofs' room
+     * under the bar): below the floor is the windows' place, not somewhere to be. A floof let go or left there fades
+     * out and back in at home, rather than snapping up to the floor.
+     */
+    var floorUp = false
     var onHomeScreen = false
     var landscape = false
     var foregroundPkg: String? = null

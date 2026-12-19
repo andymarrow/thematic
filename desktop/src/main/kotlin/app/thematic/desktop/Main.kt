@@ -149,6 +149,7 @@ object Floofs {
     private var roomAt = 0L
     private var roomAgainAt = 0L
     private var roomAgain = 0
+    private var roomRightSince = 0L
     private val roomSize = HyprRoom()
 
     /**
@@ -164,6 +165,10 @@ object Floofs {
         val want = roomSize.want(life, k).takeIf { it >= 0 } ?: return
         // a bar opened after the room and went to the edge, with the room between it and the windows: the room is made
         // anew (twice at most: should Hyprland keep it there, it stays, and the floofs stand by the bar)
+        // (counted afresh once the room has been where it should for half a minute: a shell restarted again later)
+        if (hyprProbe.roomMisplaced || WlStage.room == 0) roomRightSince = 0L
+        else if (roomRightSince == 0L) roomRightSince = now
+        else if (now - roomRightSince > 30_000L) roomAgain = 0
         val again = want > 0 && hyprProbe.roomMisplaced && roomAgain < 2 && now - roomAgainAt > 5_000L
         if (again) { roomAgain++; roomAgainAt = now; Log.w("hyprland: the floofs' room is between the bar and the edge: made again") }
         WlStage.askRoom(want, hyprProbe.roomAtTop, again)
@@ -389,7 +394,7 @@ object Floofs {
         }
         if (wl) {
             WlStage.render(life.engine, life.world.width, life.world.height, ox, oy, hyprProbe.latest?.scale ?: 1f,
-                hyprProbe.popups, hyprProbe.barCut, hyprProbe.monitor?.name, hyprProbe.cutAll, hyprProbe.fxCut)
+                hyprProbe.popups, hyprProbe.barCut, hyprProbe.monitor?.name, hyprProbe.fxCut)
             if (WlStage.holding) return minOf(wait, 1f / 60f)
             // the layer isn't on screen (locked, the screen asleep): a few looks a second are plenty
             if (WlStage.asleep || !WlStage.on) return maxOf(wait, 0.25f)

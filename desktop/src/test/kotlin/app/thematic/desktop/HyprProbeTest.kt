@@ -30,7 +30,6 @@ class HyprProbeTest {
                  else """{"address": "0x5a2", "x": 0, "y": 0, "w": 1600, "h": 26, "namespace": "waybar", "pid": 901}"""},
                 {"address": "0x5a3", "x": 1180, "y": 36, "w": 400, "h": 90, "namespace": "notifications", "pid": 902, "alpha": 1.0},
                 {"address": "0x5a4", "x": 0, "y": 0, "w": 1600, "h": 1000, "namespace": "floofs", "pid": 4242},
-                {"address": "0x5a5", "x": 0, "y": 740, "w": 1600, "h": 260, "namespace": "omarchy-dock", "pid": 903, "alpha": 1.0},
                 {"address": "0x5a6", "x": 600, "y": 300, "w": 400, "h": 300, "namespace": "walker", "pid": 904, "alpha": 0.0}$more2],
           "3": [$more3]}}}
     """.trimIndent()
@@ -104,8 +103,8 @@ class HyprProbeTest {
         assertTrue(d.windows.isEmpty(), "${d.windows.map { it.app }}")
         assertTrue(p.floating)
         assertEquals("pavucontrol", d.frontApp)
-        // the notification: the floofs step aside under it (in the layer's pixels); not their own layer, not the
-        // dock (it reaches high above its icons for its menus), not a launcher faded out
+        // the notification: the floofs step aside under it (in the layer's pixels); not their own layer, not a
+        // launcher faded out
         assertEquals(1, p.popups.size, p.popups.joinToString { it.toList().toString() })
         val n = p.popups.first()
         assertEquals(1180 * 1.8f, n[0].toFloat(), 2f); assertEquals(36 * 1.8f, n[1].toFloat(), 2f)
@@ -176,12 +175,13 @@ class HyprProbeTest {
     fun luaHyprlandFloatsItsOwnWay() {
         val (p, asked) = probe(tiles + client("0x1005", "Floofs", 802, 515, 788, 475, focus = 4, pid = 4242), lua = true)
         p.read(display)
-        // floated (Lua knows "enable", not "set"), then its own size, in the middle (it would keep the tile's size,
-        // around the tile's middle)
+        // floated (Lua knows "enable", not "set"), then its own size, in the middle between the bar and the floofs'
+        // room (it would keep the tile's size, around the tile's middle)
         assertEquals(listOf(
             "hl.dsp.window.float({ action = \"enable\", window = \"address:0x1005\" })",
             "hl.dsp.window.resize({ x = 1300, y = 838, window = \"address:0x1005\" })",
-            "hl.dsp.window.center({ window = \"address:0x1005\" })",
+            // (to the very place: Hyprland's "center" would use the room it keeps now, before the floofs' room)
+            "hl.dsp.window.move({ x = 150, y = 46, window = \"address:0x1005\" })",
         ), asked.dispatched)
         // and from the start next time: a rule for this session, in Lua
         p.floatRule()
@@ -244,18 +244,18 @@ class HyprProbeTest {
         val (q, _) = probe(tiles, lay = layers(more2 = lifted + roomLayer), mons = monitors(reserved = "0, 26, 0, 96"), room = 96)
         q.read(display)
         assertTrue(q.roomAtTop)
-        // in the room under the bar: their world is the strip, its floor just above the tiles, nowhere else to sit,
-        // nothing drawn over the bar
+        // in the room under the bar: the floor is the room's bottom, just above the tiles (their world stays the
+        // whole screen: one can be carried anywhere), nowhere else to sit, sparkles end at the bar
         val strip = """, {"address": "0x5b2", "x": 0, "y": 26, "w": 1600, "h": 96, "namespace": "floofs-room", "pid": 4242}"""
         val (r, _) = probe(tiles + floater, lay = layers(more2 = dock + strip), mons = monitors(reserved = "0, 122, 0, 0"), room = 96, roomTop = true)
         val d = r.read(display)
-        assertEquals(Box(0f, 26f, 1600f, 122f), d.screen)
+        assertEquals(Box(0f, 0f, 1600f, 1000f), d.screen)
         assertEquals(121f, assertNotNull(d.dock).t)
-        assertEquals(0f, d.menuBar)
+        assertEquals(26f, d.menuBar)
+        assertTrue(d.floorUp)
         assertTrue(d.windows.isEmpty())
-        assertTrue(r.cutAll)
-        assertEquals(47, r.barCut)
-        assertEquals(47, r.origin[1])
+        assertEquals(47, r.fxCut)
+        assertEquals(0, r.origin[1])
         assertFalse(r.roomMisplaced)
         // the clock floof right under the clock
         val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
@@ -264,8 +264,21 @@ class HyprProbeTest {
         val above = strip.replace("\"y\": 26", "\"y\": 0")
         val bar = layers(more2 = dock + above).replace("\"y\": 0, \"w\": 1600, \"h\": 26, \"namespace\": \"waybar\"", "\"y\": 96, \"w\": 1600, \"h\": 26, \"namespace\": \"waybar\"")
         val (u, _) = probe(tiles, lay = bar, mons = monitors(reserved = "0, 122, 0, 0"), room = 96, roomTop = true)
-        u.read(display)
+        val e = u.read(display)
         assertTrue(u.roomMisplaced)
+        // (meanwhile the Wi-Fi floof is below the bar's Wi-Fi, laid out with the bar's own height)
+        e.barItems.firstOrNull { it.kind == BarItem.WIFI }?.let { assertTrue(it.box.l > 1400f, "wifi ${it.box}") }
+        // before the room is there (the first looks): already on a floor up under the bar, as tall as it will about be
+        val (v, _) = probe(tiles, lay = layers(more2 = dock))
+        v.read(display)
+        val f = v.read(display)
+        assertTrue(f.floorUp)
+        assertEquals(122f, assertNotNull(f.dock).b)
+        // Omarchy 4's grid of apps (a "dock" layer over the whole screen, for a moment) isn't a dock along the bottom
+        val grid = """, {"address": "0x5d2", "x": 0, "y": 0, "w": 1600, "h": 1000, "namespace": "omarchy-dock-apps", "pid": 906}"""
+        val (g, _) = probe(tiles, lay = layers(more3 = grid.removePrefix(", ")))
+        g.read(display)
+        assertFalse(g.roomAtTop)
     }
 
     @Test
@@ -273,7 +286,6 @@ class HyprProbeTest {
         val (p, _) = probe(tiles, lay = layers(more2 = roomLayer), mons = monitors(reserved = "0, 26, 0, 40"), room = 40)
         p.read(display)
         assertEquals(1728, p.fxCut)
-        assertFalse(p.cutAll)
     }
 
     @Test

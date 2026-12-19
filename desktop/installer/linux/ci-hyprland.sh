@@ -71,7 +71,7 @@ swaymsg exec "foot --app-id termC" > /dev/null; sleep 1.5
 swaymsg exec "env HYPRLAND_INSTANCE_SIGNATURE=$SIG XDG_STATE_HOME=$XDG_STATE_HOME XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR FLOOFS_CHECK=1 FLOOFS_QUIET=1 FLOOFS_TOUR=1 FLOOFS_TOUR_MS=200 $APP > $OUT/app.out 2>&1" > /dev/null
 for i in $(seq 1 120); do grep -q "check: window closed" "$LOG" 2>/dev/null && break; sleep 1; done
 # (the app itself, not the shell that started it)
-PID=$(pgrep -x Floofs | head -1)
+PID=$(for p in $(pgrep -x Floofs); do grep -qz "XDG_STATE_HOME=$XDG_STATE_HOME" /proc/$p/environ 2>/dev/null && echo $p; done | head -1)
 [ -n "$PID" ] && ok "Floofs is running (pid $PID)" || bad "Floofs isn't running"
 
 grep -q "floofs' layer ready" "$LOG" && ok "the floofs' layer opened" || bad "no layer: $(grep -E 'wayland|layer' "$LOG" | head -3)"
@@ -190,6 +190,9 @@ low_ok=$(awk -v t="$topws" '$4!="HIDDEN" && $3 > t - 10 {print $1}' "$TOUR")
 grep -q "the floofs' room along the top" "$LOG" && [ "$topws" -gt 100 ] && [ "$botws" -gt 870 ] && [ -z "$low_ok" ] \
   && ok "a dock along the bottom: their room goes under the bar (tiles from $topws to $botws)" \
   || bad "with a dock: tiles $topws-$botws, below the room: ${low_ok:-none}, log: $(grep "room along" "$LOG" | tail -2 | tr '\n' ';')"
+# (the clock and battery floofs on the same floor as the others, not lower)
+spread=$(awk '$4!="HIDDEN" && ($5=="ICON" || $5=="FLOOR") && ($4=="PERCH" || $4=="WALK") {print $3}' "$TOUR" | sort -n | awk 'NR==1{a=$1} {b=$1} END{print b-a}')
+[ "${spread:-99}" -le 6 ] && ok "every floof on the same floor in the room under the bar" || bad "floofs at different heights in the room under the bar: $(cat "$TOUR" | tr '\n' ';')"
 echo '[]' > "$ST/layers.json"; sleep 20
 grep "room along" "$LOG" | tail -1 | grep -q "bottom" && ok "the dock gone: the room back along the bottom" || bad "the room didn't go back to the bottom: $(grep "room along" "$LOG" | tail -1)"
 
