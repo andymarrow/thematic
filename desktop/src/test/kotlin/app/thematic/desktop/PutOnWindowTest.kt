@@ -77,7 +77,9 @@ class PutOnWindowTest {
         run.go(1.5f)
         val moved = run.life.world.shelf("win:21")!!.rect.left - win.left
         assertTrue(onWindow(run, p), "$label: still on the moved window")
-        assertTrue(abs(p.x - x0 - moved) < 0.3f * moved, "$label: rode along with it (${p.x - x0} px, the window ${moved} px)")
+        // rode along (it may also take a step or two along the top meanwhile): moved with the window, still on it
+        val now = run.life.world.shelf("win:21")!!.rect
+        assertTrue(p.x - x0 > 0.5f * moved && p.x >= now.left && p.x <= now.right, "$label: rode along with it (${p.x - x0} px, the window ${moved} px)")
         // closed: down it goes, and home
         run.real = emptyList()
         run.go(20f)
