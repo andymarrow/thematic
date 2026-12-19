@@ -17,6 +17,18 @@ class PutOnWindowTest {
 
     private fun onWindow(run: Lab.Run, p: Pet) = (p.mode == Mode.PERCH || p.mode == Mode.WALK) && p.surface == Surf.SHELF && p.surfId == "win:21"
 
+    private fun why(run: Lab.Run, p: Pet) = "(${p.mode} ${p.surface} ${p.surfId} act ${p.act} meet ${p.meet != null} at ${p.x.toInt()},${p.y.toInt()} " +
+        "window ${run.life.world.shelf("win:21")?.rect}; others: " +
+        run.pets.filter { it !== p }.joinToString { "${it.member.name} ${it.mode} ${it.surface} ${it.x.toInt()},${it.y.toInt()}" } +
+        "; notes: " + run.notes.takeLast(8).joinToString(" / ") + ")"
+
+    /** The point along the window's top farthest from anyone up there or on their way. */
+    private fun freeSpot(run: Lab.Run, p: Pet, win: android.graphics.RectF): Float {
+        val near = run.pets.filter { it !== p && (it.surfId == "win:21" || it.homeId == "win:21" || it.roam?.id == "win:21") }
+        return (0..20).map { win.left + win.width() * (0.15f + 0.7f * it / 20f) }
+            .maxByOrNull { x -> near.minOfOrNull { minOf(abs(it.x - x), abs(it.homeX - x)) } ?: Float.MAX_VALUE }!!
+    }
+
     private fun carryOnto(run: Lab.Run, p: Pet, x: Float, y: Float) {
         val sx = p.x; val sy = p.y - run.life.engine.heightOf(p) * 0.5f
         run.life.pickUp(p, sx, sy)
@@ -36,11 +48,12 @@ class PutOnWindowTest {
         val p = run.pets.firstOrNull { engine.idleSitter(it) && it.surface != Surf.SHELF }
             ?: run { while (tries++ < 40 && run.pets.none { engine.idleSitter(it) }) run.go(0.25f); run.pets.first { engine.idleSitter(it) } }
         val win = run.life.world.shelf("win:21")!!.rect
-        // held by the middle of its body, feet a little above the window's top
-        carryOnto(run, p, win.centerX(), win.top - engine.heightOf(p) * 0.5f - 30f * run.life.world.dp)
+        // held by the middle of its body, feet a little above the window's top, where nobody else sits (let go onto
+        // someone, the two of them get together instead: that's its own thing)
+        carryOnto(run, p, freeSpot(run, p, win), win.top - engine.heightOf(p) * 0.5f - 30f * run.life.world.dp)
         run.go(2f)
         Lab.say("$label: ${p.member.name} (${p.spot}) 2s after: ${p.mode} on ${p.surface} ${p.surfId}")
-        assertTrue(onWindow(run, p), "$label: ${p.member.name} landed on the window (${p.mode} ${p.surface} ${p.surfId})")
+        assertTrue(onWindow(run, p), "$label: ${p.member.name} landed on the window ${why(run, p)}")
         // it stays: half a minute later it's still up there (a hop or a turn on the spot is fine)
         var up = 0; var all = 0
         var said = false
@@ -55,9 +68,9 @@ class PutOnWindowTest {
         Lab.say("$label: put on the floor: ${p.mode} on ${p.surface}, home ${p.homeSurf}")
         assertTrue(p.surface != Surf.SHELF && p.homeSurf != Surf.SHELF, "$label: stays off the window once put on the floor")
         // and back onto the window for the rest
-        carryOnto(run, p, wx, win.top - engine.heightOf(p) * 0.5f - 30f * run.life.world.dp)
+        carryOnto(run, p, freeSpot(run, p, win), win.top - engine.heightOf(p) * 0.5f - 30f * run.life.world.dp)
         run.go(2f)
-        assertTrue(onWindow(run, p), "$label: back on the window")
+        assertTrue(onWindow(run, p), "$label: back on the window ${why(run, p)}")
         // the window moves: it rides along
         val x0 = p.x
         run.real = listOf(notepad.copy(box = Box(800f, 300f, 1250f, 620f)))
