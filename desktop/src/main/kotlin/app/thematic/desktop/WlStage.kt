@@ -509,8 +509,11 @@ object WlStage {
         var surf: Surface? = null
         var sw = 0
         var sh = 0
+        /** Who is in it (one who walks off leaves the group: drawn again without them). */
+        var who = ""
     }
     private val gs = HashMap<Int, G>()
+    private fun whoOf(g: WinStage.Group): String = g.parts.filter { it.pet >= 0 }.map { it.pet }.distinct().sorted().joinToString(",")
     private var lastRegion: List<IntArray>? = null
     private var shownW = 0
     private var shownH = 0
@@ -534,10 +537,11 @@ object WlStage {
      */
     /**
      * Paints the floofs. [barCut] (the layer's pixels from its top, 0: none): nothing of a floof hanging from the bar
-     * above it. [fxCut]: sparkles, notes and the like on their own aren't drawn above it (the top of the floofs' room).
+     * above it. [fxCut], [fxFloor]: sparkles, notes and the like aren't drawn above the one or below the other (the
+     * floofs' room: its top, and its floor when it is high up the screen).
      */
     fun render(engine: Engine, w: Float, h: Float, originX: Int, originY: Int, k: Float, popups: List<IntArray>, barCut: Int,
-               screen: String?, fxCut: Int = 0) {
+               screen: String?, fxCut: Int = 0, fxFloor: Int = 0) {
         if (!on) return
         wantScreen = screen
         if (closed || (screen != null && screen != onScreen && outs.any { it.name == screen })) {
@@ -565,11 +569,11 @@ object WlStage {
             if (scaleWaitSince == 0L) scaleWaitSince = now
             if (now - scaleWaitSince < 1_500_000_000L) return
         } else scaleWaitSince = 0L
-        synchronized(paint) { if (on) paintNow(engine, w, h, originX, originY, k, popups, barCut, fxCut) }
+        synchronized(paint) { if (on) paintNow(engine, w, h, originX, originY, k, popups, barCut, fxCut, fxFloor) }
     }
 
     private fun paintNow(engine: Engine, w: Float, h: Float, originX: Int, originY: Int, k: Float, popups: List<IntArray>, barCut: Int,
-                         fxCut: Int) {
+                         fxCut: Int, fxFloor: Int) {
         val t0 = System.nanoTime()
         pixelScale = k
         val bw = (cfgW * k).roundToInt(); val bh = (cfgH * k).roundToInt()
@@ -588,7 +592,7 @@ object WlStage {
         val hide = LinuxDesk.locked
         val parts = if (hide) emptyList() else WinStage.parts(engine, w, h)
         try {
-            paintParts(engine, parts, originX, originY, k, popups, barCut, fxCut, bw, bh)
+            paintParts(engine, parts, originX, originY, k, popups, barCut, fxCut, fxFloor, bw, bh)
         } finally {
             for (p in parts) p.pic.close()
         }
@@ -596,7 +600,7 @@ object WlStage {
     }
 
     private fun paintParts(engine: Engine, parts: List<WinStage.Part>, originX: Int, originY: Int, k: Float, popups: List<IntArray>,
-                           barCut: Int, fxCut: Int, bw: Int, bh: Int) {
+                           barCut: Int, fxCut: Int, fxFloor: Int, bw: Int, bh: Int) {
         val groups = WinStage.group(parts)
         val now = System.nanoTime()
 
@@ -613,7 +617,9 @@ object WlStage {
             // hanging from the bar up top: nothing of them over the bar itself (they hang from behind its edge)
             if (barCut > 0 && LinuxStage.hangs(engine, g)) r[1] = maxOf(r[1], barCut).coerceAtMost(r[3])
             // a note or a "z" drifting up out of the floofs' room: gone at its top, not over the windows or the bar
+            // (nor below a room high up the screen: stars falling onto the windows)
             if (fxCut > 0 && mine == null) r[1] = maxOf(r[1], fxCut).coerceAtMost(r[3])
+            if (fxFloor > 0 && mine == null) r[3] = minOf(r[3], fxFloor).coerceAtLeast(r[1])
             if (r[2] - r[0] < 2 || r[3] - r[1] < 2) continue
             val over = popups.filter { p -> overlaps(p, r) }
             // wholly under something open over the screen: not drawn at all
@@ -637,7 +643,7 @@ object WlStage {
                 LinuxStage.asleep(engine, n.g) -> LinuxStage.SLEEP_NS
                 else -> LinuxStage.CALM_NS
             }
-            val still = last != null && st.surf != null && st.overKey == n.overKey && now - st.paintedAt < gap &&
+            val still = last != null && st.surf != null && st.overKey == n.overKey && now - st.paintedAt < gap && st.who == whoOf(n.g) &&
                 (gap == LinuxStage.PACE_NS || (abs(last[0] - n.r[0]) <= LinuxStage.DRIFT && abs(last[1] - n.r[1]) <= LinuxStage.DRIFT &&
                     n.r[0] >= last[0] - 1 && n.r[1] >= last[1] - 1 && n.r[2] <= last[2] + 1 && n.r[3] <= last[3] + 1))
             if (still) continue
@@ -669,9 +675,18 @@ object WlStage {
             gc.save()
             gc.clipRect(Rect.makeWH(w.toFloat(), h.toFloat()))
             gc.translate((originX - n.r[0]).toFloat(), (originY - n.r[1]).toFloat())
-            for (p in n.g.parts.sortedWith(compareBy({ it.order }, { it.pet }))) gc.drawPicture(p.pic)
+            for (p in n.g.parts.sortedWith(compareBy({ it.order }, { it.pet }))) {
+                // sparkles, notes and "z"s: only inside the floofs' room (not over the windows or the bar), even
+                // right beside a floof
+                if (p.order == 3 && (fxCut > 0 || fxFloor > 0)) {
+                    gc.save()
+                    gc.clipRect(Rect.makeLTRB(-1e6f, if (fxCut > 0) (fxCut - originY).toFloat() else -1e6f, 1e6f, if (fxFloor > 0) (fxFloor - originY).toFloat() else 1e6f))
+                    gc.drawPicture(p.pic)
+                    gc.restore()
+                } else gc.drawPicture(p.pic)
+            }
             gc.restore()
-            st.rect = n.r; st.paintedAt = now; st.overKey = n.overKey
+            st.rect = n.r; st.paintedAt = now; st.overKey = n.overKey; st.who = whoOf(n.g)
         }
         for (key in gone) gs.remove(key)?.surf?.close()
 

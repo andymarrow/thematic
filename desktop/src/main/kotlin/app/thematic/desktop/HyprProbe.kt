@@ -52,8 +52,11 @@ class HyprProbe(
     /** Where the floofs' room should be: along the top, under the bar (a dock has the bottom edge), or the bottom. */
     @Volatile var roomAtTop = false
         private set
-    /** The top of the floofs' room, in the screen's pixels (0: none): sparkles on their own end there. */
+    /** The top of the floofs' room, in the screen's pixels (0: none): sparkles end there. */
     @Volatile var fxCut = 0
+        private set
+    /** The floor of the floofs' room when it is high up the screen, in its pixels (0: none): sparkles end there too. */
+    @Volatile var fxFloor = 0
         private set
     private var dockSeenAt = 0L
     /** X programs draw at the screen's own pixels here (Omarchy's choice): the Floofs window is scaled by Floofs. */
@@ -164,8 +167,9 @@ class HyprProbe(
                 // something open over the floofs. Along the bottom, the bottom edge is its own (pushing the pointer
                 // there brings it back): the floofs' room goes along the top, under the bar, instead. (Not a layer
                 // of a dock's that covers the screen for a moment: Omarchy 4's grid of apps, its move preview.)
-                if (ns.contains("dock", ignoreCase = true) && (ns == "omarchy-dock" || h < m.h * 0.5f && level != "3")) {
-                    if (w >= m.w * 0.1f && y + h >= floorEdge - 24f - (if (roomOn && !ownTop) own else 0)) dockBelow = true
+                if (ns.contains("dock", ignoreCase = true) && (ns == "omarchy-dock" || h < m.h * 0.5f)) {
+                    // (along the bottom: wider than tall, reaching the bottom edge; one down a side leaves it alone)
+                    if (w >= m.w * 0.1f && w > h && y + h >= floorEdge - 24f - (if (roomOn && !ownTop) own else 0)) dockBelow = true
                     continue
                 }
                 // see-through right now (faded out): nothing
@@ -281,16 +285,17 @@ class HyprProbe(
             val t0 = roomBox?.takeIf { ownTop }?.t ?: top
             val b0 = roomBox?.takeIf { ownTop }?.b ?: (t0 + (own.takeIf { it > 0 } ?: 96))
             floor = Box(screen.l, b0 - 1f, screen.r, b0)
-            fxCut = (t0 * k).roundToInt()
+            fxCut = (t0 * k).roundToInt(); fxFloor = (b0 * k).roundToInt()
         } else {
             val f = (roomBox?.b ?: bot?.t ?: m.h).coerceAtMost(m.h - 1f)
             floor = Box(screen.l, f, screen.r, max(f + 1f, bot?.b ?: m.h))
-            fxCut = if (roomOn) ((roomBox?.t ?: (f - own)) * k).roundToInt() else 0
+            fxCut = if (roomOn) ((roomBox?.t ?: (f - own)) * k).roundToInt() else 0; fxFloor = 0
         }
         // the clock, battery and Wi-Fi floofs on the floor, below where those are on the bar
         val items = ArrayList<MenuItem>()
         val lay = bar ?: BarLayout.DEFAULT
-        val ih = if (barH > 0f) barH else if (top > 0f) top else bot?.h ?: 26f
+        // (the bar's own height: the room Hyprland keeps for it, not a taller see-through backdrop of its)
+        val ih = if (rt in 8..(m.h * 0.15f).toInt() && topEdge == 0f) rt.toFloat() else if (barH > 0f) barH else if (top > 0f) top else bot?.h ?: 26f
         lay.place(BarItem.CLOCK, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], floor.t, it[1], floor.b)) }
         lay.place(BarItem.WIFI, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], floor.t, it[1], floor.b)) }
         if (batt != null) lay.place(BarItem.BATTERY, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], floor.t, it[1], floor.b)) }
@@ -406,16 +411,18 @@ class HyprProbe(
                 }
             }
             val until = placing[addr] ?: continue
-            // (looked at until the floofs' room is there too, a quarter of a minute at most)
-            if (now > until && (ownRoom() > 0 || now > until + 12_000L)) { placing.remove(addr); fixes.remove(addr); continue }
+            val n = fixes[addr] ?: 0
+            // (looked at for a few seconds, a little longer while it isn't right yet)
+            if (now > until && (n == 0 || now > until + 12_000L)) { placing.remove(addr); fixes.remove(addr); continue }
             if (!c.optBoolean("floating")) continue
             val want = windowBox() ?: continue
             val at = c.optJSONArray("at") ?: continue; val sz = c.optJSONArray("size") ?: continue
             val x = at.optDouble(0, 0.0).toFloat() - m.x; val y = at.optDouble(1, 0.0).toFloat() - m.y
             val w = sz.optDouble(0, 0.0).toFloat(); val h = sz.optDouble(1, 0.0).toFloat()
             val off = abs(w - want[2]) > 8f || abs(h - want[3]) > 8f || abs(x - want[0]) > 8f || abs(y - want[1]) > 8f
-            val n = fixes[addr] ?: 0
-            if (off && n < 3) { fixes[addr] = n + 1; place(addr, m) }
+            // right once: from then on it's the person's to move and size, never put back
+            if (!off) { placing.remove(addr); fixes.remove(addr); continue }
+            if (n < 3) { fixes[addr] = n + 1; place(addr, m) }
         }
     }
 

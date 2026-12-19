@@ -58,8 +58,10 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
   bottom, the floofs' room goes along the top, right under the bar, instead: the floofs stand there (from the first
   moment, before the room is made), the clock and battery ones right under the clock and the battery, the tiles
   start below them, and the bottom edge stays the dock's. Their world is still the whole screen: a floof can be
-  carried anywhere and jumps up past the bar's edge; one let go below its room fades out and back in at home. (Only
-  a dock along the bottom counts, not a dock's grid of apps over the whole screen.) Omarchy 4's column for notifications (see-through, always there, down the right) is not taken for
+  carried anywhere; one let go below its room fades out and back in at home, and so do they all when the dock goes
+  and the floor drops back to the bottom. Under the bar they only make small hops, their thought bubbles sit beside
+  their heads, and sparkles stay between the bar and the windows. (Only a dock along the bottom counts: not one
+  down a side, nor a dock's grid of apps over the whole screen.) Omarchy 4's column for notifications (see-through, always there, down the right) is not taken for
   something open over the floofs; the cards in it are drawn above them, as a window would be.
 - **Stepping aside**: under a notification, a launcher or anything else that opens over the screen as a layer, the
   part of a floof there isn't drawn or clicked.
@@ -70,8 +72,8 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
 - **The connection to the desktop ends**: the layer opens again (and if it can't, the floofs go back to windows).
 - **The Floofs window** opens floating in the middle of the screen at its usual size, clear of the floofs' room: a
   window rule for this session of Hyprland floats it from the start (in Hyprland's own words, or in Lua from 0.55
-  on), and the window asks for the same size and place Floofs gives it. For a few seconds after it opens, it is put
-  right (twice at most) if it ends up elsewhere.
+  on), and the window asks for the same size and place Floofs gives it. In its first few seconds it is put right
+  if it ends up elsewhere; once it has been right, it's the person's to move and size.
 - **Scale changes**: drawn at the scale the desktop asks for as soon as it asks; nothing is shown at the old size.
 
 ## Known limit

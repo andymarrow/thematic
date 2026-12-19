@@ -1395,7 +1395,9 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         } else {
             val e = t * t * (3f - 2f * t)
             p.x = p.jx0 + (p.jx1 - p.jx0) * e
-            p.y = p.jy0 + (p.jy1 - p.jy0) * t - 4f * p.jH * t * (1f - t)
+            // a floor high up the screen (a desktop's strip under its bar): small hops, ears clear of the bar
+            val jh = if (world.floorUp) min(p.jH, max(4f * dp, min(p.jy0, p.jy1) - world.ceilY() - bodyH(p) * 1.8f)) else p.jH
+            p.y = p.jy0 + (p.jy1 - p.jy0) * t - 4f * jh * t * (1f - t)
         }
         p.spin = p.jumpSpin * t * 360f
         if (t >= 1f) {
@@ -4156,6 +4158,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             var by = p.headY() - bs * 0.35f
             if (p.stance == Perch.HANG && p.mode == Mode.PERCH) by = p.y + bs * 1.2f
             if (!world.trayBelow && (p.stance == Perch.NAP || (p.stance == Perch.SIT && p.y < world.statusBarH * 1.6f))) by = world.statusBarH + bs * 1.3f
+            // a floor high up the screen, right under a bar: beside the head, not over the bar
+            if (world.floorUp) by = max(by, world.ceilY() + bs * 0.62f)
             fx.drawBubble(c, b, bx, by, bs, time)
         }
     }

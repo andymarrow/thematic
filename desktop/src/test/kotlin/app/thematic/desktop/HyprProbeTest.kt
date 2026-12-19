@@ -274,6 +274,15 @@ class HyprProbeTest {
         val f = v.read(display)
         assertTrue(f.floorUp)
         assertEquals(122f, assertNotNull(f.dock).b)
+        // a dock down a side leaves the bottom edge alone; a narrow one on the overlay level (nwg-dock) along the bottom doesn't
+        val side = """, {"address": "0x5d3", "x": 0, "y": 26, "w": 220, "h": 974, "namespace": "omarchy-dock", "pid": 906}"""
+        val (sd, _) = probe(tiles, lay = layers(more2 = side))
+        sd.read(display)
+        assertFalse(sd.roomAtTop)
+        val nwg = """{"address": "0x5d4", "x": 600, "y": 930, "w": 400, "h": 70, "namespace": "nwg-dock", "pid": 907}"""
+        val (nd, _) = probe(tiles, lay = layers(more3 = nwg))
+        nd.read(display)
+        assertTrue(nd.roomAtTop)
         // Omarchy 4's grid of apps (a "dock" layer over the whole screen, for a moment) isn't a dock along the bottom
         val grid = """, {"address": "0x5d2", "x": 0, "y": 0, "w": 1600, "h": 1000, "namespace": "omarchy-dock-apps", "pid": 906}"""
         val (g, _) = probe(tiles, lay = layers(more3 = grid.removePrefix(", ")))

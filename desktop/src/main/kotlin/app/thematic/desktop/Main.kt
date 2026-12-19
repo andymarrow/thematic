@@ -416,7 +416,7 @@ object Floofs {
         }
         if (wl) {
             WlStage.render(life.engine, life.world.width, life.world.height, ox, oy, hyprProbe.latest?.scale ?: 1f,
-                hyprProbe.popups, hyprProbe.barCut, hyprProbe.monitor?.name, hyprProbe.fxCut)
+                hyprProbe.popups, hyprProbe.barCut, hyprProbe.monitor?.name, hyprProbe.fxCut, hyprProbe.fxFloor)
             if (WlStage.holding) return minOf(wait, 1f / 60f)
             // the layer isn't on screen (locked, the screen asleep): a few looks a second are plenty
             if (WlStage.asleep || !WlStage.on) return maxOf(wait, 0.25f)
