@@ -54,7 +54,12 @@ class HyprProbeTest {
 
     private class Asked(val answers: MutableMap<String, String>, val lua: Boolean = false) {
         val dispatched = ArrayList<String>()
+        val asked = ArrayList<String>()
         fun ask(cmd: String): String? {
+            asked += cmd
+            // (Lua's own command; hyprlang Hyprland's "keyword" for settings and rules)
+            if (cmd.startsWith("eval ")) return if (lua) "ok" else "eval is only supported with the lua config manager"
+            if (cmd.startsWith("keyword ")) return if (lua) "unknown request" else "ok"
             if (cmd.startsWith("dispatch ")) {
                 val d = cmd.removePrefix("dispatch ")
                 dispatched += d
@@ -66,15 +71,15 @@ class HyprProbeTest {
         }
     }
 
-    private fun probe(clients: List<String>, mons: String = monitors(), lay: String = layers(), lua: Boolean = false, room: Int = 0): Pair<HyprProbe, Asked> {
+    private fun probe(clients: List<String>, mons: String = monitors(), lay: String = layers(), lua: Boolean = false, room: Int = 0,
+                      roomTop: Boolean = false): Pair<HyprProbe, Asked> {
         val a = Asked(mutableMapOf(
             "j/monitors" to mons, "j/layers" to lay, "j/clients" to clients.joinToString(",", "[", "]"),
             "j/getoption xwayland:force_zero_scaling" to """{"option": "xwayland:force_zero_scaling", "int": 1, "set": true}""",
             "j/cursorpos" to """{"x": 820, "y": 300}""",
         ), lua)
-        val p = HyprProbe({ a.ask(it) }, { room })
+        val p = HyprProbe({ a.ask(it) }, { room }, { roomTop })
         p.ourPid = 4242
-        p.hangGraceMs = 0L; p.dropGraceMs = 0L
         return p to a
     }
 
@@ -86,16 +91,17 @@ class HyprProbeTest {
         assertEquals(Box(0f, 0f, 1600f, 1000f), d.screen)
         assertEquals(1.8f, d.scale, 0.001f)
         assertEquals(26f, d.menuBar)
-        // tiles right under the bar: hanging from it would cover their tabs and buttons, so the floofs sit below
+        // on Hyprland the floofs never hang from the bar (the tiles are right under it): all on the floor, the clock,
+        // battery and Wi-Fi ones below where those are on the bar
         assertTrue(d.trayBelow)
-        assertTrue(d.barItems.isEmpty(), "${d.barItems}")
+        assertEquals(999f, assertNotNull(d.dock).t)
+        val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
+        assertTrue(clock.l < 800f && clock.r > 800f && clock.t == 999f, "clock $clock")
         assertEquals(47, p.barCut)
         assertTrue(p.xZero)
-        // in front: the floating window; the tile with another right above it isn't somewhere to sit
-        val apps = d.windows.map { it.app }
-        assertEquals("pavucontrol", apps.first())
-        assertTrue("Alacritty" in apps && "chromium" in apps)
-        assertFalse("obsidian" in apps, "a tile pressed under another isn't a seat: $apps")
+        // nowhere to sit: a tile's top is right under the bar or another tile, and above the floating window is a
+        // tile's work
+        assertTrue(d.windows.isEmpty(), "${d.windows.map { it.app }}")
         assertTrue(p.floating)
         assertEquals("pavucontrol", d.frontApp)
         // the notification: the floofs step aside under it (in the layer's pixels); not their own layer, not the
@@ -127,11 +133,11 @@ class HyprProbeTest {
     fun otherWorkspacesAndTheSpecialOne() {
         val away = client("0x3001", "away", 100, 400, 600, 400, floating = true, ws = 3, focus = 5)
         val scratch = client("0x3002", "scratch", 300, 300, 800, 500, floating = true, ws = -98, focus = 6)
-        val d = probe(tiles + away + scratch).first.read(display)
+        val d = probe(listOf(away, scratch)).first.read(display)
         assertFalse(d.windows.any { it.app == "away" })
         assertFalse(d.windows.any { it.app == "scratch" })
         // the scratchpad open over the workspace: its window is in front
-        val d2 = probe(tiles + away + scratch, mons = monitors(special = -98)).first.read(display)
+        val d2 = probe(listOf(away, scratch), mons = monitors(special = -98)).first.read(display)
         assertEquals("scratch", d2.windows.first().app)
     }
 
@@ -151,34 +157,39 @@ class HyprProbeTest {
     }
 
     @Test
-    fun hangOnlyWhereNothingIsUnderTheBar() {
-        // an empty workspace but for a floating window lower down: the bar is clear, the floofs hang from it
+    fun neverHangingEvenOnAnEmptyWorkspace() {
+        // an empty workspace but for a floating window lower down: the bar is clear, and still they stay down (a
+        // window opening under the bar would have them falling through it)
         val d = probe(listOf(floater)).first.read(display)
-        assertFalse(d.trayBelow)
+        assertTrue(d.trayBelow)
         // Waybar's own settings aren't here: the clock in the middle, the battery and Wi-Fi at the right end
         val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
         assertTrue(clock.l < 800f && clock.r > 800f, "clock $clock")
         d.barItems.firstOrNull { it.kind == BarItem.WIFI }?.let { assertTrue(it.box.l > 1400f, "wifi ${it.box}") }
-        // a floating window right under the bar: they come down
-        assertTrue(probe(listOf(client("0x4001", "kitty", 300, 40, 600, 400, floating = true, focus = 0))).first.read(display).trayBelow)
-        // with a moment's grace each way, so passing through a workspace doesn't send them up and down
-        val (p, _) = probe(tiles)
-        p.dropGraceMs = 600L; p.hangGraceMs = 2500L
-        assertTrue(p.read(display).trayBelow)
+        // nothing but the desktop above the floating window: somewhere to sit
+        assertEquals(listOf("pavucontrol"), d.windows.map { it.app })
+        // one right under the bar: not (no room above it)
+        assertTrue(probe(listOf(client("0x4001", "kitty", 300, 40, 600, 400, floating = true, focus = 0))).first.read(display).windows.isEmpty())
     }
 
     @Test
     fun luaHyprlandFloatsItsOwnWay() {
         val (p, asked) = probe(tiles + client("0x1005", "Floofs", 802, 515, 788, 475, focus = 4, pid = 4242), lua = true)
         p.read(display)
-        assertEquals("setfloating address:0x1005", asked.dispatched.first())
         // floated (Lua knows "enable", not "set"), then its own size, in the middle (it would keep the tile's size,
         // around the tile's middle)
         assertEquals(listOf(
             "hl.dsp.window.float({ action = \"enable\", window = \"address:0x1005\" })",
             "hl.dsp.window.resize({ x = 1300, y = 838, window = \"address:0x1005\" })",
             "hl.dsp.window.center({ window = \"address:0x1005\" })",
-        ), asked.dispatched.drop(1))
+        ), asked.dispatched)
+        // and from the start next time: a rule for this session, in Lua
+        p.floatRule()
+        assertTrue(asked.asked.any { it.startsWith("eval hl.window_rule({ name = \"floofs-window\", match = { class = \"^(Floofs)$\" }, float = true, center = true })") }, "${asked.asked}")
+        // hyprlang Hyprland: its own words
+        val (q, asked2) = probe(tiles)
+        q.read(display); q.floatRule()
+        assertTrue("keyword windowrule float on, match:class ^(Floofs)$" in asked2.asked, "${asked2.asked}")
     }
 
     // the floofs' own room, 40 points along the bottom, where Hyprland put it
@@ -210,14 +221,59 @@ class HyprProbeTest {
         val d = p.read(display)
         assertEquals(974f, assertNotNull(d.dock).t)
         assertTrue(d.barItems.any { it.kind == BarItem.CLOCK && it.box.t == 974f })
-        assertFalse(p.roomUnderBar)
+        assertFalse(p.roomMisplaced)
         // the bar opened again after the room (a new look), and Hyprland put the room under it: the room is made anew
         val (q, _) = probe(tiles, lay = layers(bottomBar = true, barY = 934, more2 = roomLayer), mons = monitors(reserved = "0, 0, 0, 66"), room = 40)
         val e = q.read(display)
-        assertTrue(q.roomUnderBar)
+        assertTrue(q.roomMisplaced)
         // (meanwhile the bar is a bar, not something open over the floofs)
         assertEquals(1, q.popups.size)
         assertTrue(e.trayBelow)
+    }
+
+    @Test
+    fun aDockAlongTheBottomSendsTheRoomUnderTheBar() {
+        // Omarchy 4's dock along the bottom (it keeps no room of its own; the pointer at the bottom edge brings it
+        // back): the bottom edge stays the dock's, the floofs' room goes along the top, under the bar
+        val dock = """, {"address": "0x5d1", "x": 0, "y": 740, "w": 1600, "h": 260, "namespace": "omarchy-dock", "pid": 906, "alpha": 1.0}"""
+        val (p, _) = probe(tiles, lay = layers(more2 = dock))
+        p.read(display)
+        assertTrue(p.roomAtTop)
+        // ...also when the room along the bottom lifted it first
+        val lifted = dock.replace("\"y\": 740", "\"y\": 644")
+        val (q, _) = probe(tiles, lay = layers(more2 = lifted + roomLayer), mons = monitors(reserved = "0, 26, 0, 96"), room = 96)
+        q.read(display)
+        assertTrue(q.roomAtTop)
+        // in the room under the bar: their world is the strip, its floor just above the tiles, nowhere else to sit,
+        // nothing drawn over the bar
+        val strip = """, {"address": "0x5b2", "x": 0, "y": 26, "w": 1600, "h": 96, "namespace": "floofs-room", "pid": 4242}"""
+        val (r, _) = probe(tiles + floater, lay = layers(more2 = dock + strip), mons = monitors(reserved = "0, 122, 0, 0"), room = 96, roomTop = true)
+        val d = r.read(display)
+        assertEquals(Box(0f, 26f, 1600f, 122f), d.screen)
+        assertEquals(121f, assertNotNull(d.dock).t)
+        assertEquals(0f, d.menuBar)
+        assertTrue(d.windows.isEmpty())
+        assertTrue(r.cutAll)
+        assertEquals(47, r.barCut)
+        assertEquals(47, r.origin[1])
+        assertFalse(r.roomMisplaced)
+        // the clock floof right under the clock
+        val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
+        assertTrue(clock.l < 800f && clock.r > 800f && clock.t == 121f, "clock $clock")
+        // the bar opened again after the room, and Hyprland put it under the room: the room is made anew
+        val above = strip.replace("\"y\": 26", "\"y\": 0")
+        val bar = layers(more2 = dock + above).replace("\"y\": 0, \"w\": 1600, \"h\": 26, \"namespace\": \"waybar\"", "\"y\": 96, \"w\": 1600, \"h\": 26, \"namespace\": \"waybar\"")
+        val (u, _) = probe(tiles, lay = bar, mons = monitors(reserved = "0, 122, 0, 0"), room = 96, roomTop = true)
+        u.read(display)
+        assertTrue(u.roomMisplaced)
+    }
+
+    @Test
+    fun sparklesEndAtTheRoomsTop() {
+        val (p, _) = probe(tiles, lay = layers(more2 = roomLayer), mons = monitors(reserved = "0, 26, 0, 40"), room = 40)
+        p.read(display)
+        assertEquals(1728, p.fxCut)
+        assertFalse(p.cutAll)
     }
 
     @Test
@@ -234,17 +290,17 @@ class HyprProbeTest {
         // Hyprland 0.57: a special workspace has a name and no number
         val mons = monitors().replace("\"specialWorkspace\": {\"id\": 0, \"name\": \"special:scratch\"}", "\"specialWorkspace\": {\"name\": \"special:scratchpad\"}")
         val scratch = client("0x3002", "scratch", 300, 300, 800, 500, floating = true, focus = 6).replace("\"workspace\": {\"id\": 1, \"name\": \"1\"}", "\"workspace\": {\"name\": \"special:scratchpad\"}")
-        val d = probe(tiles + scratch, mons = mons).first.read(display)
+        val d = probe(listOf(scratch), mons = mons).first.read(display)
         assertEquals("scratch", d.windows.first().app)
     }
 
     @Test
     fun aSlowAnswerKeepsTheWindows() {
-        val (p, asked) = probe(tiles + floater)
-        assertEquals(3, p.read(display).windows.size)
+        val (p, asked) = probe(listOf(floater))
+        assertEquals(1, p.read(display).windows.size)
         // Hyprland busy for a moment: no answer in time; the windows are where they were, not gone
         asked.answers.remove("j/clients")
-        assertEquals(3, p.read(display).windows.size)
+        assertEquals(1, p.read(display).windows.size)
     }
 
     @Test

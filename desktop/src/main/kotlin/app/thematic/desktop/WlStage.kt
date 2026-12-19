@@ -105,8 +105,12 @@ object WlStage {
     private var roomViewport: Pointer? = null
     private var roomBuf: Buf? = null
     @Volatile private var roomAsked = 0
+    @Volatile private var roomAskedTop = false
     /** How tall the room Hyprland keeps for the floofs is now, in points (0: none yet). */
     @Volatile var room = 0
+        private set
+    /** The room is along the top, under the bar (a dock has the bottom edge), not along the bottom. */
+    @Volatile var roomAtTop = false
         private set
     /** Told when the desktop changes the scale it would like the floofs drawn at, or the room (the screen is read again). */
     @Volatile var onChange: (() -> Unit)? = null
@@ -260,18 +264,24 @@ object WlStage {
     }
 
     /**
-     * Asks Hyprland for a room [points] tall along the bottom of the floofs' screen (0: none). [again]: made anew, so
-     * Hyprland places it after the layers there now (a bar along the bottom that opened after it). From the app's thread.
+     * Asks Hyprland for a room [points] tall along the bottom of the floofs' screen, or along the top under the bar
+     * ([top]: a dock has the bottom edge) (0: none). [again]: made anew, so Hyprland places it after the layers there
+     * now (a bar that opened after it). From the app's thread.
      */
-    fun askRoom(points: Int, again: Boolean = false) {
-        if (!on || (points == roomAsked && !again)) return
-        roomAsked = points
+    fun askRoom(points: Int, top: Boolean = false, again: Boolean = false) {
+        if (!on || (points == roomAsked && top == roomAskedTop && !again)) return
+        roomAsked = points; roomAskedTop = top
         post {
-            runCatching { if (again) closeRoom(); roomAsked = points; roomNow(points) }.onFailure { Log.w("wayland: the floofs' room: $it") }
+            runCatching {
+                // (another edge: a new room there; the same edge, a new size: the room grows or shrinks in place)
+                if (again || (roomLayer != null && top != roomAtTop)) closeRoom()
+                roomAsked = points; roomAskedTop = top
+                roomNow(points, top)
+            }.onFailure { Log.w("wayland: the floofs' room: $it") }
         }
     }
 
-    private fun roomNow(points: Int) {
+    private fun roomNow(points: Int, top: Boolean) {
         if (points <= 0) { closeRoom(); return }
         val existing = roomLayer
         if (existing != null) {
@@ -281,9 +291,11 @@ object WlStage {
         }
         val out = outs.firstOrNull { it.name != null && it.name == onScreen }
         val s = Wl.make(compositor!!, 0, Wl.core("wl_surface")!!, compositorV, null) ?: return
+        val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, 2 /* top, with the bars */, "$NAMESPACE-room")
+        if (l == null) { Wl.destroy(s, 0); return }
         roomSurface = s
-        val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, 2 /* top, with the bars */, "$NAMESPACE-room") ?: return
         roomLayer = l
+        roomAtTop = top
         roomViewport = Wl.make(viewporter!!, 1, Wl.viewport, 1, null, s)
         // (a single see-through pixel, stretched over the room: nothing to see, nothing to click)
         roomBuf = roomBuf ?: newBuf(1, 1)
@@ -305,15 +317,15 @@ object WlStage {
                 1 -> closeRoom()
             }
         }
-        // along the bottom, the whole width: windows are kept out of it
-        Wl.send(l, 1, 14 /* bottom, left, right */)
+        // along the bottom (or the top), the whole width: windows are kept out of it
+        Wl.send(l, 1, if (top) 13 /* top, left, right */ else 14 /* bottom, left, right */)
         Wl.send(l, 0, 0, points)
         Wl.send(l, 2, points)
         Wl.send(l, 4, 0)
         val r = Wl.make(compositor!!, 1, Wl.core("wl_region")!!, compositorV, null)
         if (r != null) { Wl.send(s, 5, r); Wl.destroy(r, 0) }
         Wl.send(s, 6)
-        Log.w("hyprland: the floofs' room along the bottom, $points points")
+        Log.w("hyprland: the floofs' room along the ${if (top) "top, under the bar" else "bottom"}, $points points")
     }
 
     private fun closeRoom() {
@@ -322,7 +334,7 @@ object WlStage {
         Wl.destroy(roomSurface, 0); roomSurface = null
         roomBuf?.let { freeBuf(it, alive = true) }; roomBuf = null
         val had = room > 0
-        room = 0; roomAsked = 0
+        room = 0; roomAsked = 0; roomAtTop = false
         if (had) onChange?.invoke()
     }
 
@@ -408,7 +420,7 @@ object WlStage {
         cursorManager = null; seat = null; pointerDev = null; cursorDev = null; surface = null; layer = null; viewport = null
         frac = null; frameCb = null; configured = false; closed = false; ready = false
         roomSurface = null; roomLayer = null; roomViewport = null; roomBuf?.let { b -> runCatching { b.surf.close() }; Wl.c!!.munmap(b.mem, b.bytes) }
-        roomBuf = null; roomAsked = 0; room = 0
+        roomBuf = null; roomAsked = 0; room = 0; roomAtTop = false
         outs.clear()
         Wl.forgetAll()
         for (i in 0..1) { if (wakeFds[i] >= 0) Wl.c!!.close(wakeFds[i]); wakeFds[i] = -1 }
@@ -516,11 +528,19 @@ object WlStage {
      * world starts on the layer, in its pixels; [popups]: what is open over the screen (layer pixels), [barCut]: the
      * bar's lower edge (hangers start below it).
      */
-    fun render(engine: Engine, w: Float, h: Float, originX: Int, originY: Int, k: Float, popups: List<IntArray>, barCut: Int, screen: String?) {
+    /**
+     * Paints the floofs. [barCut] (the layer's pixels from its top, 0: none): nothing of a floof hanging from the bar
+     * above it; with [cutAll], nothing of anything above it (the floofs' room along the top, under the bar).
+     * [fxCut]: sparkles, notes and the like on their own aren't drawn above it (the top of the room along the bottom).
+     */
+    fun render(engine: Engine, w: Float, h: Float, originX: Int, originY: Int, k: Float, popups: List<IntArray>, barCut: Int,
+               screen: String?, cutAll: Boolean = false, fxCut: Int = 0) {
         if (!on) return
         wantScreen = screen
         if (closed || (screen != null && screen != onScreen && outs.any { it.name == screen })) {
-            // its screen went away, or the floofs moved to another: the layer opens again there
+            // its screen went away, or the floofs moved to another: the layer opens again there (nothing painted
+            // meanwhile: should that take longer than the wait below, nothing is handed to the old layer)
+            configured = false
             onThread { close(); open(screen); var n = 0; while (!configured && !closed && n++ < 20) Wl.lib!!.wl_display_roundtrip(d!!) }
             clearGroups(); lastRegion = null; shownW = 0; shownH = 0
             return
@@ -542,10 +562,11 @@ object WlStage {
             if (scaleWaitSince == 0L) scaleWaitSince = now
             if (now - scaleWaitSince < 1_500_000_000L) return
         } else scaleWaitSince = 0L
-        synchronized(paint) { if (on) paintNow(engine, w, h, originX, originY, k, popups, barCut) }
+        synchronized(paint) { if (on) paintNow(engine, w, h, originX, originY, k, popups, barCut, cutAll, fxCut) }
     }
 
-    private fun paintNow(engine: Engine, w: Float, h: Float, originX: Int, originY: Int, k: Float, popups: List<IntArray>, barCut: Int) {
+    private fun paintNow(engine: Engine, w: Float, h: Float, originX: Int, originY: Int, k: Float, popups: List<IntArray>, barCut: Int,
+                         cutAll: Boolean, fxCut: Int) {
         val t0 = System.nanoTime()
         pixelScale = k
         val bw = (cfgW * k).roundToInt(); val bh = (cfgH * k).roundToInt()
@@ -564,7 +585,7 @@ object WlStage {
         val hide = LinuxDesk.locked
         val parts = if (hide) emptyList() else WinStage.parts(engine, w, h)
         try {
-            paintParts(engine, parts, originX, originY, k, popups, barCut, bw, bh)
+            paintParts(engine, parts, originX, originY, k, popups, barCut, cutAll, fxCut, bw, bh)
         } finally {
             for (p in parts) p.pic.close()
         }
@@ -572,7 +593,7 @@ object WlStage {
     }
 
     private fun paintParts(engine: Engine, parts: List<WinStage.Part>, originX: Int, originY: Int, k: Float, popups: List<IntArray>,
-                           barCut: Int, bw: Int, bh: Int) {
+                           barCut: Int, cutAll: Boolean, fxCut: Int, bw: Int, bh: Int) {
         val groups = WinStage.group(parts)
         val now = System.nanoTime()
 
@@ -580,19 +601,24 @@ object WlStage {
         class Now(val g: WinStage.Group, val r: IntArray, val overKey: Int)
         val cur = HashMap<Int, Now>()
         for (g in groups) {
-            val key = g.parts.filter { it.pet >= 0 }.minOfOrNull { it.pet }
-                ?: (100_000 + ((g.l + g.r) / 2f / 64f).toInt() * 1000 + ((g.t + g.b) / 2f / 64f).toInt())
+            val mine = g.parts.filter { it.pet >= 0 }.minOfOrNull { it.pet }
+            var key = mine ?: (100_000 + ((g.l + g.r) / 2f / 64f).toInt() * 1000 + ((g.t + g.b) / 2f / 64f).toInt())
             val r = intArrayOf(
                 (floor(g.l - 4f).toInt() + originX).coerceIn(0, bw), (floor(g.t - 4f).toInt() + originY).coerceIn(0, bh),
                 (ceil(g.r + 4f).toInt() + originX).coerceIn(0, bw), (ceil(g.b + 4f).toInt() + originY).coerceIn(0, bh),
             )
-            // hanging from the bar up top: nothing of them over the bar itself (they hang from behind its edge)
-            if (barCut > 0 && LinuxStage.hangs(engine, g)) r[1] = maxOf(r[1], barCut).coerceAtMost(r[3])
+            // hanging from the bar up top: nothing of them over the bar itself (they hang from behind its edge); in
+            // their room under the bar, nothing at all over it
+            if (barCut > 0 && (cutAll || LinuxStage.hangs(engine, g))) r[1] = maxOf(r[1], barCut).coerceAtMost(r[3])
+            // a note or a "z" drifting up out of the room along the bottom: gone at its top, not over the windows
+            if (fxCut > 0 && mine == null) r[1] = maxOf(r[1], fxCut).coerceAtMost(r[3])
             if (r[2] - r[0] < 2 || r[3] - r[1] < 2) continue
             val over = popups.filter { p -> overlaps(p, r) }
             // wholly under something open over the screen: not drawn at all
             if (over.any { p -> p[0] <= r[0] && p[1] <= r[1] && p[2] >= r[2] && p[3] >= r[3] }) continue
-            if (key in cur) continue
+            if (mine != null && key in cur) continue
+            // (two of only sparkles in the same place: both drawn)
+            while (key in cur) key += 7_777_777
             cur[key] = Now(g, r, over.fold(over.size) { a, p -> a * 31 + p.contentHashCode() })
         }
 

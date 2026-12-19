@@ -41,19 +41,24 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
   something: a tab, a terminal's prompt, an editor's last lines. So the floofs ask Hyprland for a strip along the
   bottom of the screen, the way a bar asks for its room (a see-through layer with an "exclusive zone", nothing to see
   or click in it), and the tiles end above it. The strip is as tall as the tallest floof standing, ears and hats
-  included, measured from the floofs themselves (`HyprRoom`); it goes away while they're tucked away. Floofs live in
-  it and never hang from the bar, so a workspace change never sends them climbing or falling across windows.
+  included, measured from the floofs themselves in their first seconds out (`HyprRoom`), and then kept: the windows
+  move once, and again only when the squad or a size changes in the app. It goes away while they're tucked away.
+  Floofs live in it and never hang from the bar, so a workspace change never sends them climbing or falling across
+  windows. Sparkles, notes and the like end at the strip's top.
 - **The bar**: found from the room Hyprland keeps for it (or its layer). The battery, Wi-Fi and clock floofs sit on
   the floor below where those are on the bar (Waybar's own settings say which side each one is on). A bar along the
   bottom stays at the edge and the floofs' room is just above it: they stand on the bar, as on a Windows taskbar. (If
   the bar opens again later and Hyprland puts it above the room, the room is made again so it goes back on top.)
-- **Windows**: the ones on the workspace you're looking at. Floofs ride floating windows, never the top edge of a
-  tile (right under the bar, or right under another tile, where they'd cover its last lines). While a floating window
-  is dragged it is looked at every frame (only that window is asked about).
+- **Windows**: the ones on the workspace you're looking at. Floofs ride a floating window only when there is nothing
+  but the desktop above it (above one over the tiles is someone's work), never the top edge of a tile. While a
+  floating window is dragged it is looked at every frame (only that window is asked about).
 - **The floor**: the bottom of their room.
-- **Omarchy 4's dock** keeps to the room the others leave, so it sits just above the floofs' strip, never under them.
-  Its column for notifications (see-through, always there, down the right) is not taken for something open over the
-  floofs; the cards in it are drawn above them, as a window would be.
+- **Omarchy 4's dock** keeps no room of its own and comes back when the pointer reaches the bottom edge. With a strip
+  along the bottom it would sit above it, and that edge would no longer bring it back. So while a dock is along the
+  bottom, the floofs' room goes along the top, right under the bar, instead: the floofs stand there, the clock and
+  battery ones right under the clock and the battery, the tiles start below them, and the bottom edge stays the
+  dock's. Omarchy 4's column for notifications (see-through, always there, down the right) is not taken for
+  something open over the floofs; the cards in it are drawn above them, as a window would be.
 - **Stepping aside**: under a notification, a launcher or anything else that opens over the screen as a layer, the
   part of a floof there isn't drawn or clicked.
 - **Full screen**: floofs hide while a window fills the screen.
@@ -61,12 +66,14 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
   stops saying it then.
 - **Hyprland slow to answer**: the windows stay where they were; the cursor is asked for on a thread of its own.
 - **The connection to the desktop ends**: the layer opens again (and if it can't, the floofs go back to windows).
-- **The Floofs window** floats in the middle of the screen at its usual size, clear of the floofs' room (Hyprland
-  with a Lua config, 0.55 on, gets the same in its own words: float, resize, center).
+- **The Floofs window** opens floating in the middle of the screen at its usual size, clear of the floofs' room: a
+  window rule for this session of Hyprland floats it from the start (in Hyprland's own words, or in Lua from 0.55
+  on), and the window asks for the same size and place Floofs gives it. For a few seconds after it opens, it is put
+  right (twice at most) if it ends up elsewhere.
 - **Scale changes**: drawn at the scale the desktop asks for as soon as it asks; nothing is shown at the old size.
 
 ## Known limit
 
 Hyprland doesn't tell other programs where an app's own menus and tooltips are. A menu that opens right on top of a
-floof can be drawn under it. Floofs keep to their own room and floating windows, so only a menu that opens down into
-the strip at the bottom of the screen can meet one.
+floof can be drawn under it. Floofs keep to their own room, and Hyprland keeps an app's own menus out of the room
+it keeps for layers (a menu near the bottom opens above the strip), so this is left to menus of X programs.

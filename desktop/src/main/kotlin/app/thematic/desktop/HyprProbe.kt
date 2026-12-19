@@ -3,6 +3,7 @@ package app.thematic.desktop
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -17,8 +18,10 @@ import kotlin.math.roundToInt
  */
 class HyprProbe(
     private val ask: (String) -> String? = { Hypr.ask(it) },
-    /** How tall the floofs' own room along the bottom is now, in points (0: none; see [WlStage.askRoom]). */
+    /** How tall the floofs' own room is now, in points (0: none; see [WlStage.askRoom]). */
     private val ownRoom: () -> Int = { WlStage.room },
+    /** The floofs' room is along the top, under the bar (not along the bottom). */
+    private val ownRoomAtTop: () -> Boolean = { WlStage.roomAtTop },
 ) {
     /** The screen the floofs live on. [w], [h]: its size in points. */
     class Mon(val id: Int, val name: String, val x: Float, val y: Float, val w: Float, val h: Float, val scale: Float,
@@ -43,9 +46,19 @@ class HyprProbe(
     /** The bar's lower edge along the top, in the screen's pixels (0: none): floofs hanging from it start below it. */
     @Volatile var barCut = 0
         private set
-    /** A bar along the bottom opened after the floofs' room, and Hyprland put the room under it: it's made anew. */
-    @Volatile var roomUnderBar = false
+    /** A bar opened after the floofs' room, and Hyprland put the room between it and the screen's edge: made anew. */
+    @Volatile var roomMisplaced = false
         private set
+    /** Where the floofs' room should be: along the top, under the bar (a dock has the bottom edge), or the bottom. */
+    @Volatile var roomAtTop = false
+        private set
+    /** With [barCut]: nothing at all is drawn above it (the room along the top), not only floofs hanging there. */
+    @Volatile var cutAll = false
+        private set
+    /** The top of the room along the bottom, in the screen's pixels (0: none): sparkles on their own end there. */
+    @Volatile var fxCut = 0
+        private set
+    private var dockSeenAt = 0L
     /** X programs draw at the screen's own pixels here (Omarchy's choice): the Floofs window is scaled by Floofs. */
     @Volatile var xZero = false
         private set
@@ -67,12 +80,6 @@ class HyprProbe(
     private var lastClients: JSONArray? = null
     private var clientsAt = 0L
     private var movingUntil = 0L
-    /** The floofs may hang from the bar now (nothing right under it), and since when the other way has been true. */
-    private var hangOk = false
-    private var hangSince = 0L
-    /** How long the bar must stay clear before the floofs go up to hang from it, and full before they come down. */
-    internal var hangGraceMs = 2500L
-    internal var dropGraceMs = 600L
 
     private companion object { const val NONE = -99_999 }
 
@@ -121,11 +128,14 @@ class HyprProbe(
             ?: array("clients")?.also { lastClients = it; clientsAt = now }
             ?: lastClients ?: return latest ?: Desk(screen = Box(0f, 0f, m.w, m.h), scale = k, menuBar = 0f, dock = null)
 
-        // the floofs' own room along the bottom, where Hyprland put it (the other layers go around it)
+        // the floofs' own room (along the bottom, or along the top under the bar), where Hyprland put it: the other
+        // layers go around it
         val own = ownRoom()
+        val roomOn = own > 0
+        val ownTop = roomOn && ownRoomAtTop()
         val mine = layers?.optJSONObject(m.name)?.optJSONObject("levels")
         var roomBox: Box? = null
-        if (own > 0) for (level in listOf("1", "2", "3")) {
+        if (roomOn) for (level in listOf("1", "2", "3")) {
             val a = mine?.optJSONArray(level) ?: continue
             for (i in 0 until a.length()) {
                 val l = a.optJSONObject(i) ?: continue
@@ -134,12 +144,14 @@ class HyprProbe(
                 roomBox = Box(0f, y, m.w, y + l.optDouble("h", 0.0).toFloat())
             }
         }
-        val roomOn = own > 0
-        // (where a bar along the bottom ends: the screen's edge, or the room's top when the room is under it)
-        val floorEdge = roomBox?.takeIf { it.b >= m.h - 2f }?.t ?: m.h
+        // where bars along the top and the bottom end up: at the screen's edges, or past the room when the room is
+        // at that edge (a bar that opened after it)
+        val topEdge = roomBox?.takeIf { ownTop && it.t <= 2f }?.b ?: 0f
+        val floorEdge = roomBox?.takeIf { !ownTop && it.b >= m.h - 2f }?.t ?: m.h
 
-        // the bars: layers along an edge (Waybar and the like), and what floats over everything
+        // the bars: layers along an edge (Waybar and the like), a dock, and what opens over everything
         var top = 0f; var bottom: Box? = null; var left = 0f; var right = 0f
+        var dockBelow = false
         val over = ArrayList<IntArray>()
         for (level in listOf("1", "2", "3")) {
             val a = mine?.optJSONArray(level) ?: continue
@@ -147,17 +159,22 @@ class HyprProbe(
                 val l = a.optJSONObject(i) ?: continue
                 val ns = l.optString("namespace")
                 if (ns.startsWith(WlStage.NAMESPACE)) continue
-                // see-through right now (faded out), or a dock: Omarchy 4's reaches high above its icons for its menus
-                // and keeps no room of its own (windows go under it, and it hides once one is open): not a popup
-                if (l.has("alpha") && l.optDouble("alpha", 1.0) <= 0.01) continue
-                if (ns.contains("dock", ignoreCase = true)) continue
                 val x = l.optDouble("x", 0.0).toFloat() - m.x; val y = l.optDouble("y", 0.0).toFloat() - m.y
                 val w = l.optDouble("w", 0.0).toFloat(); val h = l.optDouble("h", 0.0).toFloat()
                 if (w < 4f || h < 4f) continue
+                // a dock (Omarchy 4's) keeps no room of its own and reaches high above its icons for its menus: not
+                // something open over the floofs. Along the bottom, the bottom edge is its own (pushing the pointer
+                // there brings it back): the floofs' room goes along the top, under the bar, instead
+                if (ns.contains("dock", ignoreCase = true)) {
+                    if (w >= m.w * 0.3f && y + h >= floorEdge - 24f - (if (roomOn && !ownTop) own else 0)) dockBelow = true
+                    continue
+                }
+                // see-through right now (faded out): nothing
+                if (l.has("alpha") && l.optDouble("alpha", 1.0) <= 0.01) continue
                 val barLike = ns.contains("bar", ignoreCase = true) || ns.contains("panel", ignoreCase = true)
                 when {
                     // along the top or the bottom, across most of the screen: a bar (it may float a little off the edge)
-                    w >= m.w * 0.45f && h <= max(64f, m.h * 0.12f) && y <= 24f && level != "3" -> top = max(top, y + h)
+                    w >= m.w * 0.45f && h <= max(64f, m.h * 0.12f) && y <= topEdge + 24f && level != "3" -> top = max(top, y + h)
                     w >= m.w * 0.45f && h <= max(64f, m.h * 0.12f) && y + h >= floorEdge - 24f && level != "3" ->
                         if (bottom == null || w > bottom.w) bottom = Box(x, y, x + w, y + h)
                     // down a side
@@ -173,13 +190,16 @@ class HyprProbe(
             }
         }
         // the room Hyprland keeps for the bars is exact (their own height and margins): it wins over the layers'
-        // outlines, which may hold more than the bar (a shadow, a backdrop). (Along the bottom it holds the floofs'
-        // room too: there the bar's outline is used.)
-        val rt = m.reserved.getOrElse(1) { 0 }; val rb = m.reserved.getOrElse(3) { 0 }
-        if (rt in 8..(m.h * 0.15f).toInt()) top = rt.toFloat()
+        // outlines, which may hold more than the bar (a shadow, a backdrop). (It holds the floofs' room too: along
+        // the top that is taken off; along the bottom the bar's outline is used.)
+        val rt = m.reserved.getOrElse(1) { 0 } - (if (ownTop) own else 0); val rb = m.reserved.getOrElse(3) { 0 }
+        if (rt in 8..(m.h * 0.15f).toInt() && topEdge == 0f) top = rt.toFloat()
         if (!roomOn && rb in 8..(m.h * 0.15f).toInt()) bottom = Box(0f, m.h - rb, m.w, m.h)
         popups = over
-        roomUnderBar = roomBox != null && bottom != null && bottom.b <= roomBox.t + 2f
+        // a bar that opened after the room went to the edge, with the room between it and the windows: made again
+        roomMisplaced = roomBox != null && (if (ownTop) topEdge > 0f && top > topEdge + 2f else bottom != null && bottom.b <= roomBox.t + 2f)
+        if (dockBelow) dockSeenAt = now
+        roomAtTop = dockSeenAt > 0L && now - dockSeenAt < 15_000L
 
         // the windows on the workspace being looked at (and the special one, if it's open over it), front to back
         val wins = ArrayList<Pair<Win, Int>>()
@@ -226,15 +246,14 @@ class HyprProbe(
             val id = c.optString("address").removePrefix("0x").toLongOrNull(16) ?: c.optString("address").hashCode().toLong()
             wins += Win(id, c.optString("class").ifBlank { c.optString("initialClass") }, b) to (if (c.optBoolean("floating")) 1 else 0)
         }
-        // a tile's top edge with another tile right above it (a few points of gap): floofs sitting there would cover
-        // that one's last lines, so it isn't somewhere to sit; floating windows and tiles with room above them are
-        val room = 56f
-        val seats = wins.filter { (w, fl) ->
-            if (fl == 1) return@filter true
+        // somewhere to sit: a floating window with nothing but the desktop above it. Never a tile (right under the bar
+        // or under another tile: a floof there would cover its tabs or another's last lines), nor a floating window
+        // over the tiles (the room above it is someone's work). In the room along the top: nowhere but the room.
+        val clear = 64f
+        val seats = if (ownTop) emptyList() else wins.filter { (w, fl) ->
+            if (fl != 1) return@filter false
             val b = w.box
-            val above = tiles.filter { o -> o != b && o.b <= b.t + 2f && o.b > b.t - room && o.r > b.l && o.l < b.r }
-            val blocked = above.sumOf { o -> (min(o.r, b.r) - max(o.l, b.l)).toDouble() }
-            blocked < b.w * 0.4f
+            b.t - clear >= top && tiles.none { o -> o.r > b.l && o.l < b.r && o.b > b.t - clear && o.t < b.t }
         }.map { it.first }
         if (seats.size != lastSeats) { lastSeats = seats.size; Log.w("hyprland: ${wins.size} windows here, ${seats.size} to sit on (${seats.joinToString { it.app }})") }
         val floats = wins.filter { it.second == 1 }.map { it.first }
@@ -244,63 +263,50 @@ class HyprProbe(
         lastFloating = floats
         floating = floats.isNotEmpty()
 
-        // On Hyprland the windows are tiles pressed right under the bar: a floof hanging from it would cover their
-        // tabs, address bars and buttons, and take their clicks. With their own room along the bottom (the usual
-        // way) the floofs always live there, and never hang. Without it (not given yet), they hang from the bar
-        // only while nothing is right under it, a moment's grace each way.
-        val under = top > 0f && wins.any { (w, _) -> w.box.t < top + 64f && w.box.b > top && w.box.r > 0f && w.box.l < m.w }
-        val wantHang = top > 0f && !under && !roomOn
-        if (roomOn) { hangOk = false; hangSince = 0L } else if (wantHang != hangOk) {
-            if (hangSince == 0L) hangSince = now
-            if (now - hangSince >= (if (wantHang) hangGraceMs else dropGraceMs)) { hangOk = wantHang; hangSince = 0L }
-        } else hangSince = 0L
-        val hang = top > 0f && hangOk
-
-        // the floofs' world: the screen beside any bar down a side
-        val screen = Box(left, 0f, m.w - right, m.h)
-        origin = intArrayOf((left * k).roundToInt(), 0)
-        barCut = if (top > 0f) (top * k).roundToInt() else 0
-
         if (now - battAt > 20_000) { battAt = now; batt = LinuxProbe.battery() }
         if (now - netAt > 5_000) { netAt = now; online = LinuxProbe.online() }
         if (bar == null || now - barAt > 30_000) { barAt = now; bar = BarLayout.read() }
 
-        val items = ArrayList<MenuItem>()
-        var bot = bottom?.let { Box(max(it.l, screen.l), it.t, min(it.r, screen.r), it.b) }?.takeIf { it.w > 40f }
-        val lay = bar ?: BarLayout.DEFAULT
-        if (roomOn) {
-            // the floofs' room: its floor is the screen's bottom edge, or the top of a bar along the bottom under it;
-            // the clock, battery and Wi-Fi floofs sit on it below where those are on the bar
-            val floor = (roomBox?.b ?: bot?.t ?: m.h).coerceAtMost(m.h - 1f)
-            bot = Box(screen.l, floor, screen.r, max(floor + 1f, bot?.b ?: m.h))
-            val h = if (top > 0f) top else bottom?.h ?: 26f
-            lay.place(BarItem.CLOCK, bot.l, bot.r, h)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], bot.t, it[1], bot.b)) }
-            lay.place(BarItem.WIFI, bot.l, bot.r, h)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], bot.t, it[1], bot.b)) }
-            if (batt != null) lay.place(BarItem.BATTERY, bot.l, bot.r, h)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], bot.t, it[1], bot.b)) }
-        } else if (hang) {
-            val h = top
-            items += MenuItem(BarItem.OTHER, Box(screen.l, 0f, screen.r, h))
-            lay.place(BarItem.CLOCK, screen.l, screen.r, h)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], 0f, it[1], h)) }
-            lay.place(BarItem.WIFI, screen.l, screen.r, h)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], 0f, it[1], h)) }
-            if (batt != null) lay.place(BarItem.BATTERY, screen.l, screen.r, h)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], 0f, it[1], h)) }
-        } else if (bot != null && bot.w > screen.w * 0.6f) {
-            // a bar along the bottom: the floofs sit on it, the clock, battery and Wi-Fi ones where those are
-            val h = bot.h
-            lay.place(BarItem.CLOCK, bot.l, bot.r, h)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], bot.t, it[1], bot.b)) }
-            lay.place(BarItem.WIFI, bot.l, bot.r, h)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], bot.t, it[1], bot.b)) }
-            if (batt != null) lay.place(BarItem.BATTERY, bot.l, bot.r, h)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], bot.t, it[1], bot.b)) }
+        // On Hyprland the windows fill the screen as tiles, pressed right under the bar: a floof hanging from it would
+        // cover their tabs and buttons, and one on the floor their last lines. So the floofs never hang there: they
+        // live in their own room, along the bottom (or under the bar when a dock has the bottom edge), and before it
+        // is given, on the floor.
+        val bot = bottom?.let { Box(max(it.l, left), it.t, min(it.r, m.w - right), it.b) }?.takeIf { it.w > 40f }
+        val screen: Box
+        val floor: Box
+        if (ownTop) {
+            val t0 = roomBox?.t ?: top
+            val b0 = roomBox?.b ?: (top + own)
+            screen = Box(left, t0, m.w - right, b0)
+            floor = Box(screen.l, b0 - 1f, screen.r, b0)
+            origin = intArrayOf((left * k).roundToInt(), (t0 * k).roundToInt())
+            barCut = (t0 * k).roundToInt(); cutAll = true; fxCut = 0
+        } else {
+            screen = Box(left, 0f, m.w - right, m.h)
+            val f = (roomBox?.b ?: bot?.t ?: m.h).coerceAtMost(m.h - 1f)
+            floor = Box(screen.l, f, screen.r, max(f + 1f, bot?.b ?: m.h))
+            origin = intArrayOf((left * k).roundToInt(), 0)
+            barCut = if (top > 0f) (top * k).roundToInt() else 0; cutAll = false
+            fxCut = if (roomOn) ((roomBox?.t ?: (f - own)) * k).roundToInt() else 0
         }
+        // the clock, battery and Wi-Fi floofs on the floor, below where those are on the bar
+        val items = ArrayList<MenuItem>()
+        val lay = bar ?: BarLayout.DEFAULT
+        val ih = if (top > 0f) top else bot?.h ?: 26f
+        lay.place(BarItem.CLOCK, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], floor.t, it[1], floor.b)) }
+        lay.place(BarItem.WIFI, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], floor.t, it[1], floor.b)) }
+        if (batt != null) lay.place(BarItem.BATTERY, floor.l, floor.r, ih)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], floor.t, it[1], floor.b)) }
         val d = Desk(
             screen = screen, scale = k,
-            menuBar = top,
-            dock = bot ?: Box(screen.l, screen.b - 1f, screen.r, screen.b),
+            menuBar = if (ownTop) 0f else top,
+            dock = floor,
             barItems = items,
             windows = seats,
             frontApp = frontApp,
             fullScreen = fullScreen,
             battery = batt?.first, charging = batt?.second ?: false,
             online = online,
-            trayBelow = !hang,
+            trayBelow = true,
         )
         latest = d
         floatOurs(clients, m)
@@ -338,46 +344,111 @@ class HyprProbe(
         )
     }
 
+    /** Hyprland reads a Lua config (0.55 on, all of 0.57, Omarchy 4), and wants its commands in Lua (null: not known yet). */
+    @Volatile private var lua: Boolean? = null
+    private fun isLua(): Boolean = lua ?: (ask("eval return 1")?.trim() == "ok").also { lua = it }
+
+    /**
+     * Where the Floofs window goes, in points on the floofs' screen (left, top, width, height): its own size (as on
+     * the other desktops: 1300 x 900 points, less on a small screen), in the middle between the bar and the floofs'
+     * room (kept clear before the room is there too). Null: no screen yet, or too small for it.
+     */
+    fun windowBox(): FloatArray? {
+        val m = monitor ?: return null
+        val room = (ownRoom().takeIf { it > 0 } ?: 96).toFloat()
+        val rt = m.reserved.getOrElse(1) { 0 }.toFloat(); val rb = m.reserved.getOrElse(3) { 0 }.toFloat()
+        val top = if (roomAtTop && !(ownRoom() > 0 && ownRoomAtTop())) rt + room else rt
+        val bottom = if (roomAtTop) rb else max(rb, room)
+        val w = minOf(1300f, m.w - 100f); val h = minOf(900f, m.h - top - bottom - 40f)
+        if (w < 300f || h < 300f) return null
+        return floatArrayOf(((m.w - w) / 2f).roundToInt().toFloat(), (top + ((m.h - top - bottom) - h) / 2f).roundToInt().toFloat(), w.roundToInt().toFloat(), h.roundToInt().toFloat())
+    }
+
+    /**
+     * A rule (for this session of Hyprland) that floats the Floofs window from the moment it opens, in the middle,
+     * rather than as a tile that then jumps. Asked again after Hyprland reads its settings anew.
+     */
+    fun floatRule() {
+        val ok = if (isLua()) {
+            ask("eval hl.window_rule({ name = \"floofs-window\", match = { class = \"^(Floofs)$\" }, float = true, center = true })")?.trim() == "ok"
+        } else {
+            // Hyprland's own words: 0.53 on, then the older form
+            (ask("keyword windowrule float on, match:class ^(Floofs)$")?.trim() == "ok" &&
+                ask("keyword windowrule center on, match:class ^(Floofs)$")?.trim() == "ok") ||
+                (ask("keyword windowrulev2 float, class:^(Floofs)$")?.trim() == "ok" &&
+                    ask("keyword windowrulev2 center, class:^(Floofs)$")?.trim() == "ok")
+        }
+        Log.w("hyprland: the Floofs window ${if (ok) "floats from the start" else "is floated once it opens"}")
+    }
+
+    /** Windows of ours: until when their size and place are looked at, and how often they were put right. */
+    private val placing = HashMap<String, Long>()
+    private val fixes = HashMap<String, Int>()
+
     /**
      * The Floofs window floats in the middle of the screen at its own size, rather than being squeezed into a tile
-     * (once for each window: put back into a tile by hand, it stays there).
+     * (once for each window: put back into a tile by hand, it stays there). For a few seconds after it opens its size
+     * and place are looked at, and put right (twice at most) if a request of its own came after Hyprland's.
      */
     private fun floatOurs(clients: JSONArray, m: Mon) {
         val pid = ourPid
+        val now = System.currentTimeMillis()
         for (i in 0 until clients.length()) {
             val c = clients.optJSONObject(i) ?: continue
             if (c.optLong("pid", -1L) != pid) continue
             val addr = c.optString("address")
-            if (addr.isBlank() || addr in floated) continue
-            floated += addr
-            if (c.optBoolean("floating")) continue
-            // its own size (as on the other desktops: 1300 x 900 points, less on a small screen), in the middle of the
-            // screen between the bars (a window floated from a tile keeps the tile's size, around the tile's middle)
-            // (the floofs' room along the bottom may not be there yet when the window first opens: kept clear anyway)
-            val top = m.reserved.getOrElse(1) { 0 }.toFloat()
-            val bottom = max(m.reserved.getOrElse(3) { 0 }, ownRoom().takeIf { it > 0 } ?: 96).toFloat()
-            val w = minOf(1300f, m.w - 100f).roundToInt(); val h = minOf(900f, m.h - top - bottom - 40f).roundToInt()
-            val fits = w > 300 && h > 300
-            // Hyprland's own words (0.53/0.54, or a hyprlang config); Hyprland with a Lua config (0.55 on, all of
-            // 0.57, Omarchy 4) wants its Lua form
-            val reply = ask("dispatch setfloating address:$addr")?.trim()
-            if (reply != "ok") {
-                val lua = reply != null && (reply.contains("hl.dispatch") || reply.contains("lua", ignoreCase = true))
-                val win = "window = \"address:$addr\""
-                if (lua && ask("dispatch hl.dsp.window.float({ action = \"enable\", $win })")?.trim()?.startsWith("ok") == true) {
-                    if (fits) ask("dispatch hl.dsp.window.resize({ x = $w, y = $h, $win })")
-                    ask("dispatch hl.dsp.window.center({ $win })")
-                    Log.w("hyprland: the Floofs window floats (Lua)")
-                } else Log.w("hyprland: the Floofs window stays tiled (${reply?.lineSequence()?.firstOrNull()?.take(120)})")
-                continue
+            if (addr.isBlank()) continue
+            if (addr !in floated) {
+                floated += addr
+                placing[addr] = now + 3000L
+                if (!c.optBoolean("floating")) {
+                    if (floatNow(addr)) place(addr, m) else placing.remove(addr)
+                    continue
+                }
             }
-            if (fits) {
-                dispatch("resizewindowpixel exact $w $h,address:$addr")
-                val x = m.x + (m.w - w) / 2f; val y = m.y + top + ((m.h - top - bottom) - h) / 2f
-                dispatch("movewindowpixel exact ${x.roundToInt()} ${max(y, m.y + top).roundToInt()},address:$addr")
-            }
-            Log.w("hyprland: the Floofs window floats")
+            val until = placing[addr] ?: continue
+            if (now > until) { placing.remove(addr); fixes.remove(addr); continue }
+            if (!c.optBoolean("floating")) continue
+            val want = windowBox() ?: continue
+            val at = c.optJSONArray("at") ?: continue; val sz = c.optJSONArray("size") ?: continue
+            val x = at.optDouble(0, 0.0).toFloat() - m.x; val y = at.optDouble(1, 0.0).toFloat() - m.y
+            val w = sz.optDouble(0, 0.0).toFloat(); val h = sz.optDouble(1, 0.0).toFloat()
+            val off = abs(w - want[2]) > 8f || abs(h - want[3]) > 8f || abs(x - want[0]) > 8f || abs(y - want[1]) > 8f
+            val n = fixes[addr] ?: 0
+            if (off && n < 2) { fixes[addr] = n + 1; place(addr, m) }
         }
+    }
+
+    /** Floats window [addr] (Hyprland's own words, or its Lua form): false if Hyprland wouldn't. */
+    private fun floatNow(addr: String): Boolean {
+        if (isLua()) {
+            val ok = ask("dispatch hl.dsp.window.float({ action = \"enable\", window = \"address:$addr\" })")?.trim()?.startsWith("ok") == true
+            Log.w(if (ok) "hyprland: the Floofs window floats (Lua)" else "hyprland: the Floofs window stays tiled (Lua)")
+            return ok
+        }
+        val reply = ask("dispatch setfloating address:$addr")?.trim()
+        if (reply != "ok") {
+            // (a Lua config after all: it says so)
+            if (reply != null && (reply.contains("hl.dispatch") || reply.contains("lua", ignoreCase = true))) { lua = true; return floatNow(addr) }
+            Log.w("hyprland: the Floofs window stays tiled (${reply?.lineSequence()?.firstOrNull()?.take(120)})")
+            return false
+        }
+        Log.w("hyprland: the Floofs window floats")
+        return true
+    }
+
+    /** Window [addr] at [windowBox]'s size and place (a window floated from a tile keeps the tile's size). */
+    private fun place(addr: String, m: Mon) {
+        val b = windowBox() ?: return
+        val w = b[2].roundToInt(); val h = b[3].roundToInt()
+        if (lua == true) {
+            val win = "window = \"address:$addr\""
+            ask("dispatch hl.dsp.window.resize({ x = $w, y = $h, $win })")
+            ask("dispatch hl.dsp.window.center({ $win })")
+            return
+        }
+        dispatch("resizewindowpixel exact $w $h,address:$addr")
+        dispatch("movewindowpixel exact ${(m.x + b[0]).roundToInt()} ${(m.y + b[1]).roundToInt()},address:$addr")
     }
 
     @Volatile private var cursorNow: FloatArray? = null

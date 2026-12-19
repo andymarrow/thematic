@@ -79,8 +79,19 @@ def layers():
     try: extra = json.load(open(os.path.join(ST, 'layers.json')))
     except Exception: pass
     for mo in m:
-        w = round(mo['width'] / mo['scale'])
-        lv = {'0': [], '1': [], '2': [{'address': '0x1', 'x': mo['x'], 'y': mo['y'], 'w': w, 'h': BAR, 'namespace': 'waybar', 'pid': 1}], '3': []}
+        w = round(mo['width'] / mo['scale']); h = round(mo['height'] / mo['scale'])
+        # the floofs' room, where sway puts it (sway's IPC doesn't list layers: worked out from the room the
+        # layers keep). sway makes room for layers over the windows first, the bar (a lower layer) after: a room
+        # along the top is at the very edge, with swaybar under it
+        rt, rb = mo['reserved'][1], mo['reserved'][3]
+        bar_y = 0
+        own = []
+        if rt > BAR + 4:
+            own.append({'address': '0x3', 'x': mo['x'], 'y': mo['y'], 'w': w, 'h': rt - BAR, 'namespace': 'floofs-room', 'pid': 3})
+            bar_y = rt - BAR
+        if rb > 0:
+            own.append({'address': '0x4', 'x': mo['x'], 'y': mo['y'] + h - rb, 'w': w, 'h': rb, 'namespace': 'floofs-room', 'pid': 3})
+        lv = {'0': [], '1': [], '2': [{'address': '0x1', 'x': mo['x'], 'y': mo['y'] + bar_y, 'w': w, 'h': BAR, 'namespace': 'waybar', 'pid': 1}] + own, '3': []}
         for e in extra:
             lv[str(e.get('level', 2))].append({'address': '0x2', 'x': e['x'], 'y': e['y'], 'w': e['w'], 'h': e['h'], 'namespace': e['namespace'], 'pid': 2})
         out[mo['name']] = {'levels': lv}
@@ -129,9 +140,29 @@ def dispatch(args):
         if p[0] == 'exact': sway(sel + ' resize set %s %s' % (p[1], p[2]))
     return 'ok'
 
+def rule(cls, effect):
+    # a window rule, as sway's for_window (Floofs' window is an X one: its class)
+    what = {'float': 'floating enable', 'center': 'move position center'}.get(effect)
+    if what: sway('for_window [class="%s"] %s' % (cls, what))
+
 def answer(cmd):
     cmd = cmd.strip()
     LOG.write('ask %s\n' % cmd)
+    if cmd.startswith('keyword '):
+        # hyprlang Hyprland only: "keyword windowrule float on, match:class ^(Floofs)$"
+        if LUA: return 'unknown request'
+        import re
+        m = re.match(r'keyword windowrule (\w+) on, match:class (.+)$', cmd)
+        if m: rule(m.group(2), m.group(1)); return 'ok'
+        return 'ok'
+    if cmd.startswith('eval '):
+        if not LUA: return 'eval is only supported with the lua config manager'
+        import re
+        m = re.search(r'class = "([^"]+)"', cmd)
+        if 'hl.window_rule' in cmd and m:
+            for e in ('float', 'center'):
+                if ('%s = true' % e) in cmd: rule(m.group(1), e)
+        return 'ok'
     if cmd.startswith('j/'):
         what = cmd[2:]
         if what == 'monitors': return json.dumps(mons())

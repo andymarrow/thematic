@@ -99,6 +99,8 @@ fun main(args: Array<String>) {
     if (isLinux && Hypr.on) {
         val screen = runCatching { Floofs.hyprProbe.read(Floofs.display); Floofs.hyprProbe.monitor?.name }.getOrNull()
         Log.w("hyprland: on screen ${screen ?: "?"}")
+        // the Floofs window opens floating in the middle, not as a tile first
+        runCatching { Floofs.hyprProbe.floatRule() }
         WlStage.start(screen)
     }
     Floofs.start()
@@ -146,6 +148,7 @@ object Floofs {
 
     private var roomAt = 0L
     private var roomAgainAt = 0L
+    private var roomAgain = 0
     private val roomSize = HyprRoom()
 
     /**
@@ -159,10 +162,11 @@ object Floofs {
         roomAt = now
         val k = hyprProbe.latest?.scale ?: return
         val want = roomSize.want(life, k).takeIf { it >= 0 } ?: return
-        // a bar along the bottom opened after the room and went to the edge, under it: the room is made anew
-        val again = want > 0 && hyprProbe.roomUnderBar && now - roomAgainAt > 30_000L
-        if (again) { roomAgainAt = now; Log.w("hyprland: the floofs' room is under the bar along the bottom: made again") }
-        WlStage.askRoom(want, again)
+        // a bar opened after the room and went to the edge, with the room between it and the windows: the room is made
+        // anew (twice at most: should Hyprland keep it there, it stays, and the floofs stand by the bar)
+        val again = want > 0 && hyprProbe.roomMisplaced && roomAgain < 2 && now - roomAgainAt > 5_000L
+        if (again) { roomAgain++; roomAgainAt = now; Log.w("hyprland: the floofs' room is between the bar and the edge: made again") }
+        WlStage.askRoom(want, hyprProbe.roomAtTop, again)
     }
     /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
     private val deskWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -385,7 +389,7 @@ object Floofs {
         }
         if (wl) {
             WlStage.render(life.engine, life.world.width, life.world.height, ox, oy, hyprProbe.latest?.scale ?: 1f,
-                hyprProbe.popups, hyprProbe.barCut, hyprProbe.monitor?.name)
+                hyprProbe.popups, hyprProbe.barCut, hyprProbe.monitor?.name, hyprProbe.cutAll, hyprProbe.fxCut)
             if (WlStage.holding) return minOf(wait, 1f / 60f)
             // the layer isn't on screen (locked, the screen asleep): a few looks a second are plenty
             if (WlStage.asleep || !WlStage.on) return maxOf(wait, 0.25f)
@@ -409,7 +413,11 @@ object Floofs {
         if (wl) {
             WlStage.onPress = { wake.trySend(Unit) }
             WlStage.onChange = { hyprProbe.poke(); deskWake.trySend(Unit) }
-            Hypr.onEvent = { e, _ -> if (hyprProbe.matters(e)) { hyprProbe.poke(); deskWake.trySend(Unit) } }
+            Hypr.onEvent = { e, _ ->
+                if (hyprProbe.matters(e)) { hyprProbe.poke(); deskWake.trySend(Unit) }
+                // Hyprland read its settings again: the rule that floats the Floofs window went with them
+                if (e.startsWith("configreloaded")) scope.launch(Dispatchers.IO) { hyprProbe.floatRule() }
+            }
             // where the cursor is, for the floofs who chase it: a few times a second, fewer when nobody's about
             hyprProbe.watchCursor { if (WlStage.asleep) 1000L else if (MacScreen.sinceInput() > 60.0) 500L else 120L }
             Hypr.listen()
@@ -533,10 +541,14 @@ private fun AppWindow(onClose: () -> Unit) {
     val d = Floofs.display
     // Linux: Java counts in whole steps of the desktop's scale; the window is as big as the scale asks
     val z = remember { if (isLinux) linuxZoom(d.scale) else 1f }
-    val w = minOf(1300f * z, d.box.w - 100f)
-    val h = minOf(900f * z, d.box.h - d.top - d.bottom - 40f)
+    // Hyprland: the size and place it's given there (between the bar and the floofs' room; Java's own idea of the
+    // screen knows neither), so the two never race
+    val hb = remember { if (Floofs.wl) Floofs.hyprProbe.windowBox() else null }
+    val w = hb?.let { it[2] * z } ?: minOf(1300f * z, d.box.w - 100f)
+    val h = hb?.let { it[3] * z } ?: minOf(900f * z, d.box.h - d.top - d.bottom - 40f)
     val state = rememberWindowState(
-        position = WindowPosition((d.box.l + (d.box.w - w) / 2f).dp, (d.box.t + d.top + (d.box.h - d.top - d.bottom - h) / 2f).dp),
+        position = if (hb != null) WindowPosition((d.box.l + hb[0] * z).dp, (d.box.t + hb[1] * z).dp)
+            else WindowPosition((d.box.l + (d.box.w - w) / 2f).dp, (d.box.t + d.top + (d.box.h - d.top - d.bottom - h) / 2f).dp),
         size = DpSize(w.dp, h.dp),
     )
     Window(onCloseRequest = onClose, title = "Floofs", state = state, icon = remember { BitmapPainter(appIcon()) }) {
