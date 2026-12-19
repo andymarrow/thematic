@@ -39,4 +39,9 @@ FLOOFS_CHECK=1 "${app[@]}" > /tmp/app.log 2>&1 &
 for i in $(seq 1 120); do grep -q "floofs out" "$log" 2> /dev/null && break; sleep 1; done
 echo "== after ${i}s:"
 cat "$log" 2> /dev/null | head -20
-grep -q "floofs out" "$log" 2> /dev/null || { echo "== the app said:"; tail -40 /tmp/app.log; exit 1; }
+grep -q "floofs out" "$log" 2> /dev/null || {
+  echo "== the app said:"; tail -40 /tmp/app.log
+  # a crash: Java's own report says which threads were where (the one that crashed first)
+  for f in /tmp/floofs-crash-*.log; do [ -f "$f" ] && { echo "== $f:"; sed -n '1,/^Other Threads:/p' "$f" | head -160; }; done
+  exit 1
+}
