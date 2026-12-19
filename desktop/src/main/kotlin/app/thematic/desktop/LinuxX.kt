@@ -10,6 +10,7 @@ import com.sun.jna.Pointer
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.NativeLongByReference
 import com.sun.jna.ptr.PointerByReference
+import java.io.File
 
 /*
  * The X Window System, the parts Floofs uses on Linux. Every Linux desktop runs X programs: directly on an X11
@@ -110,9 +111,33 @@ internal interface LibC : Library {
 internal object X {
     val lib: Xlib by lazy { Native.load("libX11.so.6", Xlib::class.java) }
     val c: LibC by lazy { Native.load("c", LibC::class.java) }
-    val ext: Xext? by lazy { runCatching { Native.load("libXext.so.6", Xext::class.java) }.getOrNull() }
-    val randr: Xrandr? by lazy { runCatching { Native.load("libXrandr.so.2", Xrandr::class.java) }.getOrNull() }
-    val ss: Xss? by lazy { runCatching { Native.load("libXss.so.1", Xss::class.java) }.getOrNull() }
+    val ext: Xext? by lazy { optional("libXext.so.6", Xext::class.java) }
+    val randr: Xrandr? by lazy { optional("libXrandr.so.2", Xrandr::class.java) }
+    val ss: Xss? by lazy { optional("libXss.so.1", Xss::class.java) }
+
+    /**
+     * One of X's extra libraries, loaded from where it is, or null when it isn't on this computer (the screen saver's
+     * is missing from some small installs). Only a file that's there is loaded: an old glibc (2.31, Ubuntu 20.04) can
+     * crash reporting why a library it was asked for couldn't be found.
+     */
+    private fun <T : Library> optional(name: String, type: Class<T>): T? {
+        val path = libDirs().map { File(it, name) }.firstOrNull { it.isFile }
+            ?: return null.also { Log.w("x: no $name here") }
+        return runCatching { Native.load(path.path, type) }.onFailure { Log.w("x: can't load $path: $it") }.getOrNull()
+    }
+
+    /** Where libraries are: what the program was told, what the system lists (ld.so.conf), and the usual folders. */
+    private fun libDirs(): List<String> {
+        val out = LinkedHashSet<String>()
+        System.getenv("LD_LIBRARY_PATH")?.split(':')?.filter { it.startsWith("/") }?.let { out += it }
+        runCatching {
+            val confs = listOf(File("/etc/ld.so.conf")) + (File("/etc/ld.so.conf.d").listFiles { f -> f.name.endsWith(".conf") }?.sortedBy { it.name } ?: emptyList())
+            for (f in confs) if (f.isFile) f.readLines().map { it.substringBefore('#').trim() }.filter { it.startsWith("/") }.forEach { out += it }
+        }
+        out += listOf("/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/lib/aarch64-linux-gnu",
+            "/usr/lib64", "/lib64", "/usr/lib", "/lib", "/usr/local/lib", "/run/current-system/sw/lib")
+        return out.toList()
+    }
 
     // event types
     const val ButtonPress = 4

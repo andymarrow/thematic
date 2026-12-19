@@ -54,6 +54,8 @@ data class Desk(
     val keepOut: List<Box> = emptyList(),
     /** The floor is a strip high up the screen, the windows below it (see [app.thematic.engine.World.floorUp]). */
     val floorUp: Boolean = false,
+    /** The top of the floofs' own room along the bottom (points; 0: none), see [app.thematic.engine.World.roomTop]. */
+    val roomTop: Float = 0f,
 )
 
 /** Turns what the Mac reports into the engine's world: pixels, relative to the display's top-left corner. */
@@ -127,6 +129,7 @@ object DeskMap {
         val dock = d.dockIcons.map { Anchor("dock:${it.id}", AnchorKind.APP_ICON, px(it.box), pkg = it.id, label = it.label) }
         world.trayBelow = d.trayBelow
         world.floorUp = d.floorUp
+        world.roomTop = if (d.roomTop > 0f) (d.roomTop - oy) * k else 0f
         world.footShift = if (d.trayBelow) DeskFeet::shift else null
         if (d.trayBelow) {
             // Windows: the tray is part of the taskbar; its clock, battery and Wi-Fi are seats like the app buttons.
@@ -183,5 +186,5 @@ object DeskMap {
     /** Whether anything the engine plans around changed (not just the windows). */
     fun sameLayout(a: Desk?, b: Desk): Boolean = a != null && a.screen == b.screen && a.scale == b.scale &&
         a.menuBar == b.menuBar && a.dock == b.dock && a.dockIcons == b.dockIcons && a.barItems == b.barItems && a.keepOut == b.keepOut &&
-        a.notch == b.notch && a.fullScreen == b.fullScreen && a.trayBelow == b.trayBelow && a.floorUp == b.floorUp
+        a.notch == b.notch && a.fullScreen == b.fullScreen && a.trayBelow == b.trayBelow && a.floorUp == b.floorUp && a.roomTop == b.roomTop
 }

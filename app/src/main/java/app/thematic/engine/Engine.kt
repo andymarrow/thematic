@@ -1396,7 +1396,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             val e = t * t * (3f - 2f * t)
             p.x = p.jx0 + (p.jx1 - p.jx0) * e
             // a floor high up the screen (a desktop's strip under its bar): small hops, ears clear of the bar
-            val jh = if (world.floorUp) min(p.jH, max(4f * dp, min(p.jy0, p.jy1) - world.ceilY() - bodyH(p) * 1.8f)) else p.jH
+            val jh = world.capY()?.let { cap -> min(p.jH, max(4f * dp, min(p.jy0, p.jy1) - cap - bodyH(p) * 1.8f)) } ?: p.jH
             p.y = p.jy0 + (p.jy1 - p.jy0) * t - 4f * jh * t * (1f - t)
         }
         p.spin = p.jumpSpin * t * 360f
@@ -2627,7 +2627,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val crouch = if (u < 0.3f) sin(u / 0.3f * PI.toFloat()) else 0f
                 val jump = if (u in 0.3f..0.9f) sin((u - 0.3f) / 0.6f * PI.toFloat()) else 0f
                 // (under a bar, on a floor high up the screen: a small hop, ears clear of the bar)
-                val hop = if (world.floorUp) 0.06f else 0.42f
+                val hop = if (world.capY() != null) 0.06f else 0.42f
                 for (p in listOf(a, b)) { p.squash = 0.18f * crouch - 0.12f * jump; p.meetLift = hop * jump; p.meetLean = 0f }
                 meetMove(a, m.cx - m.gap * (1f - 0.25f * jump)); meetMove(b, m.cx + m.gap * (1f - 0.25f * jump))
                 if (m.step == 0 && u > 0.6f) {
@@ -2700,7 +2700,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                     val tFly = 0.85f
                     val g = 1500f * dp * (s / (30f * dp))
                     m.bvx = (tx - m.bx) / tFly
-                    m.bvy = -g * tFly / 2f * (if (m.goalShot) 0.6f else 1f) * (if (world.floorUp) 0.35f else 1f)
+                    m.bvy = -g * tFly / 2f * (if (m.goalShot) 0.6f else 1f) * (if (world.capY() != null) 0.35f else 1f)
                     m.ball = 1
                     holder.kick(0.5f)
                 }
@@ -4161,7 +4161,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (p.stance == Perch.HANG && p.mode == Mode.PERCH) by = p.y + bs * 1.2f
             if (!world.trayBelow && (p.stance == Perch.NAP || (p.stance == Perch.SIT && p.y < world.statusBarH * 1.6f))) by = world.statusBarH + bs * 1.3f
             // a floor high up the screen, right under a bar: beside the head, not over the bar
-            if (world.floorUp) by = max(by, world.ceilY() + bs * 1.2f)
+            world.capY()?.let { cap -> by = max(by, cap + bs * 1.2f) }
             fx.drawBubble(c, b, bx, by, bs, time)
         }
     }

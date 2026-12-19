@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -247,10 +248,14 @@ private fun FittingRoom(squad: List<Member>, who: String, onWho: (String) -> Uni
             for (m in squad) Chip(m.name, who == m.id) { onWho(m.id) }
         }
         SpacerH(12.dp)
-        MallStage(onStage, trying, Modifier.fillMaxWidth().height(300.dp), big = 130f)
+        // the stage takes what's left, up to 300: in a short window it's the stage that gives, never the button
+        // (its floofs come down a size to fit, see pinRow)
+        Column(Modifier.weight(1f)) {
+            MallStage(onStage, trying, Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 120.dp, max = 300.dp), big = 130f)
+            SpacerH(12.dp)
+            WornChips(who, target)
+        }
         SpacerH(12.dp)
-        WornChips(who, target)
-        Box(Modifier.weight(1f))
         Action(who, target, trying)
     }
 }

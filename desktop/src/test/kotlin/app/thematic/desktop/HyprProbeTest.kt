@@ -310,11 +310,13 @@ class HyprProbeTest {
         val d = p.read(display)
         assertEquals(34f, d.menuBar)
         assertEquals(1, p.popups.size, "the notch itself isn't over anything: ${p.popups.map { it.toList() }}")
-        // the time in the middle; Wi-Fi, Bluetooth and the battery in the right corner, 16 points in from the edge
+        // the time in the notch after Claude's mark (18 wide, 10 apart): 14 right of the middle, whatever its own width;
+        // Wi-Fi, Bluetooth and the battery (if this computer has one) in the right corner, 16 points in from the edge
         val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
-        assertEquals(800f, (clock.l + clock.r) / 2f, 1f)
+        assertEquals(814f, (clock.l + clock.r) / 2f, 0.5f)
         val wifi = d.barItems.first { it.kind == BarItem.WIFI }.box
-        assertEquals(1600f - 16f - 32f - 11f - 10f - 11f - 8f, (wifi.l + wifi.r) / 2f, 1f)
+        val batt = LinuxProbe.battery()?.let { 11f + if (HyprNotch.bolt()) 34.5f else 25f } ?: 0f
+        assertEquals(1600f - 16f - batt - 14f * 0.62f - 11f - 7.5f, (wifi.l + wifi.r) / 2f, 0.5f)
         // open (hovered): the floofs step aside under it, like under a notification
         File(dir, "notch.json").writeText("""{"height": 222}""")
         p.read(display)

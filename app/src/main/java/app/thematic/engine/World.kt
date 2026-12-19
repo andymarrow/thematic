@@ -60,6 +60,11 @@ class World {
      * out and back in at home, rather than snapping up to the floor.
      */
     var floorUp = false
+    /**
+     * The top of the floofs' own room along the bottom of the screen (Hyprland: windows fill the screen above it),
+     * or 0 when they have none: jumps, hops, kicked balls and thought bubbles keep under it, as under the bar.
+     */
+    var roomTop = 0f
     var onHomeScreen = false
     var landscape = false
     var foregroundPkg: String? = null
@@ -79,6 +84,8 @@ class World {
     fun floorY() = height - navBarH - 2f * dp
     /** The underside of the status bar: what characters hang from and shimmy along. */
     fun ceilY() = statusBarH
+    /** How high a jump, a hop, a kicked ball or a bubble may go, when it's kept low (see [floorUp], [roomTop]). */
+    fun capY(): Float? = if (floorUp) ceilY() else roomTop.takeIf { it > 0f }
     fun clockSide(): Int { // -1 clock is on the left, 1 on the right, 0 centre
         val c = status(AnchorKind.CLOCK) ?: return -1
         val cx = c.rect.centerX() / width

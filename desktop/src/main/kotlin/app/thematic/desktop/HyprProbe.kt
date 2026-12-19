@@ -82,6 +82,8 @@ class HyprProbe(
     private var optAt = 0L
     private var battAt = 0L
     private var batt: Pair<Int, Boolean>? = null
+    private var notchBolt = false
+    private var cornersWere = 0
     private var netAt = 0L
     private var online = true
     @Volatile private var stale = true
@@ -167,6 +169,7 @@ class HyprProbe(
         var dockBelow = false
         var notchBar = false
         var notchY = 0f
+        var notchH = 0f
         val over = ArrayList<IntArray>()
         for (level in listOf("1", "2", "3")) {
             val a = mine?.optJSONArray(level) ?: continue
@@ -178,7 +181,7 @@ class HyprProbe(
                 val w = l.optDouble("w", 0.0).toFloat(); val h = l.optDouble("h", 0.0).toFloat()
                 if (w < 4f || h < 4f) continue
                 // the Notch plugin's bar (as tall as the open notch while it's open: its own files say the rest)
-                if (ns == HyprNotch.NAMESPACE) { if (y + h > 2f) { notchBar = true; notchY = y }; continue }
+                if (ns == HyprNotch.NAMESPACE) { if (y + h > 2f) { notchBar = true; notchY = y; notchH = y + h }; continue }
                 // a dock (Omarchy 4's) keeps no room of its own and reaches high above its icons for its menus: not
                 // something open over the floofs. Along the bottom, the bottom edge is its own (pushing the pointer
                 // there brings it back): the floofs' room goes along the top, under the bar, instead. (Not a layer
@@ -213,12 +216,19 @@ class HyprProbe(
         // the top that is taken off; along the bottom the bar's outline is used.)
         val rt = m.reserved.getOrElse(1) { 0 } - (if (ownTop) own else 0) - (if (ownTop) roomMargin else 0); val rb = m.reserved.getOrElse(3) { 0 }
         if (rt in 8..(m.h * 0.15f).toInt() && topEdge == 0f) top = rt.toFloat()
+        var shows: HyprNotch.Shows? = null
         if (notchBar) {
             // the Notch: its closed height (it keeps none in its "full screen" mode), and the notch while open (or
-            // showing a toast) is over whatever's under it, like a notification
+            // showing a toast) is over whatever's under it, like a notification; so is a corner while it's open
             notch.refresh(now)
             top = max(top, notch.height); barH = notch.height
-            notch.open(m.w)?.let { b -> over += intArrayOf((b[0] * k).toInt(), (b[1] * k).toInt(), (b[2] * k).roundToInt() + 1, (b[3] * k).roundToInt() + 1) }
+            val names = (0 until (mons?.length() ?: 0)).mapNotNull { mons?.optJSONObject(it)?.optString("name") }
+            val sh = HyprNotch.Shows(batt != null, batt != null && notchBolt, notch.cornersOn(m.name, names)) { wsDots(m) }
+            shows = sh
+            val corners = notch.cornersOpen(m.w, notchH, lastCursor(), sh, now)
+            if (corners.size != cornersWere) { cornersWere = corners.size; Log.w("notch: ${corners.size} corner(s) open (pointer ${lastCursor()?.toList()}, layer $notchH)") }
+            val boxes = listOfNotNull(notch.open(m.w)) + corners
+            for (b in boxes) over += intArrayOf((b[0] * k).toInt(), (b[1] * k).toInt(), (b[2] * k).roundToInt() + 1, (b[3] * k).roundToInt() + 1)
         }
         if (!roomOn && rb in 8..(m.h * 0.15f).toInt()) bottom = Box(0f, m.h - rb, m.w, m.h)
         popups = over
@@ -294,7 +304,14 @@ class HyprProbe(
         lastFloating = floats
         floating = floats.isNotEmpty()
 
-        if (now - battAt > 20_000) { battAt = now; batt = LinuxProbe.battery() }
+        // (more often while the battery runs low under the Notch: it opens a corner as it crosses 15% and 5%)
+        val lowNow = notchBar && batt?.let { it.first <= 17 && !notchBolt } == true
+        if (now - battAt > (if (lowNow) 3_000 else 20_000)) {
+            battAt = now; batt = LinuxProbe.battery()
+            // (the Notch shows the bolt as UPower says: charging, or full on the charger)
+            notchBolt = batt != null && HyprNotch.bolt()
+            notch.battery(batt?.first, notchBolt, now)
+        }
         if (now - netAt > 5_000) { netAt = now; online = LinuxProbe.online() }
         if (bar == null || now - barAt > 30_000) { barAt = now; bar = BarLayout.read() }
 
@@ -308,6 +325,7 @@ class HyprProbe(
         origin = intArrayOf((left * k).roundToInt(), 0)
         barCut = if (top > 0f) (top * k).roundToInt() else 0
         val floor: Box
+        var roomTop = 0f
         if (upTop) {
             val t0 = roomBox?.takeIf { ownTop }?.t ?: top
             val b0 = roomBox?.takeIf { ownTop }?.b ?: (t0 + (own.takeIf { it > 0 } ?: 96))
@@ -317,14 +335,15 @@ class HyprProbe(
             // (the room's floor only when it's along the bottom: one still along the top, about to move down, isn't)
             val f = (roomBox?.takeIf { !ownTop }?.b ?: bot?.t ?: m.h).coerceAtMost(m.h - 1f)
             floor = Box(screen.l, f, screen.r, max(f + 1f, bot?.b ?: m.h))
-            fxCut = if (roomOn && !ownTop) ((roomBox?.t ?: (f - own)) * k).roundToInt() else 0; fxFloor = 0
+            if (roomOn && !ownTop) roomTop = roomBox?.t ?: (f - own)
+            fxCut = (roomTop * k).roundToInt(); fxFloor = 0
         }
         // the clock, battery and Wi-Fi floofs on the floor, below where those are on the bar
         val items = ArrayList<MenuItem>()
         val lay = bar ?: BarLayout.DEFAULT
         // (the bar's own height: the room Hyprland keeps for it, not a taller see-through backdrop of its)
         val ih = if (rt in 8..(m.h * 0.15f).toInt() && topEdge == 0f) rt.toFloat() else if (barH > 0f) barH else if (top > 0f) top else bot?.h ?: 26f
-        fun placeOf(item: BarItem): FloatArray? = if (notchBar) notch.place(item, m.w) else lay.place(item, floor.l, floor.r, ih)
+        fun placeOf(item: BarItem): FloatArray? = shows?.let { notch.place(item, m.w, it) } ?: if (notchBar) null else lay.place(item, floor.l, floor.r, ih)
         placeOf(BarItem.CLOCK)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], floor.t, it[1], floor.b)) }
         placeOf(BarItem.WIFI)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], floor.t, it[1], floor.b)) }
         if (batt != null) placeOf(BarItem.BATTERY)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], floor.t, it[1], floor.b)) }
@@ -340,11 +359,35 @@ class HyprProbe(
             online = online,
             trayBelow = true,
             floorUp = upTop,
+            roomTop = roomTop,
         )
         latest = d
         floatOurs(clients, m)
         return d
     }
+
+    /**
+     * How many workspace dots the Notch shows on [m] (its own rule): the first five of the screen's block of ten,
+     * any other of the block that exists, and the screen's visitors from other blocks.
+     */
+    private fun wsDots(m: Mon): Int {
+        val now = System.currentTimeMillis()
+        if (now - dotsAt < 3_000L) return dots
+        dotsAt = now
+        val all = array("workspaces") ?: return dots
+        val block = if (m.ws > 0) (m.ws - 1) / 10 else 0
+        val ids = HashSet((1..5).map { block * 10 + it })
+        for (i in 0 until all.length()) {
+            val w = all.optJSONObject(i) ?: continue
+            val id = w.optInt("id", 0)
+            if (id <= 0) continue
+            if ((id - 1) / 10 == block || w.optString("monitor") == m.name) ids += id
+        }
+        dots = ids.size
+        return dots
+    }
+    private var dots = 5
+    private var dotsAt = 0L
 
     /** [base] with the window in use now as Hyprland has it this moment (null: no answer, or it isn't in [base]). */
     private fun withActive(base: JSONArray): JSONArray? {

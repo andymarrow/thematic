@@ -86,9 +86,18 @@ pill in each top corner, and restyles the dock and notifications. Read from its 
   "full screen" mode. Floofs take that height as the bar's, whatever the layer's own height is just then.
 - The time, Wi-Fi and battery floofs sit right under those items: where each one is (left corner, notch, right
   corner, and in which order) comes from the plugin's own settings (`~/.local/state/mike-notch/prefs.json`), and the
-  item sizes, spacing and padding from its QML.
+  item sizes, spacing and padding from its QML: Claude's mark (18, always there) before the time, the time at its own
+  width (Adwaita Sans 13 DemiBold, measured when the font is there), Wi-Fi 15, Bluetooth 8.68, the battery 25 (34.5
+  with its bolt while charging or full on the charger, and nothing at all on a computer with no battery), workspace
+  dots 16 + 12 for each other one. Attached, floating (8 in from each side) and unified (22 further in) are each
+  laid out as the plugin does; in its "full screen" mode the corners go and every item is in the notch, left to
+  right; with the corners on one chosen screen, the other screens have them in the notch too. Checked against a
+  pretend notch drawn as the QML lays it out: each floof within a point of its item.
 - While the notch is open or showing a toast (it writes how far down it reaches to `notch.json`), the floofs under
-  it step aside, as under a notification.
+  it step aside, as under a notification. So do the ones under a corner while it's open: on the pointer (Hyprland
+  says where it is), and by itself for six seconds as the battery crosses 15% or 5% unplugged.
+- Not known from outside: an agent waiting on you ("needs you" by the mark moves the time right a little while it
+  waits), music playing and the privacy dots (they come and go in their row).
 - With its dock along the bottom, the floofs' room goes under the bar. Hyprland makes room for layers level by level
   (the overlay last), so the room is made on the overlay level too, after the notch: under it, never pushing it
   down. In its "full screen" mode the room starts below the notch (a top margin), not under it.
