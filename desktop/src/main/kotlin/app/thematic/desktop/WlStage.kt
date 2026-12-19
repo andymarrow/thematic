@@ -92,6 +92,24 @@ object WlStage {
     /** The scale the desktop would like the layer drawn at (0: it didn't say). */
     @Volatile var preferred = 0.0
         private set
+    /**
+     * The floofs' own room: a strip along the bottom of the screen that Hyprland keeps free of windows, the way it keeps
+     * room for the bar. On Hyprland the windows fill the screen as tiles, so anywhere else the floofs would cover
+     * something (a terminal's prompt, a browser's tabs); in their room they cover nothing. A see-through layer of its
+     * own that only asks for the room ("exclusive zone"); the floofs are drawn in the main layer. It is one of the
+     * layers over the windows, as a bar is: Hyprland makes room for those in the order they opened, so a bar along the
+     * bottom that was there first keeps its place at the edge and the floofs' room is just above it.
+     */
+    private var roomSurface: Pointer? = null
+    private var roomLayer: Pointer? = null
+    private var roomViewport: Pointer? = null
+    private var roomBuf: Buf? = null
+    @Volatile private var roomAsked = 0
+    /** How tall the room Hyprland keeps for the floofs is now, in points (0: none yet). */
+    @Volatile var room = 0
+        private set
+    /** Told when the desktop changes the scale it would like the floofs drawn at, or the room (the screen is read again). */
+    @Volatile var onChange: (() -> Unit)? = null
     /** The picture asked to be told about when shown, and when it was handed over (0: none waiting). */
     @Volatile private var frameCb: Pointer? = null
     @Volatile private var frameAskedAt = 0L
@@ -216,7 +234,12 @@ object WlStage {
         Wl.send(l, 0, 0, 0)
         viewport = Wl.make(viewporter!!, 1, Wl.viewport, 1, null, s)
         frac = fracManager?.let { m -> Wl.make(m, 1, Wl.fractional, 1, null, s) }?.also { f ->
-            Wl.listen(f) { op, a -> if (op == 0) preferred = (Wl.int(a, 0).toLong() and 0xffffffffL) / 120.0 }
+            Wl.listen(f) { op, a ->
+                if (op == 0) {
+                    val v = (Wl.int(a, 0).toLong() and 0xffffffffL) / 120.0
+                    if (v != preferred) { preferred = v; onChange?.invoke() }
+                }
+            }
         }
         // nothing takes clicks yet
         region(emptyList())
@@ -226,6 +249,7 @@ object WlStage {
 
     /** Closes the layer (on this thread), the pixels with it. */
     private fun close() {
+        closeRoom()
         Wl.destroy(frac, 0); frac = null
         Wl.destroy(viewport, 0); viewport = null
         Wl.destroy(layer, 7); layer = null
@@ -233,6 +257,73 @@ object WlStage {
         Wl.destroy(surface, 0); surface = null
         synchronized(paint) { for (b in bufs) freeBuf(b, alive = true); bufs.clear(); lastBuf = null }
         configured = false
+    }
+
+    /**
+     * Asks Hyprland for a room [points] tall along the bottom of the floofs' screen (0: none). [again]: made anew, so
+     * Hyprland places it after the layers there now (a bar along the bottom that opened after it). From the app's thread.
+     */
+    fun askRoom(points: Int, again: Boolean = false) {
+        if (!on || (points == roomAsked && !again)) return
+        roomAsked = points
+        post {
+            runCatching { if (again) closeRoom(); roomAsked = points; roomNow(points) }.onFailure { Log.w("wayland: the floofs' room: $it") }
+        }
+    }
+
+    private fun roomNow(points: Int) {
+        if (points <= 0) { closeRoom(); return }
+        val existing = roomLayer
+        if (existing != null) {
+            Wl.send(existing, 0, 0, points); Wl.send(existing, 2, points)
+            Wl.send(roomSurface!!, 6)
+            return
+        }
+        val out = outs.firstOrNull { it.name != null && it.name == onScreen }
+        val s = Wl.make(compositor!!, 0, Wl.core("wl_surface")!!, compositorV, null) ?: return
+        roomSurface = s
+        val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, 2 /* top, with the bars */, "$NAMESPACE-room") ?: return
+        roomLayer = l
+        roomViewport = Wl.make(viewporter!!, 1, Wl.viewport, 1, null, s)
+        // (a single see-through pixel, stretched over the room: nothing to see, nothing to click)
+        roomBuf = roomBuf ?: newBuf(1, 1)
+        Wl.listen(l) { op, a ->
+            when (op) {
+                0 -> {
+                    val w = Wl.int(a, 1); val h = Wl.int(a, 2)
+                    Wl.send(l, 6, Wl.int(a, 0))
+                    if (w > 0 && h > 0) {
+                        roomViewport?.let { v -> Wl.send(v, 2, w, h) }
+                        roomBuf?.let { b ->
+                            Wl.send(s, 1, b.proxy, 0, 0)
+                            if (compositorV >= 4) Wl.send(s, 9, 0, 0, 1, 1) else Wl.send(s, 2, 0, 0, w, h)
+                        }
+                        if (room != h) { room = h; onChange?.invoke() }
+                    }
+                    Wl.send(s, 6)
+                }
+                1 -> closeRoom()
+            }
+        }
+        // along the bottom, the whole width: windows are kept out of it
+        Wl.send(l, 1, 14 /* bottom, left, right */)
+        Wl.send(l, 0, 0, points)
+        Wl.send(l, 2, points)
+        Wl.send(l, 4, 0)
+        val r = Wl.make(compositor!!, 1, Wl.core("wl_region")!!, compositorV, null)
+        if (r != null) { Wl.send(s, 5, r); Wl.destroy(r, 0) }
+        Wl.send(s, 6)
+        Log.w("hyprland: the floofs' room along the bottom, $points points")
+    }
+
+    private fun closeRoom() {
+        Wl.destroy(roomViewport, 0); roomViewport = null
+        Wl.destroy(roomLayer, 7); roomLayer = null
+        Wl.destroy(roomSurface, 0); roomSurface = null
+        roomBuf?.let { freeBuf(it, alive = true) }; roomBuf = null
+        val had = room > 0
+        room = 0; roomAsked = 0
+        if (had) onChange?.invoke()
     }
 
     private fun seatCaps(caps: Int) {
@@ -309,13 +400,15 @@ object WlStage {
     private fun cleanUp() {
         synchronized(paint) {
             for (b in bufs) freeBuf(b, alive = false); bufs.clear(); lastBuf = null
-            gs.clear(); lastRegion = null; shownW = 0; shownH = 0
+            clearGroups(); lastRegion = null; shownW = 0; shownH = 0
         }
         tasks.clear()
         d?.let { runCatching { Wl.lib!!.wl_display_disconnect(it) } }
         d = null; registry = null; compositor = null; shm = null; layerShell = null; viewporter = null; fracManager = null
         cursorManager = null; seat = null; pointerDev = null; cursorDev = null; surface = null; layer = null; viewport = null
         frac = null; frameCb = null; configured = false; closed = false; ready = false
+        roomSurface = null; roomLayer = null; roomViewport = null; roomBuf?.let { b -> runCatching { b.surf.close() }; Wl.c!!.munmap(b.mem, b.bytes) }
+        roomBuf = null; roomAsked = 0; room = 0
         outs.clear()
         Wl.forgetAll()
         for (i in 0..1) { if (wakeFds[i] >= 0) Wl.c!!.close(wakeFds[i]); wakeFds[i] = -1 }
@@ -396,6 +489,10 @@ object WlStage {
         var paintedAt = 0L
         var overKey = 0
         var clicks: List<IntArray> = emptyList()
+        /** Its own picture, kept until it's drawn again (room for [sw] x [sh] pixels). */
+        var surf: Surface? = null
+        var sw = 0
+        var sh = 0
     }
     private val gs = HashMap<Int, G>()
     private var lastRegion: List<IntArray>? = null
@@ -409,6 +506,7 @@ object WlStage {
     private var saidAsleep = false
     /** The next picture is handed over as wholly new (new pixels: nothing of the last one carries over). */
     private var damageAll = false
+    private var scaleWaitSince = 0L
     /** When the click area was last handed over, and a newer one waiting its turn. */
     private var regionAt = 0L
     private var pendingRegion: List<IntArray>? = null
@@ -424,7 +522,7 @@ object WlStage {
         if (closed || (screen != null && screen != onScreen && outs.any { it.name == screen })) {
             // its screen went away, or the floofs moved to another: the layer opens again there
             onThread { close(); open(screen); var n = 0; while (!configured && !closed && n++ < 20) Wl.lib!!.wl_display_roundtrip(d!!) }
-            gs.clear(); lastRegion = null; shownW = 0; shownH = 0
+            clearGroups(); lastRegion = null; shownW = 0; shownH = 0
             return
         }
         if (!configured || cfgW <= 0 || cfgH <= 0) return
@@ -436,6 +534,14 @@ object WlStage {
             if (waiting && !saidAsleep) { saidAsleep = true; Log.w("floofs' layer: not on screen just now (nothing painted until it is)") }
         }
         if (waiting) return
+        // the desktop asks for another scale than the screen was read at (it just changed): nothing is painted at
+        // the old size while the screen is read again (a moment; never longer than a second and a half)
+        val pref = preferred
+        if (pref > 0.0 && abs(pref - k) > 0.01) {
+            val now = System.nanoTime()
+            if (scaleWaitSince == 0L) scaleWaitSince = now
+            if (now - scaleWaitSince < 1_500_000_000L) return
+        } else scaleWaitSince = 0L
         synchronized(paint) { if (on) paintNow(engine, w, h, originX, originY, k, popups, barCut) }
     }
 
@@ -451,7 +557,7 @@ object WlStage {
             if (old.isNotEmpty()) post { synchronized(paint) { for (b in old) freeBuf(b, alive = true) } }
             newBuf(bw, bh)?.let { bufs += it } ?: return
             shownW = bw; shownH = bh
-            gs.clear(); lastRegion = null
+            clearGroups(); lastRegion = null
             damageAll = true
             Log.w("floofs' layer drawn at ${bw}x$bh pixels (${"%.2f".format(k)}x)")
         }
@@ -470,11 +576,12 @@ object WlStage {
         val groups = WinStage.group(parts)
         val now = System.nanoTime()
 
-        // where each group is now
+        // where each group is now (a group of floofs by its first floof; one of only sparkles or notes by its place)
         class Now(val g: WinStage.Group, val r: IntArray, val overKey: Int)
         val cur = HashMap<Int, Now>()
         for (g in groups) {
-            val key = g.parts.filter { it.pet >= 0 }.minOfOrNull { it.pet } ?: (1000 + g.parts.first().order + cur.size)
+            val key = g.parts.filter { it.pet >= 0 }.minOfOrNull { it.pet }
+                ?: (100_000 + ((g.l + g.r) / 2f / 64f).toInt() * 1000 + ((g.t + g.b) / 2f / 64f).toInt())
             val r = intArrayOf(
                 (floor(g.l - 4f).toInt() + originX).coerceIn(0, bw), (floor(g.t - 4f).toInt() + originY).coerceIn(0, bh),
                 (ceil(g.r + 4f).toInt() + originX).coerceIn(0, bw), (ceil(g.b + 4f).toInt() + originY).coerceIn(0, bh),
@@ -485,10 +592,12 @@ object WlStage {
             val over = popups.filter { p -> overlaps(p, r) }
             // wholly under something open over the screen: not drawn at all
             if (over.any { p -> p[0] <= r[0] && p[1] <= r[1] && p[2] >= r[2] && p[3] >= r[3] }) continue
+            if (key in cur) continue
             cur[key] = Now(g, r, over.fold(over.size) { a, p -> a * 31 + p.contentHashCode() })
         }
 
-        // what has to be painted again
+        // which groups are drawn again (each into a picture of its own, kept until it's drawn again): the rest are
+        // put back from their kept pictures wherever something next to them changed, never drawn again for it
         val dirty = ArrayList<IntArray>()
         val redraw = HashSet<Int>()
         for ((key, n) in cur) {
@@ -500,7 +609,7 @@ object WlStage {
                 LinuxStage.asleep(engine, n.g) -> LinuxStage.SLEEP_NS
                 else -> LinuxStage.CALM_NS
             }
-            val still = last != null && st.overKey == n.overKey && now - st.paintedAt < gap &&
+            val still = last != null && st.surf != null && st.overKey == n.overKey && now - st.paintedAt < gap &&
                 (gap == LinuxStage.PACE_NS || (abs(last[0] - n.r[0]) <= LinuxStage.DRIFT && abs(last[1] - n.r[1]) <= LinuxStage.DRIFT &&
                     n.r[0] >= last[0] - 1 && n.r[1] >= last[1] - 1 && n.r[2] <= last[2] + 1 && n.r[3] <= last[3] + 1))
             if (still) continue
@@ -510,26 +619,35 @@ object WlStage {
         }
         val gone = gs.keys.filter { it !in cur }
         for (key in gone) gs[key]?.rect?.let { dirty += it }
-        if (dirty.isEmpty()) {
-            pendingRegion?.let { pr ->
-                if (System.currentTimeMillis() - regionAt >= 100L) {
-                    pendingRegion = null; lastRegion = pr; regions++; regionAt = System.currentTimeMillis()
-                    post { val sf = surface ?: return@post; if (on) { region(pr); Wl.send(sf, 6) } }
-                }
-            }
-            return
-        }
-        // a group touched by a change is painted again whole (half of one an older picture would show a seam)
-        var grew = true
-        while (grew) {
-            grew = false
-            for ((key, n) in cur) if (key !in redraw && dirty.any { overlaps(it, n.r) }) { redraw += key; dirty += n.r; grew = true }
-        }
+        if (dirty.isEmpty()) { flushRegion(); return }
+
         // a buffer the desktop is done with (a second one only when the first is still out)
         val b = bufs.firstOrNull { !it.busy } ?: (if (bufs.size < 2) newBuf(bw, bh)?.also { nb ->
             nb.stale += intArrayOf(0, 0, bw, bh); bufs += nb
         } else null) ?: return
-        // overlapping pieces joined into one (each floof is then drawn once, not once for every piece it's in)
+
+        // the groups that changed, each drawn into its own picture
+        for (key in redraw) {
+            val n = cur[key] ?: continue
+            val st = gs.getOrPut(key) { G() }
+            val w = n.r[2] - n.r[0]; val h = n.r[3] - n.r[1]
+            if (st.surf == null || st.sw < w || st.sh < h) {
+                st.surf?.close()
+                st.sw = ((w + 31) / 32) * 32; st.sh = ((h + 31) / 32) * 32
+                st.surf = Surface.makeRasterN32Premul(st.sw, st.sh)
+            }
+            val gc = st.surf!!.canvas
+            gc.clear(0)
+            gc.save()
+            gc.clipRect(Rect.makeWH(w.toFloat(), h.toFloat()))
+            gc.translate((originX - n.r[0]).toFloat(), (originY - n.r[1]).toFloat())
+            for (p in n.g.parts.sortedWith(compareBy({ it.order }, { it.pet }))) gc.drawPicture(p.pic)
+            gc.restore()
+            st.rect = n.r; st.paintedAt = now; st.overKey = n.overKey
+        }
+        for (key in gone) gs.remove(key)?.surf?.close()
+
+        // overlapping pieces joined into one
         val pieces = merge(dirty)
 
         // catch up: what changed since these pixels were last handed over is copied from the last picture
@@ -539,17 +657,19 @@ object WlStage {
         } else if (from == null && b.stale.isNotEmpty()) b.surf.canvas.clear(0)
         b.stale.clear()
 
-        // paint
+        // put the pieces together from the groups' pictures
         val c = b.surf.canvas
         for (r in pieces) {
             c.save()
             c.clipRect(Rect.makeLTRB(r[0].toFloat(), r[1].toFloat(), r[2].toFloat(), r[3].toFloat()))
             c.clear(0)
-            for (n in cur.values) if (overlaps(n.r, r)) {
+            for ((key, _) in cur) {
+                val st = gs[key] ?: continue
+                val gr = st.rect ?: continue
+                if (!overlaps(gr, r)) continue
                 c.save()
-                c.clipRect(Rect.makeLTRB(n.r[0].toFloat(), n.r[1].toFloat(), n.r[2].toFloat(), n.r[3].toFloat()))
-                c.translate(originX.toFloat(), originY.toFloat())
-                for (p in n.g.parts.sortedWith(compareBy({ it.order }, { it.pet }))) c.drawPicture(p.pic)
+                c.clipRect(Rect.makeLTRB(gr[0].toFloat(), gr[1].toFloat(), gr[2].toFloat(), gr[3].toFloat()))
+                st.surf?.draw(c, gr[0], gr[1], null)
                 c.restore()
             }
             // under a notification or a launcher: see-through (and not clicked either)
@@ -562,22 +682,20 @@ object WlStage {
             c.restore()
         }
         b.surf.flushAndSubmit()
-        for (key in gone) gs.remove(key)
 
         // what takes clicks: the floofs themselves, as painted (a bubble or a sparkle lets clicks through)
         for (key in redraw) {
             val n = cur[key] ?: continue
-            val st = gs.getOrPut(key) { G() }
-            st.rect = n.r; st.paintedAt = now; st.overKey = n.overKey
-            st.clicks = clicksOf(b, n.g, originX, originY, k, n.r)
+            gs[key]?.clicks = clicksOf(b, n.g, originX, originY, k, n.r)
         }
+        // (handed over only when it really changed, at most ten times a second unless a floof is held: a walking
+        // floof's outline is a tenth of a second behind it at most)
         val all = gs.values.flatMap { it.clicks }
-        // (handed over only when it really changed, and at most ten times a second unless a floof is held or a
-        // floof came or went: a walking floof's outline is a moment behind it at most)
-        var newRegion = if (same(all, lastRegion)) null else all
         val nowMs = System.currentTimeMillis()
-        if (newRegion != null && hold == null && gone.isEmpty() && redraw.all { gs[it]?.clicks?.isNotEmpty() == true } &&
-            nowMs - regionAt < 100L && (lastRegion?.isNotEmpty() == true)) { pendingRegion = newRegion; newRegion = null }
+        var newRegion: List<IntArray>? = null
+        if (same(all, lastRegion)) pendingRegion = null
+        else if (hold != null || nowMs - regionAt >= 100L) newRegion = all
+        else pendingRegion = all
         if (newRegion != null) { lastRegion = newRegion; regions++; regionAt = nowMs; pendingRegion = null }
 
         for (o in bufs) if (o !== b) { o.stale += pieces; if (o.stale.size > 64) { o.stale.clear(); o.stale += intArrayOf(0, 0, bw, bh) } }
@@ -586,22 +704,36 @@ object WlStage {
         val damage = if (damageAll) listOf(intArrayOf(0, 0, bw, bh)) else pieces
         damageAll = false
         post {
-            val s = surface ?: return@post
+            val sf = surface ?: return@post
             if (!on) return@post
-            Wl.send(s, 1, b.proxy, 0, 0)
+            Wl.send(sf, 1, b.proxy, 0, 0)
             for (r in damage) {
-                if (compositorV >= 4) Wl.send(s, 9, r[0], r[1], r[2] - r[0], r[3] - r[1])
-                else Wl.send(s, 2, floor(r[0] / k).toInt(), floor(r[1] / k).toInt(), ceil((r[2] - r[0]) / k).toInt() + 1, ceil((r[3] - r[1]) / k).toInt() + 1)
+                if (compositorV >= 4) Wl.send(sf, 9, r[0], r[1], r[2] - r[0], r[3] - r[1])
+                else Wl.send(sf, 2, floor(r[0] / k).toInt(), floor(r[1] / k).toInt(), ceil((r[2] - r[0]) / k).toInt() + 1, ceil((r[3] - r[1]) / k).toInt() + 1)
             }
             if (newRegion != null) region(newRegion)
             // to be told when this picture is shown (not at all while the desktop isn't showing the layer)
-            if (frameCb == null) Wl.make(s, 3, Wl.core("wl_callback")!!, 1, null)?.let { cb ->
+            if (frameCb == null) Wl.make(sf, 3, Wl.core("wl_callback")!!, 1, null)?.let { cb ->
                 frameCb = cb; frameAskedAt = System.nanoTime()
                 Wl.listen(cb) { op, _ -> if (op == 0) { frameCb = null; Wl.drop(cb) } }
             }
-            Wl.send(s, 6)
+            Wl.send(sf, 6)
         }
         if (!saidOut && cur.isNotEmpty()) { saidOut = true; Log.w("floofs out in their layer (${cur.size} groups)") }
+    }
+
+    /** Every group's kept picture let go of (a new size, a new layer). */
+    private fun clearGroups() {
+        for (g in gs.values) runCatching { g.surf?.close() }
+        gs.clear()
+    }
+
+    /** A click area that waited its turn goes out once its turn comes, even if nothing else changed. */
+    private fun flushRegion() {
+        val pr = pendingRegion ?: return
+        if (System.currentTimeMillis() - regionAt < 100L) return
+        pendingRegion = null; lastRegion = pr; regions++; regionAt = System.currentTimeMillis()
+        post { val sf = surface ?: return@post; if (on) { region(pr); Wl.send(sf, 6) } }
     }
 
     /** Copies one rectangle of pixels from one buffer to another (a row at a time). */
@@ -676,8 +808,9 @@ object WlStage {
                         if (prev != null && lx0 <= prev[1]) prev[1] = maxOf(prev[1], lx1) else spans += intArrayOf(lx0, lx1)
                     } else x++
                 }
-                // about the same spans as the band above (within a cell): those rectangles grow down (and a little wider)
-                if (opened.size == spans.size && spans.indices.all { i -> abs(openSpans[i][0] - spans[i][0]) <= CELL && abs(openSpans[i][1] - spans[i][1]) <= CELL }) {
+                // about the same spans as the band above (within two cells): those rectangles grow down (and a little
+                // wider; a floof is round, and a few rectangles a floof are cheaper for the desktop than a staircase)
+                if (opened.size == spans.size && spans.indices.all { i -> abs(openSpans[i][0] - spans[i][0]) <= 2 * CELL && abs(openSpans[i][1] - spans[i][1]) <= 2 * CELL }) {
                     for ((i, o) in opened.withIndex()) { o[3] = ly + CELL; o[0] = minOf(o[0], spans[i][0]); o[2] = maxOf(o[2], spans[i][1]) }
                 } else {
                     opened.clear()

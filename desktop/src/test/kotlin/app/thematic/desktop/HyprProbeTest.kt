@@ -22,17 +22,17 @@ class HyprProbeTest {
           "vrr": false, "disabled": false}]
     """.trimIndent()
 
-    private fun layers(bottomBar: Boolean = false) = """
+    private fun layers(bottomBar: Boolean = false, barY: Int = 974, more2: String = "", more3: String = "") = """
         {"eDP-1": {"levels": {
           "0": [{"address": "0x5a1", "x": 0, "y": 0, "w": 1600, "h": 1000, "namespace": "wallpaper", "pid": 900}],
           "1": [],
-          "2": [${if (bottomBar) """{"address": "0x5a2", "x": 0, "y": 974, "w": 1600, "h": 26, "namespace": "waybar", "pid": 901}"""
+          "2": [${if (bottomBar) """{"address": "0x5a2", "x": 0, "y": $barY, "w": 1600, "h": 26, "namespace": "waybar", "pid": 901}"""
                  else """{"address": "0x5a2", "x": 0, "y": 0, "w": 1600, "h": 26, "namespace": "waybar", "pid": 901}"""},
                 {"address": "0x5a3", "x": 1180, "y": 36, "w": 400, "h": 90, "namespace": "notifications", "pid": 902, "alpha": 1.0},
                 {"address": "0x5a4", "x": 0, "y": 0, "w": 1600, "h": 1000, "namespace": "floofs", "pid": 4242},
                 {"address": "0x5a5", "x": 0, "y": 740, "w": 1600, "h": 260, "namespace": "omarchy-dock", "pid": 903, "alpha": 1.0},
-                {"address": "0x5a6", "x": 600, "y": 300, "w": 400, "h": 300, "namespace": "walker", "pid": 904, "alpha": 0.0}],
-          "3": []}}}
+                {"address": "0x5a6", "x": 600, "y": 300, "w": 400, "h": 300, "namespace": "walker", "pid": 904, "alpha": 0.0}$more2],
+          "3": [$more3]}}}
     """.trimIndent()
 
     private fun client(addr: String, cls: String, x: Int, y: Int, w: Int, h: Int, floating: Boolean = false, ws: Int = 1,
@@ -66,13 +66,13 @@ class HyprProbeTest {
         }
     }
 
-    private fun probe(clients: List<String>, mons: String = monitors(), lay: String = layers(), lua: Boolean = false): Pair<HyprProbe, Asked> {
+    private fun probe(clients: List<String>, mons: String = monitors(), lay: String = layers(), lua: Boolean = false, room: Int = 0): Pair<HyprProbe, Asked> {
         val a = Asked(mutableMapOf(
             "j/monitors" to mons, "j/layers" to lay, "j/clients" to clients.joinToString(",", "[", "]"),
             "j/getoption xwayland:force_zero_scaling" to """{"option": "xwayland:force_zero_scaling", "int": 1, "set": true}""",
             "j/cursorpos" to """{"x": 820, "y": 300}""",
         ), lua)
-        val p = HyprProbe { a.ask(it) }
+        val p = HyprProbe({ a.ask(it) }, { room })
         p.ourPid = 4242
         p.hangGraceMs = 0L; p.dropGraceMs = 0L
         return p to a
@@ -172,9 +172,61 @@ class HyprProbeTest {
         val (p, asked) = probe(tiles + client("0x1005", "Floofs", 802, 515, 788, 475, focus = 4, pid = 4242), lua = true)
         p.read(display)
         assertEquals("setfloating address:0x1005", asked.dispatched.first())
-        assertTrue(asked.dispatched.any { it == "hl.dsp.window.float({ action = \"set\", window = \"address:0x1005\" })" }, "${asked.dispatched}")
-        // (Hyprland puts a newly floating window in the middle by itself there)
-        assertFalse(asked.dispatched.any { it.startsWith("movewindowpixel") })
+        // floated (Lua knows "enable", not "set"), then its own size, in the middle (it would keep the tile's size,
+        // around the tile's middle)
+        assertEquals(listOf(
+            "hl.dsp.window.float({ action = \"enable\", window = \"address:0x1005\" })",
+            "hl.dsp.window.resize({ x = 1300, y = 838, window = \"address:0x1005\" })",
+            "hl.dsp.window.center({ window = \"address:0x1005\" })",
+        ), asked.dispatched.drop(1))
+    }
+
+    // the floofs' own room, 40 points along the bottom, where Hyprland put it
+    private val roomLayer = """, {"address": "0x5b1", "x": 0, "y": 960, "w": 1600, "h": 40, "namespace": "floofs-room", "pid": 4242}"""
+
+    @Test
+    fun theirOwnRoomAlongTheBottom() {
+        // an empty workspace but for a floating window: with a room of their own the floofs never hang from the bar,
+        // even when nothing is under it; they live on the floor, the clock, battery and Wi-Fi ones too
+        val d = probe(listOf(floater), lay = layers(more2 = roomLayer), mons = monitors(reserved = "0, 26, 0, 40"), room = 40).first.read(display)
+        assertTrue(d.trayBelow)
+        assertEquals(26f, d.menuBar)
+        // the room isn't a bar along the bottom: the floor is the screen's edge
+        assertEquals(999f, assertNotNull(d.dock).t)
+        val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
+        assertEquals(999f, clock.t)
+        assertTrue(clock.l < 800f && clock.r > 800f, "clock $clock")
+        // a room asked for but not placed yet: the same
+        val d2 = probe(tiles, mons = monitors(reserved = "0, 26, 0, 40"), room = 40).first.read(display)
+        assertTrue(d2.trayBelow); assertEquals(999f, assertNotNull(d2.dock).t)
+    }
+
+    @Test
+    fun roomOverABarAlongTheBottom() {
+        // the bar was there first: Hyprland keeps it at the edge and puts the room just above it; the floofs stand
+        // on the bar, in their room
+        val above = roomLayer.replace("\"y\": 960", "\"y\": 934")
+        val (p, _) = probe(tiles, lay = layers(bottomBar = true, more2 = above), mons = monitors(reserved = "0, 0, 0, 66"), room = 40)
+        val d = p.read(display)
+        assertEquals(974f, assertNotNull(d.dock).t)
+        assertTrue(d.barItems.any { it.kind == BarItem.CLOCK && it.box.t == 974f })
+        assertFalse(p.roomUnderBar)
+        // the bar opened again after the room (a new look), and Hyprland put the room under it: the room is made anew
+        val (q, _) = probe(tiles, lay = layers(bottomBar = true, barY = 934, more2 = roomLayer), mons = monitors(reserved = "0, 0, 0, 66"), room = 40)
+        val e = q.read(display)
+        assertTrue(q.roomUnderBar)
+        // (meanwhile the bar is a bar, not something open over the floofs)
+        assertEquals(1, q.popups.size)
+        assertTrue(e.trayBelow)
+    }
+
+    @Test
+    fun omarchy4NotificationColumn() {
+        // Omarchy 4 keeps one see-through layer down the right for its notifications, there all the time: not a popup
+        val column = """{"address": "0x5c1", "x": 1010, "y": 0, "w": 590, "h": 1000, "namespace": "omarchy-notifications", "pid": 905, "alpha": 1.0}"""
+        val (p, _) = probe(tiles, lay = layers(more3 = column))
+        p.read(display)
+        assertEquals(1, p.popups.size, p.popups.joinToString { it.toList().toString() })
     }
 
     @Test

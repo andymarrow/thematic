@@ -3,6 +3,7 @@
 #   fakehypr.py SIG BAR_HEIGHT STATE_DIR
 # STATE_DIR/cursor.txt: "x y" (the test harness writes where it put the pointer)
 # STATE_DIR/layers.json: extra layers [{"namespace":..,"x":..,"y":..,"w":..,"h":..,"level":2}]
+# FAKE_LUA=1: answers like a Hyprland with a Lua config (0.55 on): only hl.dsp.* dispatchers
 import json, os, socket, subprocess, sys, threading, time
 
 SIG, BAR, ST = sys.argv[1], int(sys.argv[2]), sys.argv[3]
@@ -30,6 +31,18 @@ def leaves(node, ws=None, out=None, acc=None):
     for k in kids: leaves(k, ws, out, acc)
     return acc
 
+GAPS = int(os.environ.get('FAKE_GAPS', '15'))
+
+def reserved(o):
+    # what the layers keep for themselves (the bar, the floofs' room): the output less what its workspace gets, less
+    # sway's gaps (outer and inner: Hyprland doesn't count its gaps in)
+    r = o['rect']
+    for w in json.loads(sway('-t', 'get_workspaces', '-r') or '[]'):
+        if w.get('output') == o['name'] and w.get('visible'):
+            q = w['rect']
+            return [max(0, v - GAPS) for v in (q['x'] - r['x'], q['y'] - r['y'], r['x'] + r['width'] - q['x'] - q['width'], r['y'] + r['height'] - q['y'] - q['height'])]
+    return [0, BAR, 0, 0]
+
 def mons():
     res = []
     for i, o in enumerate(outputs()):
@@ -40,7 +53,7 @@ def mons():
                     'width': m.get('width', r['width']), 'height': m.get('height', r['height']),
                     'scale': o.get('scale', 1.0), 'transform': 0, 'focused': o.get('focused', False),
                     'activeWorkspace': {'id': int(ws) if ws.isdigit() else 1, 'name': ws},
-                    'specialWorkspace': {'id': 0, 'name': ''}, 'reserved': [0, BAR, 0, 0], 'disabled': False})
+                    'specialWorkspace': {'id': 0, 'name': ''}, 'reserved': reserved(o), 'disabled': False})
     return res
 
 def clients():
@@ -80,8 +93,28 @@ def cursor():
     except Exception:
         return {'x': 0, 'y': 0}
 
+LUA = os.environ.get('FAKE_LUA') == '1'
+
+def lua(args):
+    # hl.dsp.window.float({ action = "enable", window = "address:0x.." }), .resize({ x = W, y = H, window = .. }), .center
+    import re
+    m = re.search(r'address:(0x[0-9a-f]+)', args)
+    sel = '[con_id=%d]' % int(m.group(1), 16) if m else ''
+    if args.startswith('hl.dsp.window.float('):
+        a = re.search(r'action = "(\w+)"', args)
+        sway(sel + ' floating ' + {'enable': 'enable', 'disable': 'disable'}.get(a.group(1) if a else 'toggle', 'toggle'))
+    elif args.startswith('hl.dsp.window.resize('):
+        x = re.search(r'x = (\d+)', args); y = re.search(r'y = (\d+)', args)
+        if x and y: sway(sel + ' resize set %s %s' % (x.group(1), y.group(1)))
+    elif args.startswith('hl.dsp.window.center('): sway(sel + ' move position center')
+    else: return 'error: unknown'
+    return 'ok'
+
 def dispatch(args):
     LOG.write('dispatch %s\n' % args)
+    if LUA:
+        if args.startswith('hl.dsp.'): return lua(args)
+        return 'error: [string "return hl.dispatch(%s)"]\n\n \u2192 Note: dispatch in lua is a shorthand for hl.dispatch(...), your syntax might need to be updated.' % args.split(' ')[0]
     name, _, rest = args.partition(' ')
     addr = None
     if 'address:' in rest:
@@ -105,6 +138,8 @@ def answer(cmd):
         if what == 'clients': return json.dumps(clients())
         if what == 'layers': return json.dumps(layers())
         if what == 'cursorpos': return json.dumps(cursor())
+        if what == 'activewindow':
+            return json.dumps(next((c for c in clients() if c['focusHistoryID'] == 0), {}))
         if what.startswith('getoption xwayland:force_zero_scaling'):
             return json.dumps({'option': 'xwayland:force_zero_scaling', 'int': int(os.environ.get('FAKE_XZERO', '1')), 'set': True})
         return '{}'

@@ -4,10 +4,11 @@
 # sway with no screen (the same Wayland layers, windows and Xwayland), and a pretend Hyprland answers Floofs'
 # questions from sway's own state (ci-fakehypr.py); a pretend mouse moves and clicks (ci-vptr.py).
 #
-# Checked: the floofs come out in their own layer (not in windows), drawn and taking clicks; the Floofs window floats;
-# a click beside a floof reaches the window below; a press on one picks it up; one dropped above the floating window
-# lands on it and rides it when the window moves; a full-screen window hides them; the desktop going away ends
-# Floofs at once. Pictures, the log and the cost go to OUT (default ./linux-hyprland).
+# Checked: the floofs come out in their own layer (not in windows), drawn and taking clicks; they have a room of their
+# own along the bottom that the tiles keep out of, and stay in it (no hanging from the bar, even on an empty
+# workspace); the Floofs window floats; a click on a tile's last line reaches it; a press on a floof picks it up; one
+# dropped above the floating window lands on it and rides it when the window moves; a full-screen window hides them;
+# the desktop going away ends Floofs at once. Pictures, the log and the cost go to OUT (default ./linux-hyprland).
 #
 #   ci-hyprland.sh [OUT]     needs sway, foot, grim, xwayland, imagemagick and a Python with pywayland (PY=...)
 set -u
@@ -86,18 +87,30 @@ sleep 2
 grim "$OUT/01-desktop.png"
 cp "$TOUR" "$OUT/01-tour.txt" 2>/dev/null
 
-# a click beside the floofs reaches the window below
+# the floofs' own room along the bottom: the tiles end above it, and every floof on the floor is below them
+room=$(sed -n "s/.*the floofs' room along the bottom, \([0-9]*\) points.*/\1/p" "$LOG" | tail -1)
+low=$(swaymsg -t get_workspaces -r | "$PY" -I -c 'import json,sys; print(max(w["rect"]["y"]+w["rect"]["height"] for w in json.load(sys.stdin) if w["visible"]))')
+[ -n "$room" ] && [ "$low" -le $((900 - room)) ] && ok "a room of their own, $room points: the tiles end at $low" || bad "no room for the floofs (room ${room:-none}, tiles end at $low)"
+over=$(awk -v low="$low" '$5=="FLOOR" && $3 < low + 20 {print $1}' "$TOUR")
+[ -z "$over" ] && ok "every floof on the floor is below the tiles" || bad "over the tiles: $over ($(cat "$TOUR" | tr '\n' ';'))"
+
+# a click beside the floofs reaches the window below, and one on the last line of the bottom tile too
 ptr move 300 500; sleep 0.3; ptr down; ptr up; sleep 0.5
 [ "$(focused)" = "termA" ] && ok "a click on a window beside the floofs reaches it" || bad "focus after a click on termA: $(focused)"
-hanger=$(awk '$5=="CEIL"{print $1; exit}' "$TOUR")
-if [ -n "$hanger" ]; then
-  set -- $(at "$hanger"); hx=$1; hy=$2
-  # (not into the gap between the two tiles, in the middle)
-  [ $((hx - 720)) -gt -25 ] && [ $((hx - 720)) -lt 25 ] && hx=$((hx + 40))
-  target=$([ "$hx" -lt 720 ] && echo termA || echo termB)
-  ptr move "$hx" $((hy + 60)); sleep 0.3; ptr down; ptr up; sleep 0.5
-  [ "$(focused)" = "$target" ] && ok "a click just under $hanger (hanging from the bar) reaches $target" || bad "focus after a click under $hanger: $(focused)"
-fi
+for x in 760 900 1100 1300; do
+  ptr move $x $((low - 8)); sleep 0.3; ptr down; ptr up; sleep 0.5
+  [ "$(focused)" = "termC" ] || { bad "a click on the bottom tile's last line at $x reached $(focused)"; break; }
+  ptr move 300 500; sleep 0.2; ptr down; ptr up; sleep 0.3
+done
+[ "$(focused)" = "termA" ] && ok "clicks along the bottom tile's last line reach it"
+
+# an empty workspace: they stay in their room (no climbing up to hang from the bar)
+swaymsg workspace 2 > /dev/null; sleep 6
+cp "$TOUR" "$OUT/01b-empty-workspace.txt" 2>/dev/null
+up=$(awk '$5=="CEIL" || $4=="CLIMB" || $4=="SHIMMY"' "$TOUR" | wc -l)
+[ "$up" = 0 ] && ok "on an empty workspace they stay in their room" || bad "on an empty workspace: $(cat "$TOUR" | tr '\n' ';')"
+grim "$OUT/01b-empty-workspace.png"
+swaymsg workspace 1 > /dev/null; sleep 2
 
 # a press on a floof picks it up
 presses() { grep -c "tour: pressed at .*: [A-Z]" "$LOG"; }

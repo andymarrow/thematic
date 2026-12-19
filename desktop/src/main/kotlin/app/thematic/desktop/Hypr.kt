@@ -37,10 +37,18 @@ internal object Hypr {
         val d = dir ?: return null
         return runCatching {
             SocketChannel.open(StandardProtocolFamily.UNIX).use { ch ->
-                ch.connect(UnixDomainSocketAddress.of(File(d, ".socket.sock").toPath()))
                 ch.configureBlocking(false)
                 Selector.open().use { sel ->
                     val end = System.currentTimeMillis() + timeoutMs
+                    // (a Hyprland too busy to take the call, its queue full: given up on in time, like a slow answer)
+                    if (!ch.connect(UnixDomainSocketAddress.of(File(d, ".socket.sock").toPath()))) {
+                        ch.register(sel, SelectionKey.OP_CONNECT)
+                        while (!ch.finishConnect()) {
+                            val left = end - System.currentTimeMillis()
+                            if (left <= 0) return@runCatching null
+                            sel.select(left); sel.selectedKeys().clear()
+                        }
+                    }
                     val out = ByteBuffer.wrap(cmd.toByteArray())
                     ch.register(sel, SelectionKey.OP_WRITE)
                     while (out.hasRemaining()) {

@@ -140,7 +140,29 @@ object Floofs {
     private fun fallBack() {
         if (fellBack || !isLinux || !WlStage.gaveUp) return
         fellBack = true
+        hyprProbe.stopCursor()
         LinuxStage.start()
+    }
+
+    private var roomAt = 0L
+    private var roomAgainAt = 0L
+    private val roomSize = HyprRoom()
+
+    /**
+     * Hyprland: the floofs' room along the bottom (see [WlStage.askRoom]) as tall as the tallest of them standing
+     * ([HyprRoom]); none while they're tucked away or none are out, so the windows have the whole screen. Looked at
+     * every second or so.
+     */
+    private fun keepRoom() {
+        val now = System.currentTimeMillis()
+        if (now - roomAt < 1000L || !WlStage.on) return
+        roomAt = now
+        val k = hyprProbe.latest?.scale ?: return
+        val want = roomSize.want(life, k).takeIf { it >= 0 } ?: return
+        // a bar along the bottom opened after the room and went to the edge, under it: the room is made anew
+        val again = want > 0 && hyprProbe.roomUnderBar && now - roomAgainAt > 30_000L
+        if (again) { roomAgainAt = now; Log.w("hyprland: the floofs' room is under the bar along the bottom: made again") }
+        WlStage.askRoom(want, again)
     }
     /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
     private val deskWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -340,6 +362,7 @@ object Floofs {
         val (ox, oy) = origin()
         if (isWindows) WinStage.handle(life, ox, oy)
         if (wl) {
+            keepRoom()
             WlStage.handle(life, ox, oy)
             WlStage.pointer(hyprProbe, hyprProbe.latest?.scale ?: 1f)?.let { m -> life.pointer((m[0] - ox).toFloat(), (m[1] - oy).toFloat(), dt) }
         } else if (isLinux) {
@@ -385,6 +408,7 @@ object Floofs {
         LinuxHelpers.onChange = { deskWake.trySend(Unit) }
         if (wl) {
             WlStage.onPress = { wake.trySend(Unit) }
+            WlStage.onChange = { hyprProbe.poke(); deskWake.trySend(Unit) }
             Hypr.onEvent = { e, _ -> if (hyprProbe.matters(e)) { hyprProbe.poke(); deskWake.trySend(Unit) } }
             // where the cursor is, for the floofs who chase it: a few times a second, fewer when nobody's about
             hyprProbe.watchCursor { if (WlStage.asleep) 1000L else if (MacScreen.sinceInput() > 60.0) 500L else 120L }
