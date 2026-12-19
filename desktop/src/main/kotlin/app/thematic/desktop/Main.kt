@@ -582,8 +582,11 @@ private fun AppWindow(onClose: () -> Unit) {
     // Hyprland: the size and place it's given there (between the bar and the floofs' room; Java's own idea of the
     // screen knows neither), so the two never race
     val hb = remember { if (Floofs.wl) Floofs.hyprProbe.windowBox() else null }
-    val w = hb?.let { it[2] * z } ?: minOf(1300f * z, d.box.w - 100f)
-    val h = hb?.let { it[3] * z } ?: minOf(900f * z, d.box.h - d.top - d.bottom - 40f)
+    // (Linux: well inside the room the desktop leaves. GNOME maximizes a new window that covers more than 80% of it,
+    // and then there's no window top for the floofs to sit on or be dropped onto)
+    val freeW = d.box.w; val freeH = d.box.h - d.top - d.bottom
+    val w = hb?.let { it[2] * z } ?: if (isLinux) minOf(1300f * z, freeW * 0.86f) else minOf(1300f * z, d.box.w - 100f)
+    val h = hb?.let { it[3] * z } ?: if (isLinux) minOf(900f * z, freeH * 0.8f) else minOf(900f * z, freeH - 40f)
     val state = rememberWindowState(
         position = if (hb != null) WindowPosition((d.box.l + hb[0] * z).dp, (d.box.t + hb[1] * z).dp)
             else WindowPosition((d.box.l + (d.box.w - w) / 2f).dp, (d.box.t + d.top + (d.box.h - d.top - d.bottom - h) / 2f).dp),
@@ -597,7 +600,9 @@ private fun AppWindow(onClose: () -> Unit) {
                 window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
                 window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
             }
-            window.minimumSize = java.awt.Dimension((860 * z).toInt().coerceAtMost(d.box.w.toInt()), (600 * z).toInt().coerceAtMost(d.box.h.toInt()))
+            // (on a small Linux screen it may be a little shorter, so it never comes to fill the screen)
+            val minH = if (isLinux && hb == null) minOf(600f * z, maxOf(500f * z, h)) else 600f * z
+            window.minimumSize = java.awt.Dimension((860 * z).toInt().coerceAtMost(d.box.w.toInt()), minH.toInt().coerceAtMost(d.box.h.toInt()))
             if (isMac) AppKit.activate()
             window.toFront()
             if (isLinux) { delay(1500); LinuxDesk.drawnBy(window.renderApi) }
