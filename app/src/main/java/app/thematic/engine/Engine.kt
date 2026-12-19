@@ -1758,6 +1758,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.angV = vx / max(bodyR(p), 1f) * 0.3f + (Random.nextFloat() - 0.5f) * 2f
         p.balloon = 0f; p.pull = false; p.snapBack = false
         p.surface = Surf.AIR
+        p.byHand = false
         // dropped right inside an icon: fall through it instead of popping out sideways
         p.ghost.clear()
         if (world.onHomeScreen) {
@@ -1883,11 +1884,32 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         p.legWait = if (big) 2.2f else 0.5f
         // floor dwellers just live where they land
         if (p.homeSurf == Surf.FLOOR && p.surface == Surf.FLOOR && p.roam == null) { p.homeX = p.x; p.homeY = world.floorY() }
+        // put on a window's top (a computer's screen): that's their place for a while, not a stop on the way home
+        if (p.byHand && config.roomy && p.surface == Surf.SHELF && !p.stranded && pins == null) stayOnShelf(p)
+        p.byHand = false
         // a little scene (card, care room) has no map to walk: the perch step hops them home instead
         p.travel = pins == null && !p.stranded && hypot(p.homeX - p.x, p.homeY - p.y) > 10f * dp
         if (p.travel) { p.tripT = 0f; p.legs = 0 }
         p.restSurf = Surf.AIR; p.restId = null
         if (!p.stranded) landedNear(p)
+    }
+
+    /**
+     * Let go onto a window's top: they visit it a good while (as after [leapOnto]), riding along when it moves,
+     * then go back to their own spot; a window too narrow to sit on, or one that closes, sends them home sooner.
+     */
+    private fun stayOnShelf(p: Pet) {
+        val sh = world.shelf(p.surfId) ?: return
+        val hw = halfW(p, sitSize(p)) + 2f * dp
+        if (sh.rect.width() < hw * 2f + 4f * dp) return
+        val x = p.x.within(sh.rect.left + hw, sh.rect.right - hw)
+        p.roam = Goal(Surf.SHELF, x, sh.rect.top, sh.id)
+        // put there by someone: no friend calls them away for the first half minute or so, then a visit's while
+        p.stayFor = max(p.stayFor, 30f + Random.nextFloat() * 15f)
+        p.roamT = 30f + Random.nextFloat() * 30f
+        p.homeX = x; p.homeY = sh.rect.top; p.homeSurf = Surf.SHELF; p.homeId = sh.id; p.homeValid = true
+        lastPlan = -1
+        note?.invoke("stay ${p.member.name} -> SHELF")
     }
 
     private fun wallHit(p: Pet) {
@@ -2026,6 +2048,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             p.setAct(Act.GIGGLE, 0.9f)
             return
         }
+        // a big screen: wherever they were visiting, they've been carried off now (where they land decides)
+        if (config.roomy) { p.roam = null; p.stayFor = 0f; lastPlan = -1 }
         // dropped right onto someone: the two of them get together (whatever their spots)
         if (l < 1600f * dp) someoneUnder(p)?.let { q -> if (pairUp(p, q, vx * k, vy * k)) return }
         // dropped gently onto an app: icon sitters move in there, roamers visit for a while
@@ -2054,6 +2078,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         }
         p.setAct(if (l > 1400f * dp) Act.SURPRISED else Act.IDLE, 0f)
         fall(p, vx * k, vy * k)
+        p.byHand = true
     }
 
     private fun touched(p: Pet) { p.sinceTouch = 0f; sinceAnyTouch = 0f }

@@ -139,6 +139,7 @@ class Pet(var member: Member, val index: Int) {
     var walkY = 0f
     var snapBack = false             // arms snapping back after a pull
     var restSurf = Surf.AIR          // what a fall came to rest on
+    var byHand = false               // this fall began in someone's hand (let go or thrown), not knocked off
     var restId: String? = null
     var tripT = 0f
     var legs = 0
