@@ -325,6 +325,35 @@ object LinuxDesk {
         Log.w("linux: app menu entry and links set up for $image")
     }
 
+    /**
+     * Opens a web or mail link in the person's own browser or mail app, the way their desktop does it (xdg-open,
+     * then the desktops' own openers, then Java's). On a thread of its own: an opener can stay running while the
+     * browser it started does. [failed]: nothing could open it.
+     */
+    fun openLink(u: String, failed: () -> Unit) {
+        thread(isDaemon = true, name = "floofs-open") {
+            for (cmd in listOf(listOf("xdg-open", u), listOf("gio", "open", u), listOf("kde-open", u), listOf("kde-open5", u), listOf("exo-open", u))) {
+                val p = runCatching {
+                    ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).also { b ->
+                        // (the browser gets the desktop's own setting, not anything pointing into Floofs' own files)
+                        val e = b.environment()
+                        for (k in listOf("LD_LIBRARY_PATH", "LD_PRELOAD")) if (e[k]?.let { "floofs" in it.lowercase() || System.getenv("APPDIR")?.let { d -> d in it } == true } == true) e.remove(k)
+                    }.start()
+                }.getOrNull() ?: continue
+                // (a quick "no" means it had nothing to open it with: the next one; still busy, or done: it's open)
+                if (p.waitFor(4, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() != 0) continue
+                Log.w("linux: link opened by ${cmd[0]}")
+                return@thread
+            }
+            val ok = runCatching {
+                val d = java.awt.Desktop.getDesktop()
+                if (u.startsWith("mailto:") && d.isSupported(java.awt.Desktop.Action.MAIL)) { d.mail(java.net.URI(u)); true }
+                else if (d.isSupported(java.awt.Desktop.Action.BROWSE)) { d.browse(java.net.URI(u)); true } else false
+            }.getOrDefault(false)
+            if (!ok) { Log.w("linux: no way to open a link here"); failed() }
+        }
+    }
+
     /** The person's own folder for apps' shared things (~/.local/share, or wherever XDG_DATA_HOME says). */
     fun dataHome(): File = File(System.getenv("XDG_DATA_HOME")?.takeIf { it.startsWith("/") } ?: (System.getProperty("user.home") + "/.local/share"))
 

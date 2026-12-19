@@ -133,6 +133,7 @@ fun sorry(key: String?): String = when (key) {
     "not_yours" -> "That one isn't yours any more."
     "bad_team" -> "Pick three."
     "signed_out" -> "Sign in again."
+    "no_browser" -> "Couldn't open your browser."
     null -> ""
     else -> "Something went wrong. Try again."
 }
@@ -162,7 +163,7 @@ private fun SignedOut(state: SignIn.State) {
             enabled = state !is SignIn.State.Finishing,
         ) {
             SignIn.state.value = SignIn.State.Waiting
-            runCatching { ctx.startActivity(Supa.signInIntent("google")) }
+            runCatching { ctx.startActivity(Supa.signInIntent("google")) }.onFailure { SignIn.state.value = SignIn.State.Failed("no_browser") }
         }
         if (state is SignIn.State.Failed) Text(sorry(state.key), style = Type.small, color = Ink.accentText)
         Text(

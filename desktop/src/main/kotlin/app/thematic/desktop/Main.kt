@@ -195,6 +195,28 @@ object Floofs {
         val ctx = MacContext
         Store.init(ctx)
         Account.init(ctx)
+        // signing in: no browser could be opened (it says so, rather than "Signing in…" for ever); and the browser
+        // opened but nothing came back for a few minutes (closed, or signed in elsewhere): the button again
+        android.content.Intents.onFail = { u ->
+            Log.w("link: couldn't open ${u.substringBefore('?')}")
+            if ("/auth/v1/authorize" in u) SignIn.state.value = SignIn.State.Failed("no_browser")
+        }
+        scope.launch {
+            var since = 0L
+            SignIn.state.collect { s ->
+                if (s is SignIn.State.Waiting) {
+                    since = System.currentTimeMillis()
+                    Log.w("sign in: the browser is open, waiting for it to come back")
+                    launch {
+                        delay(180_000L)
+                        if (SignIn.state.value is SignIn.State.Waiting && System.currentTimeMillis() - since >= 179_000L) {
+                            Log.w("sign in: nothing came back from the browser")
+                            SignIn.state.value = SignIn.State.Idle
+                        }
+                    }
+                }
+            }
+        }
         MacPrefs.load()
         MacSound.init()
         runCatching { app.thematic.core.Diag.attach(ctx.filesDir, (if (isWindows) "win-" else if (isLinux) "linux-" else "mac-") + app.thematic.BuildConfig.VERSION_NAME) }

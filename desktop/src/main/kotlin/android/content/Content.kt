@@ -243,6 +243,8 @@ open class Intent() {
 object Intents {
     /** The Mac app replaces this to handle shares (see app.thematic.desktop). */
     var onShare: ((Intent) -> Unit)? = null
+    /** Told when a web link couldn't be opened in any browser (Linux: see [app.thematic.desktop.LinuxDesk.openLink]). */
+    var onFail: ((String) -> Unit)? = null
 
     fun open(intent: Intent) {
         if (intent.action == Intent.ACTION_SEND) { onShare?.invoke(intent); return }
@@ -250,6 +252,8 @@ object Intents {
         if (intent.action == "floofs.mac.accessibility") { if (app.thematic.desktop.isMac) app.thematic.desktop.MacScreen.askForAccess(); return }
         val u = intent.data?.toString() ?: return
         if (!(u.startsWith("http://") || u.startsWith("https://") || u.startsWith("mailto:"))) return
+        // Linux: the desktop's own opener (Java's opens links only on some GNOME setups, and quietly does nothing elsewhere)
+        if (app.thematic.desktop.isLinux) { app.thematic.desktop.LinuxDesk.openLink(u) { onFail?.invoke(u) }; return }
         runCatching {
             if (Desktop.isDesktopSupported()) {
                 val d = Desktop.getDesktop()

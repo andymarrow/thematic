@@ -104,7 +104,11 @@ fun UnlockSheet() {
         if (session == null) {
             ToyButton(if (busy) "Signing in…" else "Sign in with Google", Modifier.fillMaxWidth().testTag("pass-sign-in"), enabled = signIn !is SignIn.State.Finishing) {
                 SignIn.state.value = SignIn.State.Waiting
-                runCatching { ctx.startActivity(Supa.signInIntent("google")) }
+                runCatching { ctx.startActivity(Supa.signInIntent("google")) }.onFailure { SignIn.state.value = SignIn.State.Failed("no_browser") }
+            }
+            (signIn as? SignIn.State.Failed)?.let { f ->
+                SpacerH(6.dp)
+                Text(sorry(f.key), style = Type.small, color = Ink.accentText, textAlign = TextAlign.Center)
             }
         } else {
             ToyButton(if (checking) "Checking…" else "${Pass.PRICE}, once", Modifier.fillMaxWidth().testTag("pass-buy"), enabled = !checking) {
