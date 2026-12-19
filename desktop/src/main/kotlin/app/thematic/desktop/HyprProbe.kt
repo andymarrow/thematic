@@ -314,9 +314,10 @@ class HyprProbe(
             floor = Box(screen.l, b0 - 1f, screen.r, b0)
             fxCut = (t0 * k).roundToInt(); fxFloor = (b0 * k).roundToInt()
         } else {
-            val f = (roomBox?.b ?: bot?.t ?: m.h).coerceAtMost(m.h - 1f)
+            // (the room's floor only when it's along the bottom: one still along the top, about to move down, isn't)
+            val f = (roomBox?.takeIf { !ownTop }?.b ?: bot?.t ?: m.h).coerceAtMost(m.h - 1f)
             floor = Box(screen.l, f, screen.r, max(f + 1f, bot?.b ?: m.h))
-            fxCut = if (roomOn) ((roomBox?.t ?: (f - own)) * k).roundToInt() else 0; fxFloor = 0
+            fxCut = if (roomOn && !ownTop) ((roomBox?.t ?: (f - own)) * k).roundToInt() else 0; fxFloor = 0
         }
         // the clock, battery and Wi-Fi floofs on the floor, below where those are on the bar
         val items = ArrayList<MenuItem>()

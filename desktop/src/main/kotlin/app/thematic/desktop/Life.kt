@@ -141,8 +141,11 @@ class Life(
     fun update(d: Desk, dt: Float) {
         val before = desk
         if (!DeskMap.sameLayout(before, d)) {
-            // the floor back down from a strip high up (the dock went): fade there, rather than fall across the windows
-            if (before?.floorUp == true && !d.floorUp) for (p in engine.pets) if (p.mode != app.thematic.engine.Mode.HIDDEN && p.mode != app.thematic.engine.Mode.DRAG) p.teleport = true
+            // the floor a long way from where it was (back down from a strip high up when the dock went, or up to
+            // it): fade there, rather than fall across the windows
+            val was = before?.dock?.t; val now = d.dock?.t
+            val far = was != null && now != null && kotlin.math.abs(now - was) > 0.25f * d.screen.h
+            if ((before?.floorUp == true && !d.floorUp) || far) for (p in engine.pets) if (p.mode != app.thematic.engine.Mode.HIDDEN && p.mode != app.thematic.engine.Mode.DRAG) p.teleport = true
             DeskMap.apply(d, world, dpScale)
             world.hideAll = d.fullScreen || hidden || !live
             world.version++

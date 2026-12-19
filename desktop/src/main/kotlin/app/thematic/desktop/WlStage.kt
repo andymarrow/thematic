@@ -687,7 +687,8 @@ object WlStage {
             for (p in n.g.parts.sortedWith(compareBy({ it.order }, { it.pet }))) {
                 // sparkles, notes and "z"s: only inside the floofs' room (not over the windows or the bar), even
                 // right beside a floof
-                if (p.order == 3 && (fxCut > 0 || fxFloor > 0)) {
+                // (and under a bar, a ball or a high five's sparkle too)
+                if ((p.order == 3 || p.order == 1 && fxFloor > 0) && (fxCut > 0 || fxFloor > 0)) {
                     gc.save()
                     gc.clipRect(Rect.makeLTRB(-1e6f, if (fxCut > 0) (fxCut - originY).toFloat() else -1e6f, 1e6f, if (fxFloor > 0) (fxFloor - originY).toFloat() else 1e6f))
                     gc.drawPicture(p.pic)

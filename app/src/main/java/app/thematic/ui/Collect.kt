@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.text.style.TextDecoration
@@ -148,8 +149,10 @@ private fun SignedOut(state: SignIn.State) {
     val density = LocalDensity.current.density
     val stars = remember { listOfNotNull(Wilds.preview("wild.skye", 1, false), Wilds.preview("wild.nimbus", 1, false), Wilds.preview("wild.comet", 1, false)) }
     val engine = rememberPinnedEngine("collect-hero", stars, 64f, dressed = false)
+    // (scrolls when the window is short: the button and what it says never squeezed)
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 120.dp),
+        Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).statusBarsPadding()
+            .padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(hd("Collect"), style = Type.hero, color = Ink.ink)
