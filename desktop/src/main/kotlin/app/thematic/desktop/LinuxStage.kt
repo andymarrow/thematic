@@ -512,30 +512,30 @@ object LinuxStage {
     private var hiddenAll = false
 
     /** How often a group of still floofs is painted (nanoseconds between pictures); a group all asleep, fewer. */
-    private const val CALM_NS = 100_000_000L
-    private const val SLEEP_NS = 200_000_000L
+    internal const val CALM_NS = 100_000_000L
+    internal const val SLEEP_NS = 200_000_000L
     /**
      * Floofs walking, climbing, floating, or playing where they sit: half the pictures a second of something quick
      * (a jump, a fall, a throw, one held), which gets them all.
      */
-    private const val PACE_NS = 24_000_000L
+    internal const val PACE_NS = 24_000_000L
     private val QUICK = setOf(app.thematic.engine.Mode.JUMP, app.thematic.engine.Mode.FALL, app.thematic.engine.Mode.DRAG,
         app.thematic.engine.Mode.MANTLE, app.thematic.engine.Mode.ENTER)
     /** How far (pixels) a floof that stays in place may shift inside its window before it's painted again early. */
-    private const val DRIFT = 4
+    internal const val DRIFT = 4
 
     private fun still(p: app.thematic.engine.Pet) = p.mode == app.thematic.engine.Mode.HIDDEN ||
         (p.mode == app.thematic.engine.Mode.PERCH && (p.act == app.thematic.engine.Act.IDLE || p.act == app.thematic.engine.Act.SLEEP) && p.vis >= 1f)
 
     /** Everyone in the group sits still (a "z" or a heart drifting up from them is slow enough to come along). */
-    private fun calm(engine: Engine, g: WinStage.Group): Boolean {
+    internal fun calm(engine: Engine, g: WinStage.Group): Boolean {
         var any = false
         for (part in g.parts) if (part.pet >= 0) { any = true; if (engine.pets.getOrNull(part.pet)?.let(::still) != true) return false }
         return any
     }
 
     /** Nobody in the group does anything quick, or fades in or out. */
-    private fun steady(engine: Engine, g: WinStage.Group): Boolean {
+    internal fun steady(engine: Engine, g: WinStage.Group): Boolean {
         for (part in g.parts) if (part.pet >= 0) {
             val p = engine.pets.getOrNull(part.pet) ?: return false
             if (p.mode in QUICK || p.mode != app.thematic.engine.Mode.HIDDEN && p.vis < 1f) return false
@@ -544,7 +544,7 @@ object LinuxStage {
     }
 
     /** Everyone in the group stays where they are (whatever they're doing there). */
-    private fun inPlace(engine: Engine, g: WinStage.Group): Boolean {
+    internal fun inPlace(engine: Engine, g: WinStage.Group): Boolean {
         var any = false
         for (part in g.parts) if (part.pet >= 0) {
             any = true
@@ -555,11 +555,11 @@ object LinuxStage {
     }
 
     /** Everyone in the group is asleep. */
-    private fun asleep(engine: Engine, g: WinStage.Group): Boolean =
+    internal fun asleep(engine: Engine, g: WinStage.Group): Boolean =
         g.parts.filter { it.pet >= 0 }.let { ps -> ps.isNotEmpty() && ps.all { engine.pets.getOrNull(it.pet)?.act == app.thematic.engine.Act.SLEEP } }
 
     /** Someone in the group hangs from the bar along the top. */
-    private fun hangs(engine: Engine, g: WinStage.Group): Boolean =
+    internal fun hangs(engine: Engine, g: WinStage.Group): Boolean =
         g.parts.any { it.pet >= 0 && engine.pets.getOrNull(it.pet)?.surface == app.thematic.engine.Surf.CEIL }
 
     /** One window's update for the windows' thread: where, how big, its pixels, and which of them take clicks. */

@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        desktop: [xfce, cinnamon, plain, xfce-late]
+        desktop: [xfce, cinnamon, plain, xfce-late, hyprland]
     steps:
       - uses: actions/checkout@v4
 
@@ -108,8 +108,17 @@ jobs:
             xfce|xfce-late) extra="xfwm4 xfce4-panel" ;;
             cinnamon) extra="cinnamon" ;;
             plain) extra="openbox tint2" ;;
+            # Hyprland needs a graphics card: sway stands in (the same Wayland layers), with a pretend Hyprland
+            hyprland) extra="sway foot grim xwayland python3-venv libwayland-dev" ;;
           esac
           sudo apt-get install -y -qq --no-install-recommends xvfb dbus-x11 x11-utils x11-xserver-utils xdotool wmctrl xterm imagemagick bc i3lock python3-xlib $extra
+          if [ "${{ matrix.desktop }}" = hyprland ]; then
+            # a pretend mouse for sway (Wayland's virtual pointer, through pywayland)
+            python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q pywayland
+            mkdir -p "$RUNNER_TEMP/gen/gen" && touch "$RUNNER_TEMP/gen/gen/__init__.py"
+            curl -fsSL -o "$RUNNER_TEMP/vp.xml" https://raw.githubusercontent.com/swaywm/wlr-protocols/master/unstable/wlr-virtual-pointer-unstable-v1.xml
+            "$RUNNER_TEMP/py/bin/python" -m pywayland.scanner -i /usr/share/wayland/wayland.xml "$RUNNER_TEMP/vp.xml" -o "$RUNNER_TEMP/gen/gen"
+          fi
 
       - name: Install Floofs (the .deb)
         run: |
@@ -119,7 +128,12 @@ jobs:
           xdg-mime query default x-scheme-handler/floofs || true
 
       - name: Show me around (${{ matrix.desktop }})
-        run: bash desktop/installer/linux/ci-desktop.sh ${{ matrix.desktop }}
+        run: |
+          if [ "${{ matrix.desktop }}" = hyprland ]; then
+            PY="$RUNNER_TEMP/py/bin/python" GEN="$RUNNER_TEMP/gen" bash desktop/installer/linux/ci-hyprland.sh linux-hyprland
+          else
+            bash desktop/installer/linux/ci-desktop.sh ${{ matrix.desktop }}
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -94,6 +94,13 @@ fun main(args: Array<String>) {
     }
     Log.w("start Floofs ${app.thematic.BuildConfig.VERSION_NAME} on ${android.os.Build.DISPLAY} (${System.getProperty("os.arch")}) java ${System.getProperty("java.version")} pid ${ProcessHandle.current().pid()}")
     Thread.setDefaultUncaughtExceptionHandler { _, e -> Log.w("crash: ${e.stackTraceToString().take(4000)}") }
+    // Hyprland (Omarchy): the floofs in a layer of their own, like the bar (windows there get blur, shadows and
+    // slides); anywhere else, or if that can't be opened, their own small X windows
+    if (isLinux && Hypr.on) {
+        val screen = runCatching { Floofs.hyprProbe.read(Floofs.display); Floofs.hyprProbe.monitor?.name }.getOrNull()
+        Log.w("hyprland: on screen ${screen ?: "?"}")
+        WlStage.start(screen)
+    }
     Floofs.start()
     if (isWindows) {
         WinScreen.registerLinks()
@@ -105,8 +112,8 @@ fun main(args: Array<String>) {
     }
     if (isLinux) {
         LinuxDesk.install()
-        LinuxStage.start()
-        LinuxHelpers.start()
+        if (!WlStage.on) LinuxStage.start()
+        if (!Hypr.on) LinuxHelpers.start()
         // opened at log in: out on the desktop, the window stays closed
         if ("--login" in args) Floofs.windowOpen.value = false
         args.firstOrNull { it.startsWith("floofs:") }?.let { Floofs.link(it) }
@@ -120,7 +127,10 @@ object Floofs {
     val life by lazy { Life() }
     private val winProbe by lazy { WinProbe() }
     val linuxProbe by lazy { LinuxProbe() }
-    private val probe: (Display) -> Desk by lazy { if (isWindows) winProbe::read else if (isLinux) linuxProbe::read else Probe()::read }
+    val hyprProbe by lazy { HyprProbe() }
+    private val probe: (Display) -> Desk by lazy {
+        if (isWindows) winProbe::read else if (isLinux && WlStage.on) hyprProbe::read else if (isLinux) linuxProbe::read else Probe()::read
+    }
     /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
     private val deskWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val latest = AtomicReference<Desk?>(null)
@@ -159,7 +169,10 @@ object Floofs {
                 // on the app's own thread, where the floofs live
                 javax.swing.SwingUtilities.invokeLater {
                     val ox = (display.box.l * display.scale).roundToInt(); val oy = (display.box.t * display.scale).roundToInt()
-                    runCatching { if (isLinux) LinuxStage.selfCheck(life, linuxProbe.origin[0], linuxProbe.origin[1]) else WinStage.selfCheck(life, ox, oy) }.onFailure { Log.w("check: $it") }
+                    runCatching {
+                        if (isLinux && WlStage.on) WlStage.selfCheck(life, hyprProbe.origin[0], hyprProbe.origin[1])
+                        else if (isLinux) LinuxStage.selfCheck(life, linuxProbe.origin[0], linuxProbe.origin[1]) else WinStage.selfCheck(life, ox, oy)
+                    }.onFailure { Log.w("check: $it") }
                     Log.w("check: ${report().lines().take(12).joinToString(" | ")}")
                 }
                 // a moment later the window closes, so the build can see and measure the floofs on their own
@@ -168,7 +181,7 @@ object Floofs {
             }
             // the build's tour (FLOOFS_TOUR=1): where each floof is, every second, so it can pick one up
             if (System.getenv("FLOOFS_TOUR") == "1") scope.launch {
-                WinStage.verbose = true; LinuxStage.verbose = true
+                WinStage.verbose = true; LinuxStage.verbose = true; WlStage.verbose = true
                 val f = if (isLinux) java.io.File(Log.path?.parentFile ?: android.content.Dirs.root, "tour.txt")
                     else java.io.File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Floofs/tour.txt")
                 val r = android.graphics.RectF()
@@ -233,7 +246,8 @@ object Floofs {
 
     /** Where the floofs' world starts on screen, in pixels (on Linux, beside a dock down the side). */
     private fun origin(): Pair<Int, Int> =
-        if (isLinux) linuxProbe.origin.let { it[0] to it[1] }
+        if (isLinux && WlStage.on) hyprProbe.origin.let { it[0] to it[1] }
+        else if (isLinux) linuxProbe.origin.let { it[0] to it[1] }
         else (display.box.l * display.scale).roundToInt() to (display.box.t * display.scale).roundToInt()
 
     /** What Floofs sees and what everyone is doing, for when something looks wrong on a real Mac. */
@@ -246,7 +260,9 @@ object Floofs {
             WinTaskbar.latest?.let { r -> appendLine("taskbar buttons ${r.buttons.size}, clock ${r.clock != null}, wifi ${r.wifi != null}, battery ${r.battery != null}") }
                 ?: appendLine("taskbar buttons: not read yet")
         } else if (isLinux) {
-            appendLine("desktop ${linuxProbe.desktop.ifBlank { "?" }}, session ${System.getenv("XDG_SESSION_TYPE") ?: "?"}, floof windows ${LinuxStage.describe()}, covered ${LinuxStage.covered}")
+            if (WlStage.on) appendLine("desktop Hyprland (${linuxProbe.desktop.ifBlank { "?" }}), floofs' ${WlStage.describe()}, " +
+                "screen ${hyprProbe.monitor?.name} at ${hyprProbe.monitor?.scale}x, X programs at its pixels ${hyprProbe.xZero}")
+            else appendLine("desktop ${linuxProbe.desktop.ifBlank { "?" }}, session ${System.getenv("XDG_SESSION_TYPE") ?: "?"}, floof windows ${LinuxStage.describe()}, covered ${LinuxStage.covered}")
             appendLine("tray ${LinuxDesk.trayState()}")
         } else appendLine("can see the Dock and menu bar: ${MacScreen.trusted()}")
         appendLine("signed in: ${Supa.session.value != null}, pass: ${Pass.has}")
@@ -280,8 +296,14 @@ object Floofs {
             // for a minute, nothing moves the windows: look less often
             if (isLinux) {
                 // Linux says when the windows change: look then (at most 30 times a second), or every second anyway
-                delay(if (linuxProbe.moving) 33L else 50L)
-                kotlinx.coroutines.withTimeoutOrNull(if (MacScreen.sinceInput() > 60.0) 2000L else 1000L) { deskWake.receive() }
+                val wl = WlStage.on
+                delay(if (if (wl) hyprProbe.moving else linuxProbe.moving) 33L else 50L)
+                // Hyprland says nothing while a floating window is dragged: looked at a few times a second then
+                kotlinx.coroutines.withTimeoutOrNull(when {
+                    wl && hyprProbe.floating -> 250L
+                    MacScreen.sinceInput() > 60.0 -> 2000L
+                    else -> 1000L
+                }) { deskWake.receive() }
                 continue
             }
             delay(when {
@@ -303,7 +325,10 @@ object Floofs {
         // Windows and Linux: the floofs' own windows heard the clicks; turn them into taps and drags
         val (ox, oy) = origin()
         if (isWindows) WinStage.handle(life, ox, oy)
-        if (isLinux) {
+        if (isLinux && WlStage.on) {
+            WlStage.handle(life, ox, oy)
+            WlStage.pointer(hyprProbe, hyprProbe.latest?.scale ?: 1f)?.let { m -> life.pointer((m[0] - ox).toFloat(), (m[1] - oy).toFloat(), dt) }
+        } else if (isLinux) {
             LinuxStage.handle(life, ox, oy)
             LinuxStage.pointer()?.let { m -> life.pointer((m[0] - ox).toFloat(), (m[1] - oy).toFloat(), dt) }
         } else MouseInfo.getPointerInfo()?.location?.let { m ->
@@ -321,7 +346,11 @@ object Floofs {
             WinStage.render(life.engine, life.world.width, life.world.height, ox, oy)
             if (WinStage.holding) return minOf(wait, 1f / 60f)
         }
-        if (isLinux) {
+        if (isLinux && WlStage.on) {
+            WlStage.render(life.engine, life.world.width, life.world.height, ox, oy, hyprProbe.latest?.scale ?: 1f,
+                hyprProbe.popups, hyprProbe.barCut, hyprProbe.monitor?.name)
+            if (WlStage.holding) return minOf(wait, 1f / 60f)
+        } else if (isLinux) {
             LinuxStage.render(life.engine, life.world.width, life.world.height, ox, oy)
             if (LinuxStage.holding) return minOf(wait, 1f / 60f)
         }
@@ -337,6 +366,11 @@ object Floofs {
         LinuxStage.onPress = { wake.trySend(Unit) }
         LinuxStage.onDesk = { deskWake.trySend(Unit) }
         LinuxHelpers.onChange = { deskWake.trySend(Unit) }
+        if (WlStage.on) {
+            WlStage.onPress = { wake.trySend(Unit) }
+            Hypr.onEvent = { e, _ -> if (hyprProbe.matters(e)) { hyprProbe.poke(); deskWake.trySend(Unit) } }
+            Hypr.listen()
+        }
         var last = System.nanoTime()
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
             val now = System.nanoTime()
@@ -507,7 +541,10 @@ private fun AppWindow(onClose: () -> Unit) {
 
 /** Linux: how much more than Java's own scale ([javaScale]) the desktop's scale setting asks for. */
 private fun linuxZoom(javaScale: Float): Float {
-    val want = Floofs.linuxProbe.latest?.scale ?: runCatching { XConn.open()?.let { c -> LinuxProbe.scaleOf(c).also { c.close() } } }.getOrNull() ?: 1f
+    // Hyprland: X programs are drawn at the screen's own pixels where it says so (Omarchy does), and scaled up by
+    // Hyprland (a little blurred) where it doesn't
+    val want = if (WlStage.on) (if (Floofs.hyprProbe.xZero) Floofs.hyprProbe.latest?.scale ?: 1f else 1f)
+        else Floofs.linuxProbe.latest?.scale ?: runCatching { XConn.open()?.let { c -> LinuxProbe.scaleOf(c).also { c.close() } } }.getOrNull() ?: 1f
     return (want / javaScale.coerceAtLeast(1f)).coerceIn(1f, 3f)
 }
 
