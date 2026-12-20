@@ -5,6 +5,28 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -386,23 +408,26 @@ private fun WildTile(w: Wild, best: Account.Owned?, copies: Int, onClick: () -> 
 /** A cardboard box with a ribbon: flat, two tones, a bow on top. */
 @Composable
 fun GiftBox(modifier: Modifier, ribbon: Color, lid: Float = 0f) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val body = Color(0xFFE0B27A); val edge = Color(0xFFC9955C)
-        drawRoundRect(edge, Offset(w * 0.14f, h * 0.42f), Size(w * 0.72f, h * 0.5f), CornerRadius(w * 0.06f))
-        drawRoundRect(body, Offset(w * 0.14f, h * 0.42f), Size(w * 0.72f, h * 0.46f), CornerRadius(w * 0.06f))
-        drawRect(ribbon, Offset(w * 0.44f, h * 0.42f), Size(w * 0.12f, h * 0.5f))
-        // the lid: lifts, tips and is gone as the box opens
-        val ly = h * 0.3f - lid * h * 0.5f
-        val a = (1f - lid * 1.4f).coerceIn(0f, 1f)
-        if (a > 0f) rotate(-28f * lid, Offset(w * 0.5f, ly + h * 0.07f)) {
-            drawRoundRect(edge, Offset(w * 0.08f, ly + h * 0.02f), Size(w * 0.84f, h * 0.14f), CornerRadius(w * 0.05f), alpha = a)
-            drawRoundRect(body, Offset(w * 0.08f, ly), Size(w * 0.84f, h * 0.14f), CornerRadius(w * 0.05f), alpha = a)
-            drawRect(ribbon, Offset(w * 0.44f, ly), Size(w * 0.12f, h * 0.16f), alpha = a)
-            drawCircle(ribbon, w * 0.1f, Offset(w * 0.38f, ly - h * 0.04f), alpha = a)
-            drawCircle(ribbon, w * 0.1f, Offset(w * 0.62f, ly - h * 0.04f), alpha = a)
-            drawCircle(edge, w * 0.05f, Offset(w * 0.5f, ly - h * 0.01f), alpha = a)
-        }
+    Canvas(modifier) { giftBox(Offset.Zero, size.width, size.height, ribbon, lid) }
+}
+
+/** The same box drawn straight onto a canvas, [w] by [h] from [at] (a lid of 1 is off and gone). */
+fun DrawScope.giftBox(at: Offset, w: Float, h: Float, ribbon: Color, lid: Float = 0f) {
+    val body = Color(0xFFE0B27A); val edge = Color(0xFFC9955C)
+    val x = at.x; val y = at.y
+    drawRoundRect(edge, Offset(x + w * 0.14f, y + h * 0.42f), Size(w * 0.72f, h * 0.5f), CornerRadius(w * 0.06f))
+    drawRoundRect(body, Offset(x + w * 0.14f, y + h * 0.42f), Size(w * 0.72f, h * 0.46f), CornerRadius(w * 0.06f))
+    drawRect(ribbon, Offset(x + w * 0.44f, y + h * 0.42f), Size(w * 0.12f, h * 0.5f))
+    // the lid: lifts, tips and is gone as the box opens
+    val ly = y + h * 0.3f - lid * h * 0.5f
+    val a = (1f - lid * 1.4f).coerceIn(0f, 1f)
+    if (a > 0f) rotate(-28f * lid, Offset(x + w * 0.5f, ly + h * 0.07f)) {
+        drawRoundRect(edge, Offset(x + w * 0.08f, ly + h * 0.02f), Size(w * 0.84f, h * 0.14f), CornerRadius(w * 0.05f), alpha = a)
+        drawRoundRect(body, Offset(x + w * 0.08f, ly), Size(w * 0.84f, h * 0.14f), CornerRadius(w * 0.05f), alpha = a)
+        drawRect(ribbon, Offset(x + w * 0.44f, ly), Size(w * 0.12f, h * 0.16f), alpha = a)
+        drawCircle(ribbon, w * 0.1f, Offset(x + w * 0.38f, ly - h * 0.04f), alpha = a)
+        drawCircle(ribbon, w * 0.1f, Offset(x + w * 0.62f, ly - h * 0.04f), alpha = a)
+        drawCircle(edge, w * 0.05f, Offset(x + w * 0.5f, ly - h * 0.01f), alpha = a)
     }
 }
 
@@ -505,10 +530,17 @@ private fun Fact(text: String) {
 
 // ─────────────── opening a box ───────────────
 
+/**
+ * A box to open. Three taps (or Space / Enter on a computer): each one fills a dot, and the next dot has a hand on
+ * it; left alone, the box wiggles now and then. The third lifts the lid, and what was inside rises out of the box
+ * into a tile, with one button to put it on the screen. The arrow, or Esc on a computer, leaves at any time.
+ * [openBox] asks the server (tests hand in their own).
+ */
 @Composable
-fun BoxReveal() {
+fun BoxReveal(openBox: suspend () -> Pair<Account.Owned, Boolean> = { Account.openBox() }) {
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current.density
+    val ctx = LocalContext.current
+    val nav = LocalNav.current
     var taps by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<Pair<Account.Owned, Boolean>>?>(null) }
     var open by remember { mutableStateOf(false) }
@@ -516,79 +548,206 @@ fun BoxReveal() {
     val tilt = remember { Animatable(0f) }
     val squash = remember { Animatable(1f) }
     val lid = remember { Animatable(0f) }
-    val pop = remember { Animatable(0f) }
+    val rise = remember { Animatable(0f) }
     val me by Account.me.collectAsState()
-    fun again() { taps = 0; result = null; open = false; scope.launch { lid.snapTo(0f); pop.snapTo(0f) } }
+    val settings by Store.settings.collectAsState()
+    val focus = remember { FocusRequester() }
+    fun again() { taps = 0; result = null; open = false; scope.launch { tilt.snapTo(0f); lid.snapTo(0f); rise.snapTo(0f) } }
+    suspend fun wiggle(k: Float) {
+        tilt.animateTo(k, tween(90)); tilt.animateTo(-k, tween(140)); tilt.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 300f))
+    }
+    fun tap() {
+        if (open || taps >= 3 || result?.isFailure == true) return
+        if (taps == 0) scope.launch { result = runCatching { openBox() } }
+        taps++
+        scope.launch { squash.snapTo(0.9f); squash.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 500f)) }
+        scope.launch { wiggle(4f + taps * 2f) }
+    }
+    // out with the squad, the same way as "Add to squad" (and the squad let out if it was resting)
+    fun putOut(kind: String) {
+        val s = Store.settings.value
+        if (s.squad.any { it.memberId == kind } || s.squad.size >= Store.SQUAD_MAX) return
+        if (!Unlock.need(s.squad.size < app.thematic.net.Pass.friendsMax)) return
+        Store.update { it.copy(squad = it.squad + SquadSlot(kind, Spot.ROAM)) }
+        if (!s.live) flipLive(ctx, true) { Sheets.close(); nav.navigate("setup") }
+    }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // nobody tapping: every few seconds the box wiggles by itself, to show it can be tapped
+    LaunchedEffect(taps, open, result) {
+        if (open || taps >= 3 || result?.isFailure == true) return@LaunchedEffect
+        while (true) { delay(3000); wiggle(7f) }
+    }
     LaunchedEffect(taps, result) {
         if (taps >= 3 && !open && result?.isSuccess == true) {
             open = true
-            lid.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 300f))
+            launch { lid.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 300f)) }
+            delay(140)
+            rise.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 220f))
         }
     }
-    LaunchedEffect(open) { if (open) { delay(120); pop.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 260f)) } }
     val got = result?.getOrNull()
     val tier = got?.first?.wild?.tier
-    Box(Modifier.fillMaxSize().background(Ink.cream).testTag("reveal")) {
+    Box(
+        Modifier.fillMaxSize().background(Ink.cream).testTag("reveal")
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) false
+                else when (e.key) {
+                    Key.Escape -> { Sheets.close(); true }
+                    Key.Spacebar, Key.Enter, Key.NumPadEnter -> if (!open) { tap(); true } else false
+                    else -> false
+                }
+            }
+            .focusRequester(focus).focusable(),
+    ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("✕", style = Type.h2, color = Ink.soft, modifier = Modifier.clickable { Sheets.close() }.padding(8.dp).semantics { contentDescription = "Close" })
+                RoundButton("Back", { Sheets.close() }) { BackArrow(Ink.ink) }
                 Box(Modifier.weight(1f))
-                Text("?", style = Type.h2, color = Ink.soft, modifier = Modifier.clickable { odds = !odds }.padding(8.dp).semantics { contentDescription = "Odds" })
+                RoundButton("Odds", { odds = !odds }) { Text("?", style = Type.h2, color = Ink.ink) }
             }
             if (odds) OddsRow()
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (!open) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, enabled = !open) { tap() },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!open) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     GiftBox(
-                        Modifier.size(200.dp).rotate(tilt.value).scale(squash.value, 2f - squash.value)
-                            .clickable(remember { MutableInteractionSource() }, null) {
-                                if (taps >= 3) return@clickable
-                                if (taps == 0) scope.launch { result = runCatching { Account.openBox() } }
-                                taps++
-                                scope.launch {
-                                    squash.snapTo(0.9f); squash.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 500f))
-                                }
-                                scope.launch {
-                                    val k = 4f + taps * 2f
-                                    tilt.animateTo(k, tween(90)); tilt.animateTo(-k, tween(140)); tilt.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 300f))
-                                }
-                            }.semantics { contentDescription = "Box" },
+                        Modifier.size(200.dp).rotate(tilt.value).scale(squash.value, 2f - squash.value).semantics { contentDescription = "Box" },
                         ribbon = if (taps >= 3 && tier != null) Color(tier.color) else Ink.accent,
                     )
-                } else if (got != null) {
-                    val (c, fresh) = got
-                    val w = c.wild!!
-                    val member = remember(c.id) { Wilds.preview(c.kind, c.form, c.gold)!! }
-                    val engine = rememberPinnedEngine("reveal-${c.id}", listOf(member), 110f, dressed = false)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.scale(0.6f + 0.4f * pop.value)) {
-                        Box(Modifier.fillMaxWidth().height(240.dp)) {
-                            GiftBox(Modifier.size(150.dp).align(Alignment.BottomCenter).offset(y = 30.dp), ribbon = Color(w.tier.color), lid = lid.value)
-                            EngineView(engine, Modifier.fillMaxSize(), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 110f, sz.height - 40f * density) })
-                        }
-                        SpacerH(14.dp)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Tag(hd(w.tier.label), Color(w.tier.color), Color.White)
-                            if (fresh) { SpacerW(8.dp); Tag(hd("New"), Ink.sun) }
-                            if (c.gold) { SpacerW(8.dp); Tag(hd("Gold"), Color(0xFFE7B84C), Color(0xFF3B2A10)) }
-                        }
-                        SpacerH(8.dp)
-                        Text(w.name, style = Type.hero, color = Ink.ink)
-                        if (w.gift != Gift.NONE) Text("${w.element.emoji} ${Moves.of(w).word}", style = Type.h3, color = Ink.soft)
-                    }
-                    ConfettiBurst(c.id, Modifier.fillMaxSize())
-                }
+                    SpacerH(28.dp)
+                    if (result?.isFailure != true) TapDots(taps)
+                } else if (got != null) Found(got.first, got.second, rise.value, lid.value)
             }
             val failed = result?.exceptionOrNull()
             when {
                 failed != null -> { Text(sorry(failed.key()), style = Type.body, color = Ink.accentText); SpacerH(12.dp); ToyButton("OK", Modifier.fillMaxWidth()) { Sheets.close() } }
-                !open -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 40.dp)) {
-                    repeat(3) { i -> Box(Modifier.size(12.dp).clip(CircleShape).background(if (i < taps) Ink.accent else Ink.line)) }
-                }
-                else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if ((me?.boxes ?: 0) > 0) ToyButton("Next box", Modifier.weight(1f), color = Ink.strong, textColor = Ink.onStrong) { again() }
-                    ToyButton("Keep", Modifier.weight(1f)) { Sheets.close() }
+                open && got != null -> {
+                    val kind = got.first.kind
+                    val out = settings.squad.any { it.memberId == kind }
+                    Column(Modifier.widthIn(max = 380.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        ToyButton(
+                            if (out) "✓ On my screen" else "Put on my screen", Modifier.fillMaxWidth(),
+                            color = if (out) Ink.mint else Ink.strong, textColor = if (out) Ink.ink else Ink.onStrong,
+                            enabled = out || settings.squad.size < Store.SQUAD_MAX,
+                        ) { if (out) Sheets.close() else putOut(kind) }
+                        SpacerH(4.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            QuietButton("Keep") { Sheets.close() }
+                            if ((me?.boxes ?: 0) > 0) QuietButton("Next box") { again() }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** A round button for the corners: the arrow back, the odds. */
+@Composable
+private fun RoundButton(label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier.size(46.dp).themedEdge(CircleShape).clip(CircleShape).background(Ink.card)
+            .squishy(onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/** A button that says less than the main one: words only. */
+@Composable
+private fun QuietButton(text: String, onClick: () -> Unit) {
+    Text(
+        hd(text), style = Type.h3, color = Ink.soft,
+        modifier = Modifier.clip(Shapes.pill).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
+    )
+}
+
+/** Three taps to open: done ones filled, the next with a hand on it, the rest still to go. */
+@Composable
+private fun TapDots(done: Int) {
+    val bob = if (PreviewClock.spare) 0f else rememberInfiniteTransition(label = "tap")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob").value
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { i ->
+            val next = i == done
+            Box(
+                Modifier.size(38.dp).clip(CircleShape)
+                    .background(if (i < done) Ink.accent else if (next) Ink.card else Color.Transparent)
+                    .border(2.dp, if (i < done) Ink.accent else if (next) Ink.ink else Ink.faint.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (next) TapHand(Ink.ink, Modifier.size(24.dp).offset(y = (bob * 3f - 1f).dp).scale(1f - bob * 0.08f))
+            }
+        }
+    }
+}
+
+/** A flat little hand, finger up: "tap here". */
+@Composable
+fun TapHand(ink: Color, modifier: Modifier = Modifier) {
+    Spacer(
+        modifier.drawWithCache {
+            val u = size.minDimension / 24f
+            fun part(l: Float, t: Float, r: Float, b: Float, rad: Float) =
+                Path().apply { addRoundRect(RoundRect(l * u, t * u, r * u, b * u, CornerRadius(rad * u))) }
+            var hand = part(8.4f, 1.2f, 12.8f, 15f, 2.2f)
+            for (p in listOf(
+                part(12.2f, 8f, 15.8f, 15f, 1.8f), part(15.2f, 9.2f, 18.8f, 15.6f, 1.8f),
+                part(6.4f, 11f, 19f, 22.6f, 4f), part(3.6f, 12.6f, 9.4f, 16.8f, 2.1f),
+            )) { val was = hand; hand = Path().apply { op(was, p, PathOperation.Union) } }
+            onDrawBehind {
+                drawPath(hand, Ink.card)
+                drawPath(hand, ink, style = Stroke(1.7f * u, join = StrokeJoin.Round))
+            }
+        },
+    )
+}
+
+/** What came out of the box: a tile that rises out of it, the open box under it. */
+@Composable
+private fun Found(c: Account.Owned, fresh: Boolean, rise: Float, lid: Float) {
+    val w = c.wild ?: return
+    val density = LocalDensity.current.density
+    val member = remember(c.id) { Wilds.preview(c.kind, c.form, c.gold)!! }
+    val engine = rememberPinnedEngine("reveal-${c.id}", listOf(member), 108f, dressed = false)
+    val tier = Color(w.tier.color)
+    val edge = w.tier != Tier.COMMON
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.width(236.dp)
+                .graphicsLayer {
+                    translationY = (1f - rise) * 120.dp.toPx()
+                    val s = 0.5f + 0.5f * rise; scaleX = s; scaleY = s
+                    alpha = rise.coerceIn(0f, 1f)
+                }
+                .themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card)
+                .border(if (edge) 2.dp else 1.dp, if (edge) tier else Ink.line, Shapes.r(24))
+                .padding(bottom = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.fillMaxWidth().height(186.dp)) {
+                EngineView(engine, Modifier.fillMaxSize(), onSize = { sz -> engine.pinRow(sz.width, sz.height, density, 108f, sz.height - 10f * density) })
+                Row(Modifier.align(Alignment.TopStart).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (fresh) Tag(hd("New"), Ink.sun)
+                    if (c.gold) Tag(hd("Gold"), Color(0xFFE7B84C), Color(0xFF3B2A10))
+                }
+            }
+            Text(w.name, style = Type.h2, color = Ink.ink, maxLines = 1)
+            SpacerH(6.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Tag(hd(w.tier.label), tier, Color.White)
+                if (w.gift != Gift.NONE) { SpacerW(8.dp); Text("${w.element.emoji} ${Moves.of(w).word}", style = Type.small, color = Ink.soft, maxLines = 1) }
+            }
+        }
+        // the box it came out of, lid off: big at first (as it was), then settling
+        GiftBox(
+            Modifier.size(120.dp).graphicsLayer {
+                translationY = -44.dp.toPx()
+                val s = 1f + 0.5f * (1f - rise).coerceIn(0f, 1f); scaleX = s; scaleY = s
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.92f)
+            },
+            ribbon = tier, lid = lid,
+        )
     }
 }
 

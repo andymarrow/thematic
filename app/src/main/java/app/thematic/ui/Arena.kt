@@ -69,6 +69,9 @@ fun ArenaScreen(friend: String? = null) {
     var fast by remember { mutableStateOf(false) }
     suspend fun reload() { runCatching { Account.battles() }.onSuccess { record = it } }
     LaunchedEffect(Unit) { reload() }
+    // the first time here: what a battle is, as a picture (again from the "?")
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { if (!BattleIntro.seen(ctx)) { BattleIntro.markSeen(ctx); Sheets.show { BattleIntroSheet() } } }
 
     fun play(f: Account.Fought, replay: Boolean) {
         // a creature this copy of the app doesn't know yet can't be shown: say so instead
@@ -115,6 +118,12 @@ fun ArenaScreen(friend: String? = null) {
             SpacerW(12.dp)
             Text(hd(if (friend != null) "@$friend" else "Battle"), style = Type.h1, color = Ink.ink, modifier = Modifier.weight(1f), maxLines = 1)
             record?.let { r -> if (r.wins + r.losses > 0) Text("${r.wins}–${r.losses}", style = Type.h3, color = Ink.soft) }
+            SpacerW(12.dp)
+            Box(
+                Modifier.size(46.dp).themedEdge(CircleShape).clip(CircleShape).background(Ink.card)
+                    .squishy { Sheets.show { BattleIntroSheet() } }.semantics { contentDescription = "How battles go" },
+                contentAlignment = Alignment.Center,
+            ) { Text("?", style = Type.h2, color = Ink.ink) }
         }
         SpacerH(14.dp)
 
@@ -123,9 +132,7 @@ fun ArenaScreen(friend: String? = null) {
         Box(Modifier.fillMaxWidth().height(360.dp).themedEdge(Shapes.card).clip(Shapes.card).background(Ink.card)) {
             when (s) {
                 is Stage.Fight -> {
-                    var over by remember(s.show) { mutableStateOf(false) }
-                    BattleStage(s.show, Modifier.fillMaxSize()) { over = true; if (!s.replay) scope.launch { reload() } }
-                    if (over && s.show.winner == 0) ConfettiBurst(s.f.id, Modifier.fillMaxSize())
+                    BattleStage(s.show, Modifier.fillMaxSize()) { if (!s.replay) scope.launch { reload() } }
                 }
                 is Stage.Found -> Versus(team.map { Battle.Pick(it.kind, it.form, it.gold) }, s.m)
                 else -> if (team.size == 3) TeamOnStage(team) else Box(Modifier.fillMaxSize()) { Loading() }

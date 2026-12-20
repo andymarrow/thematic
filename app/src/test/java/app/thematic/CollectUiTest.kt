@@ -211,7 +211,9 @@ class CollectUiTest {
         click("Open")
         advance(800)
         shot("03-box")
-        repeat(3) { tap("Box"); advance(400) }
+        tap("Box"); advance(400)
+        shot("03b-box-one-tap")
+        repeat(2) { tap("Box"); advance(400) }
         until("the box's creature") { has(Wilds.wild(epic)!!.name) }
         advance(2200)
         shot("04-box-open")
@@ -229,6 +231,13 @@ class CollectUiTest {
         advance(600)
         click("Battle")
         until("the battle page") { has("Find a match") }
+        // the first time: what a battle is, as a picture, and one button
+        until("the battle's picture guide") { has("OK") }
+        advance(5200)
+        settle()
+        shot("06a-battle-intro")
+        click("OK")
+        advance(600)
         until("the last battles") { has("Recent") }
         advance(1200)
         settle()
