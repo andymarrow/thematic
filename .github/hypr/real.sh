@@ -25,7 +25,7 @@ trap keep EXIT
 
 [ -s /etc/pacman.d/gnupg/trustdb.gpg ] || { pacman-key --init > /dev/null 2>&1 && pacman-key --populate archlinux > /dev/null 2>&1; }
 sb=$(pacman -S --help 2>&1 | grep -q -- --disable-sandbox && echo --disable-sandbox)
-pacman -Syu --noconfirm --needed --quiet $sb hyprland waybar foot grim jq python python-pywayland wlr-protocols \
+pacman -Syu --noconfirm --needed --quiet $sb hyprland waybar foot grim jq python python-pywayland wlr-protocols pkgconf \
   wayland-protocols xorg-xwayland mesa ttf-dejavu otf-font-awesome libx11 libxext libxrender libxtst libxi libxrandr \
   fontconfig > "$OUT/pacman.log" 2>&1 || { tail -20 "$OUT/pacman.log"; exit 1; }
 note "$(Hyprland --version | head -1)"
@@ -90,6 +90,8 @@ run() { hyprctl dispatch "hl.dsp.exec_cmd(\"$1\")" > /dev/null; }
 
 waybar > "$OUT/waybar.log" 2>&1 &
 sleep 3
+hyprctl monitors -j > "$OUT/monitors-bar.json"
+note "with the bar: reserved $(jq -c '.[0].reserved' "$OUT/monitors-bar.json")"
 
 # the pretend mouse
 mkfifo /tmp/ptr
@@ -101,7 +103,8 @@ ptr() { echo "$*" > /tmp/ptr; }
 cd /tmp && /w/downloads/Floofs.AppImage --appimage-extract > /dev/null 2>&1; cd /w
 APP=/tmp/squashfs-root/AppRun
 [ -x "$APP" ] || { bad "no AppImage to run"; exit 1; }
-env FLOOFS_CHECK=1 FLOOFS_QUIET=1 FLOOFS_TOUR=1 FLOOFS_TOUR_MS=200 "$APP" > "$OUT/app.out" 2>&1 &
+# (opened by Hyprland, as from Omarchy's menu: with Hyprland's own settings, the X screen for the Floofs window too)
+run "env FLOOFS_CHECK=1 FLOOFS_QUIET=1 FLOOFS_TOUR=1 FLOOFS_TOUR_MS=200 $APP > $OUT/app.out 2>&1"
 for i in $(seq 1 120); do grep -q "check: window closed" "$LOG" 2>/dev/null && break; sleep 1; done
 grep -q "floofs' layer ready" "$LOG" && ok "the floofs' layer opened" || bad "no layer: $(grep -E 'wayland|layer' "$LOG" | head -3 | tr '\n' ' ')"
 grep -q "floof windows ready" "$LOG" && bad "floofs fell back to X windows" || ok "no X windows for the floofs"
