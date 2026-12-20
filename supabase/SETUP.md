@@ -195,6 +195,12 @@ always have everything, and you can give someone the pass for free: in the Inbox
 or open them in **Insights** and tap **Give the pass**. Someone who hasn't signed up yet gets it when they sign in
 with that email. A pass someone paid for can't be taken back there.
 
+**Pictures with a note.** People can add up to three pictures in **Tell us** (a hat they like, something that looks
+wrong). Run [`notes_pics.sql`](notes_pics.sql) after `extras.sql`, the same way (and again whenever you run
+`extras.sql` again). The pictures stay in your database, only you can see them: in the app's Inbox each note says how
+many it has, and on `https://floofs-world.miheretab.space/admin` under **Inbox** you see them, and click one to see it
+big. Deleting a note deletes its pictures. Until this file is run, notes still arrive, without their pictures.
+
 **Taking payments with Polar.**
 
 1. At [polar.sh](https://polar.sh) create an organization, then **Catalog → New Product**: name `Floofs`,

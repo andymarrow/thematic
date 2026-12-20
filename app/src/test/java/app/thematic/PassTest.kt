@@ -40,6 +40,7 @@ class PassTest {
     private var notesToday = 0
     @Volatile private var shop: String? = null
     @Volatile private var giveMissing = false
+    @Volatile private var picsMissing = false
 
     @Before fun setUp() {
         server = FakeHttp { _, path, headers, body, reply ->
@@ -47,8 +48,9 @@ class PassTest {
             when (path) {
                 "/rest/v1/rpc/my_pass" -> reply(passCode, if (passCode == 200) pass else """{"code":"PGRST202","message":"Could not find the function"}""")
                 "/rest/v1/rpc/note_send" ->
-                    if (++notesToday > 5) reply(400, """{"code":"P0001","message":"limit"}""") else reply(204, "")
-                "/rest/v1/rpc/notes_list" -> reply(200, """[{"id":9,"kind":"wish","body":"A sloth","app":"0.8.4","at":"2026-12-14T08:00:00+00:00","done":false,"from":"ann","pass":true},
+                    if (picsMissing && JSONObject(body).has("pics")) reply(404, """{"code":"PGRST202","message":"Could not find the function public.note_send"}""")
+                    else if (++notesToday > 5) reply(400, """{"code":"P0001","message":"limit"}""") else reply(204, "")
+                "/rest/v1/rpc/notes_list" -> reply(200, """[{"id":9,"kind":"wish","body":"A sloth","app":"0.8.4","at":"2026-12-14T08:00:00+00:00","done":false,"from":"ann","pass":true,"pics":[31,32]},
                     {"id":4,"kind":"feedback","body":"Too loud","app":null,"at":"2026-12-13T08:00:00+00:00","done":true,"from":null,"pass":false}]""")
                 "/rest/v1/rpc/inbox_counts" -> reply(200, """{"open":1,"wishes":1,"players":12,"passes":3}""")
                 "/rest/v1/rpc/pass_gift" -> reply(204, "")
@@ -206,12 +208,32 @@ class PassTest {
         assertEquals("That's plenty for today. Try again tomorrow.", app.thematic.ui.wishSorry("limit"))
     }
 
+    @Test fun picturesGoWithTheNote() = runBlocking {
+        val a = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
+        Notes.send(wish = true, body = "", version = "1.3.0", pics = listOf(a, a, a, a))
+        val j = JSONObject(seen.last().substringAfter("auth=- "))
+        val pics = j.getJSONArray("pics")
+        assertEquals("three at most", 3, pics.length())
+        assertEquals("/9j/AQID", pics.getString(0))
+        assertEquals("", j.getString("body"))
+        // no pictures: the same call as before, so older servers take it
+        Notes.send(wish = true, body = "A hat", version = "1.3.0")
+        assertFalse(JSONObject(seen.last().substringAfter("auth=- ")).has("pics"))
+        // a server that hasn't had notes_pics.sql: the words still go
+        picsMissing = true
+        Notes.send(wish = true, body = "A hat like this", version = "1.3.0", pics = listOf(a))
+        assertEquals("A hat like this", JSONObject(seen.last().substringAfter("auth=- ")).getString("body"))
+        assertFalse(JSONObject(seen.last().substringAfter("auth=- ")).has("pics"))
+        try { Notes.send(true, "", "1.3.0", listOf(a)); fail("nothing to send without the pictures") } catch (f: Supa.Fail) { assertEquals("missing", f.key) }
+    }
+
     @Test fun theInboxReadsWhatTheServerSends() = runBlocking {
         signIn()
         val notes = Notes.list(openOnly = true)
         assertEquals(2, notes.size)
         assertTrue(notes[0].wish); assertEquals("A sloth", notes[0].body); assertEquals("ann", notes[0].from); assertTrue(notes[0].pass); assertTrue(notes[0].at > 0)
         assertFalse(notes[1].wish); assertNull(notes[1].from); assertNull(notes[1].app); assertTrue(notes[1].done)
+        assertEquals(listOf(31L, 32L), notes[0].pics); assertEquals("older servers send none", emptyList<Long>(), notes[1].pics)
         assertEquals(Notes.Counts(1, 1, 12, 3), Notes.counts())
         Notes.gift("@Ann ", true)
         assertEquals("ann", JSONObject(seen.last().substringAfter("access-1 ")).getString("handle"))

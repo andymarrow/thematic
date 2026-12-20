@@ -41,6 +41,13 @@ fun MacDen(
     content: @androidx.compose.runtime.Composable () -> Unit,
 ) = content()
 
+/** A thin bar beside a long list on the computer, so it plainly goes on below; a phone's lists need none. */
+@androidx.compose.runtime.Composable
+fun ListScrollbar(
+    @Suppress("UNUSED_PARAMETER") state: androidx.compose.foundation.lazy.LazyListState,
+    @Suppress("UNUSED_PARAMETER") modifier: androidx.compose.ui.Modifier,
+) {}
+
 /** The Mac's own switches (little sounds); the phone has none. */
 @androidx.compose.runtime.Composable
 fun MacToggles() {}

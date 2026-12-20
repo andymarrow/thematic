@@ -47,6 +47,19 @@ private val START = Regex("^Start button")
 private val PCS = Regex("""\bPC's\b""")
 private val PC = Regex("""\bPC\b""")
 
+/** A thin bar beside a long list, always there while the list goes on below: a mouse wheel's page shows it scrolls. */
+@androidx.compose.runtime.Composable
+fun ListScrollbar(state: androidx.compose.foundation.lazy.LazyListState, modifier: androidx.compose.ui.Modifier) {
+    androidx.compose.foundation.VerticalScrollbar(
+        androidx.compose.foundation.rememberScrollbarAdapter(state),
+        modifier.testTag("scrollbar"),
+        style = androidx.compose.foundation.ScrollbarStyle(
+            minimalHeight = 48.dp, thickness = 6.dp, shape = Shapes.pill, hoverDurationMillis = 150,
+            unhoverColor = Ink.ink.copy(alpha = 0.25f), hoverColor = Ink.ink.copy(alpha = 0.5f),
+        ),
+    )
+}
+
 /** The Mac's own settings: their little sounds (off, only when you play, or all) and how loud. */
 @androidx.compose.runtime.Composable
 fun MacToggles() {

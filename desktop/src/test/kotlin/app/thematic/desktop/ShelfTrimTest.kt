@@ -62,15 +62,17 @@ class ShelfTrimTest {
     fun behindTheWindowInFrontTheyWalkBackOrHopDown() {
         // the right of Safari's top now behind a window in front, the floof just inside that part: no jump, it walks
         // onto the free part and stays on Safari
+        // (the free part ends 8 points left of wherever it landed: only just inside the covered part)
         val (life, d, p) = sitAt(650f)
-        val t = trimmed(d, 140f, 640f)
+        val edge = p.x / d.scale - 8f
+        val t = trimmed(d, 140f, edge)
         var last = p.x; var biggest = 0f
         run(life, t, 3f) { biggest = maxOf(biggest, abs(p.x - last)); last = p.x }
         assertEquals(Surf.SHELF, p.surface, "still on Safari (${p.mode})")
-        assertTrue(p.x / d.scale < 640f, "on the free part: ${p.x / d.scale}")
+        assertTrue(p.x / d.scale < edge, "on the free part: ${p.x / d.scale} (ends at $edge)")
         assertTrue(biggest < 30f * d.scale, "walked, didn't jump: biggest step ${biggest / d.scale} points")
         // its home there is on the free part too
-        if (p.homeSurf == Surf.SHELF) assertTrue(p.homeX / d.scale < 640f, "home on the free part: ${p.homeX / d.scale}")
+        if (p.homeSurf == Surf.SHELF) assertTrue(p.homeX / d.scale < edge, "home on the free part: ${p.homeX / d.scale}")
         // well inside the covered part (walking out would cross the window in front): it hops down instead
         val (life3, d3, w) = sitAt(860f)
         run(life3, trimmed(d3, 140f, 640f), 1.5f)

@@ -1,5 +1,6 @@
 package app.thematic.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +45,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -73,13 +83,49 @@ import kotlinx.coroutines.withContext
 /*
  * The Mall (docs/mac/brief-v5.md): on the left a fitting room with your floofs on a little stage, wearing what you
  * click and doing the move you pick; on the right the aisles, clothes first, then moves. Trying is free and instant,
- * locked or not; the button underneath says exactly what it will do. Everything is free with the pass, some things
- * without it. Nothing is sold by the piece.
+ * locked or not: pieces from different shelves go on together (a hat, a top and a scarf), one per shelf, and clicking
+ * one again takes it off. One button puts the whole look on the floofs on the screen; the round one beside it undoes.
+ * Everything is free with the pass, some things without it. Nothing is sold by the piece.
  */
 
-private sealed class Trying {
-    data class Cloth(val piece: Piece, val way: Int) : Trying()
-    data class Move(val move: MoveDef) : Trying()
+/**
+ * The look being put together in the fitting room for [who] ("*" or a member id). It starts as what they wear now;
+ * nothing changes on the screen until it's worn.
+ */
+private class Fitting(val who: String) {
+    var look by mutableStateOf(Closet.outfit(who))
+    /** A move being looked at on the stage. */
+    var move by mutableStateOf<MoveDef?>(null)
+    /** The shelf clicked last (on a phone its piece's colours sit under the stage). */
+    var shelf by mutableStateOf<Aisle?>(null)
+    /** What everyone wore before the last wear, for one undo. */
+    var before by mutableStateOf<Map<String, Map<Aisle, Choice>>?>(null)
+    /** Just worn: the button says so for a moment. */
+    var justWorn by mutableStateOf(false)
+
+    /** On, or off again if it's already on. */
+    fun tap(p: Piece, way: Int) = set(if (look[p.aisle]?.id == p.id) look - p.aisle else look + (p.aisle to Choice(p.id, way)), p.aisle)
+    fun colour(p: Piece, way: Int) = set(look + (p.aisle to Choice(p.id, way)), p.aisle)
+    fun off(a: Aisle) = set(look - a, shelf)
+    private fun set(l: Map<Aisle, Choice>, a: Aisle?) { look = l; shelf = a; move = null; justWorn = false }
+
+    /** The stage shows something other than what they wear. */
+    val changed: Boolean get() = Closet.planned(who, look) != Closet.worn
+    /** Something new on the stage needs the pass. */
+    val locked: Boolean get() {
+        val now = Closet.outfit(who)
+        return look.any { (a, c) -> c != now[a] && Catalog.piece(c.id)?.let { !Closet.open(it) } == true }
+    }
+    val canUndo: Boolean get() = changed || before != null
+
+    fun wear() { before = Closet.wearAll(who, look); look = Closet.outfit(who); justWorn = true }
+
+    /** Back to what they wear; once more, back to what they wore before the last wear. */
+    fun undo() {
+        if (changed) look = Closet.outfit(who)
+        else before?.let { Closet.restore(it); before = null; look = Closet.outfit(who) }
+        justWorn = false
+    }
 }
 
 private val AISLE_EMOJI = mapOf(
@@ -127,21 +173,21 @@ private fun WideMall() {
     val s by Store.settings.collectAsState()
     val squad = remember(s.squad) { s.squad.mapNotNull { it.member }.distinctBy { it.id }.ifEmpty { Packs.all.first().members } }
     var who by remember { mutableStateOf(Closet.EVERYONE) }
-    var trying by remember { mutableStateOf<Trying?>(null) }
+    val f = remember(who) { Fitting(who) }
     var query by remember { mutableStateOf("") }
     val target = squad.firstOrNull { it.id == who }
     // the floof the tiles show: the one picked, or the first of the squad
     val model = target ?: squad.first()
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val worn = Closet.worn
+    val now = Closet.outfit(who)
     val q = query.trim().lowercase()
     val pieces = Catalog.pieces.filter { (q.isEmpty() || it.name.lowercase().contains(q)) && (target == null || Catalog.fits(it, target.look)) }
     val moves = Catalog.moves.filter { q.isEmpty() || it.name.lowercase().contains(q) }
 
     Row(Modifier.fillMaxSize().padding(start = 36.dp, end = 28.dp, top = 24.dp, bottom = 20.dp).testTag("mall"), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
         FittingRoom(
-            squad = squad, who = who, onWho = { who = it }, trying = trying,
+            squad = squad, who = who, onWho = { who = it }, f = f,
             modifier = Modifier.width(372.dp).fillMaxHeight(),
         )
         Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -157,7 +203,8 @@ private fun WideMall() {
                 }
             }
             SpacerH(14.dp)
-            LazyColumn(state = list, modifier = Modifier.fillMaxSize().testTag("mall-aisles"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.fillMaxSize()) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 16.dp).testTag("mall-aisles"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pieces.isNotEmpty()) item { WingTitle("Clothes", if (target == null) "For everyone, or pick a floof" else "For ${target.name}") }
                 for (a in Aisle.values()) {
                     val here = pieces.filter { it.aisle == a }
@@ -167,15 +214,15 @@ private fun WideMall() {
                             ShelfTitle("${AISLE_EMOJI[a]}  ${a.title}")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 for (p in here) {
-                                    val mine = Closet.choiceOf(target?.id ?: Closet.EVERYONE, a)
-                                    val on = mine?.id == p.id
-                                    val sel = (trying as? Trying.Cloth)?.piece?.id == p.id
-                                    val way = (trying as? Trying.Cloth)?.takeIf { it.piece.id == p.id }?.way ?: if (on) mine!!.way else 0
+                                    val picked = f.look[a]?.takeIf { it.id == p.id }
+                                    val wornNow = now[a]?.takeIf { it.id == p.id }
+                                    val way = picked?.way ?: wornNow?.way ?: 0
                                     val wearer = if (target != null) target else squad.firstOrNull { Catalog.fits(p, it.look) } ?: model
-                                    PieceTile(p, way, wearer, on = on, selected = sel) { w ->
-                                        trying = Trying.Cloth(p, w)
-                                        macSound("wear", 0.7f)
-                                    }
+                                    PieceTile(
+                                        p, way, wearer, worn = wornNow != null, inLook = picked != null,
+                                        onTap = { f.tap(p, way); macSound("wear", 0.7f) },
+                                        onWay = { w -> f.colour(p, w); macSound("wear", 0.7f) },
+                                    )
                                 }
                             }
                             SpacerH(14.dp)
@@ -191,9 +238,7 @@ private fun WideMall() {
                         Column {
                             ShelfTitle(sh.title)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                for (m in here) MoveTile(m, learned = m.id in Closet.learned, selected = (trying as? Trying.Move)?.move?.id == m.id) {
-                                    trying = Trying.Move(m)
-                                }
+                                for (m in here) MoveTile(m, learned = m.id in Closet.learned, selected = f.move?.id == m.id) { f.move = m }
                             }
                             SpacerH(14.dp)
                         }
@@ -201,9 +246,11 @@ private fun WideMall() {
                 }
                 item { SpacerH(40.dp) }
             }
+            // a thin bar down the side: the aisles go on below
+            ListScrollbar(list, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+            }
         }
     }
-    @Suppress("UNUSED_EXPRESSION") worn
 }
 
 @Composable
@@ -237,7 +284,7 @@ private fun SearchBox(text: String, onText: (String) -> Unit, modifier: Modifier
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FittingRoom(squad: List<Member>, who: String, onWho: (String) -> Unit, trying: Trying?, modifier: Modifier) {
+private fun FittingRoom(squad: List<Member>, who: String, onWho: (String) -> Unit, f: Fitting, modifier: Modifier) {
     val target = squad.firstOrNull { it.id == who }
     val onStage = if (target != null) listOf(target) else squad.take(4)
     val shape = Shapes.r(28)
@@ -251,12 +298,12 @@ private fun FittingRoom(squad: List<Member>, who: String, onWho: (String) -> Uni
         // the stage takes what's left, up to 300: in a short window it's the stage that gives, never the button
         // (its floofs come down a size to fit, see pinRow)
         Column(Modifier.weight(1f)) {
-            MallStage(onStage, trying, Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 120.dp, max = 300.dp), big = 130f)
+            MallStage(onStage, f, Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 120.dp, max = 300.dp), big = 130f)
             SpacerH(12.dp)
-            WornChips(who, target)
+            LookChips(f)
         }
         SpacerH(12.dp)
-        Action(who, target, trying)
+        Action(target, f)
     }
 }
 
@@ -265,25 +312,23 @@ private fun FittingRoom(squad: List<Member>, who: String, onWho: (String) -> Uni
  * at again and again. [big]: how big one floof alone stands; a few side by side are smaller, so they never bump.
  */
 @Composable
-private fun MallStage(onStage: List<Member>, trying: Trying?, modifier: Modifier, big: Float) {
+private fun MallStage(onStage: List<Member>, f: Fitting, modifier: Modifier, big: Float) {
     val density = LocalDensity.current.density
     val floofSize = when (onStage.size) { 1 -> big; 2 -> big * 0.74f; 3 -> big * 0.585f; else -> big * 0.477f }
     val engine = rememberPinnedEngine("mall-stage-${onStage.joinToString { it.id }}", onStage, floofSize, dressed = false)
     remember(engine) { engine.choreo = Choreo(engine)::pose; 0 }
-    // what they wear on stage: their clothes now, with whatever is being tried on
-    LaunchedEffect(engine, trying, Closet.worn, Pass.has) {
+    // what they wear on stage: the look being put together (what they'd wear once it's worn)
+    LaunchedEffect(engine, f, f.look, Closet.worn, Pass.has) {
+        val plan = Closet.planned(f.who, f.look)
         for (p in engine.pets) {
             val m = onStage.firstOrNull { it.id == p.member.id } ?: continue
-            val l = when (val t = trying) {
-                is Trying.Cloth -> if (Catalog.fits(t.piece, m.look)) tryOn(m, t.piece, t.way) else Engine.dress(m)
-                else -> Engine.dress(m)
-            }
+            val l = Closet.dressAs(m, plan)
             p.member = m.copy(look = l); p.look = l
         }
     }
     // a move being looked at: they do it, again and again, until something else is picked
-    LaunchedEffect(engine, trying) {
-        val mv = (trying as? Trying.Move)?.move ?: return@LaunchedEffect
+    LaunchedEffect(engine, f.move) {
+        val mv = f.move ?: return@LaunchedEffect
         delay(150)
         while (true) {
             engine.pets.forEachIndexed { i, p -> if (i == 0 || onStage.size > 1) engine.doMove(p, mv) }
@@ -304,73 +349,107 @@ private fun MallStage(onStage: List<Member>, trying: Trying?, modifier: Modifier
     }
 }
 
-/** What the picked floof (or everyone) has on from the Mall; × takes it off. */
+/** The look on the stage, piece by piece; × takes one off. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WornChips(who: String, target: Member?) {
-    val on = Aisle.values().mapNotNull { a -> Closet.choiceOf(target?.id ?: Closet.EVERYONE, a)?.let { a to it } }
-        .filter { it.second.id != Choice.NONE }
-    if (on.isEmpty()) return
+private fun LookChips(f: Fitting) {
+    if (f.look.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((a, ch) in on) {
-            val p = Catalog.piece(ch.id) ?: continue
-            val way = p.ways.getOrElse(ch.way) { p.ways.first() }
-            Row(
-                Modifier.clip(Shapes.pill).background(Ink.paper).border(1.dp, Ink.line, Shapes.pill)
-                    .squishy { Closet.wear(who, a, if (target != null && Closet.worn[who]?.get(a) == null) Choice(Choice.NONE) else null) }
-                    .padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(way.c1)).border(1.dp, Ink.line, CircleShape))
-                SpacerW(6.dp)
-                Text(p.name, style = Type.small, color = Ink.ink)
-                SpacerW(6.dp)
-                Text("×", style = Type.small, color = Ink.soft)
+        for (a in Aisle.values()) LookChip(f, a)
+    }
+}
+
+@Composable
+private fun LookChip(f: Fitting, a: Aisle) {
+    val ch = f.look[a] ?: return
+    val p = Catalog.piece(ch.id) ?: return
+    val way = p.ways.getOrElse(ch.way) { p.ways.first() }
+    Row(
+        Modifier.clip(Shapes.pill).background(Ink.paper).border(1.dp, Ink.line, Shapes.pill)
+            .squishy { f.off(a) }.testTag("look-${p.id}")
+            .padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(12.dp).clip(CircleShape).background(Color(way.c1)).border(1.dp, Ink.line, CircleShape))
+        SpacerW(6.dp)
+        Text(p.name, style = Type.small, color = Ink.ink)
+        SpacerW(6.dp)
+        Text("×", style = Type.small, color = Ink.soft)
+    }
+}
+
+/**
+ * Under the stage: a move's own button (teach it, or forget it), else the round undo and the button that puts the
+ * look on the floofs on the screen (greyed until there's something new to wear; the pass's, if something new needs it).
+ */
+@Composable
+private fun Action(target: Member?, f: Fitting) {
+    val mv = f.move
+    if (mv != null) {
+        val known = mv.id in Closet.learned
+        when {
+            !Closet.open(mv) -> ToyButton("Get everything · \$4.99", Modifier.fillMaxWidth().testTag("mall-pass"), leading = "🔓") { Unlock.show() }
+            known -> ToyButton("They know it · forget", Modifier.fillMaxWidth().testTag("mall-forget"), color = Ink.paper, textColor = Ink.ink) { Closet.teach(mv.id, false) }
+            else -> ToyButton("Teach them ${mv.name}", Modifier.fillMaxWidth().testTag("mall-teach")) {
+                Closet.teach(mv.id, true)
+                macSound("sparkle", 0.8f)
+            }
+        }
+        return
+    }
+    LaunchedEffect(f, f.justWorn) { if (f.justWorn) { delay(1600); f.justWorn = false } }
+    val changed = f.changed
+    Row(Modifier.fillMaxWidth()) {
+        UndoButton(f.canUndo) { f.undo(); macSound("wear", 0.5f) }
+        SpacerW(10.dp)
+        val wide = Modifier.weight(1f)
+        when {
+            changed && f.locked -> ToyButton("Get everything · \$4.99", wide.testTag("mall-pass"), leading = "🔓") { Unlock.show() }
+            f.justWorn && !changed -> ToyButton("✓  Worn", wide.testTag("mall-worn"), color = Ink.mint, textColor = Ink.onPack) {}
+            else -> ToyButton(if (target == null) "Dress everyone" else "Dress ${target.name}", wide.testTag("mall-wear"), enabled = changed) {
+                f.wear()
+                macSound("wear", 1f)
             }
         }
     }
 }
 
-/** The one button: it says exactly what it does. */
+/** A quiet round button with a curved arrow: undo. */
 @Composable
-private fun Action(who: String, target: Member?, trying: Trying?) {
-    val forWhom = target?.name ?: "everyone"
-    when (trying) {
-        is Trying.Cloth -> {
-            val p = trying.piece
-            val open = Closet.open(p)
-            val wearing = Closet.choiceOf(target?.id ?: Closet.EVERYONE, p.aisle)?.let { it.id == p.id && it.way == trying.way } == true
-            when {
-                !open -> ToyButton("Get everything · \$4.99", Modifier.fillMaxWidth().testTag("mall-pass"), leading = "🔓") { Unlock.show() }
-                wearing -> ToyButton("Take off the ${p.name.lowercase()}", Modifier.fillMaxWidth().testTag("mall-off"), color = Ink.paper, textColor = Ink.ink) {
-                    Closet.wear(who, p.aisle, if (target != null) Choice(Choice.NONE) else null)
-                }
-                else -> ToyButton("Put it on $forWhom", Modifier.fillMaxWidth().testTag("mall-wear")) {
-                    Closet.wear(who, p.aisle, Choice(p.id, trying.way))
-                    macSound("wear", 1f)
-                }
+private fun UndoButton(enabled: Boolean, onClick: () -> Unit) {
+    val tint = if (enabled) Ink.ink else Ink.faint
+    Box(
+        Modifier.size(58.dp).squishy(enabled, onClick).clip(CircleShape).background(Ink.paper).border(1.5.dp, Ink.line, CircleShape)
+            .semantics { contentDescription = "Undo" }.testTag("mall-undo"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(26.dp)) {
+            val sw = 2.6.dp.toPx()
+            val w = size.width; val h = size.height
+            // a hook: from the head on the left, along, round and back underneath
+            val r = h * 0.22f
+            val path = Path().apply {
+                moveTo(w * 0.2f, h * 0.38f)
+                lineTo(w * 0.62f, h * 0.38f)
+                arcTo(Rect(Offset(w * 0.62f - r, h * 0.38f), Size(2 * r, 2 * r)), -90f, 180f, false)
+                lineTo(w * 0.36f, h * 0.38f + 2 * r)
             }
+            drawPath(path, tint, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val tip = Offset(w * 0.2f, h * 0.38f)
+            val a = h * 0.17f
+            drawLine(tint, tip, Offset(tip.x + a, tip.y - a), sw, StrokeCap.Round)
+            drawLine(tint, tip, Offset(tip.x + a, tip.y + a), sw, StrokeCap.Round)
         }
-        is Trying.Move -> {
-            val m = trying.move
-            val known = m.id in Closet.learned
-            when {
-                !Closet.open(m) -> ToyButton("Get everything · \$4.99", Modifier.fillMaxWidth().testTag("mall-pass"), leading = "🔓") { Unlock.show() }
-                known -> ToyButton("They know it · forget", Modifier.fillMaxWidth().testTag("mall-forget"), color = Ink.paper, textColor = Ink.ink) { Closet.teach(m.id, false) }
-                else -> ToyButton("Teach them ${m.name}", Modifier.fillMaxWidth().testTag("mall-teach")) {
-                    Closet.teach(m.id, true)
-                    macSound("sparkle", 0.8f)
-                }
-            }
-        }
-        null -> Text(onMac("Tap anything to try it on.", "Click anything to try it on."), style = Type.body, color = Ink.soft, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
     }
 }
 
 // ---------------------------------------------------------------- tiles
 
 @Composable
-private fun PieceTile(p: Piece, way: Int, wearer: Member, on: Boolean, selected: Boolean, compact: Boolean = false, onTry: (Int) -> Unit) {
+private fun PieceTile(
+    p: Piece, way: Int, wearer: Member, worn: Boolean, inLook: Boolean, compact: Boolean = false,
+    onTap: () -> Unit, onWay: (Int) -> Unit,
+) {
     val shape = Shapes.r(20)
     val w = p.ways.getOrElse(way) { p.ways.first() }
     val key = "${wearer.id}|${p.id}|$way|${Closet.worn.hashCode()}"
@@ -385,22 +464,26 @@ private fun PieceTile(p: Piece, way: Int, wearer: Member, on: Boolean, selected:
     }
     Column(
         (if (compact) Modifier.fillMaxWidth() else Modifier.width(150.dp)).clip(shape).background(Ink.card)
-            .border(if (selected) 2.5.dp else 1.dp, if (selected) Ink.berry else Ink.line, shape)
-            .squishy { onTry(way) }.padding(if (compact) 7.dp else 10.dp).testTag("piece-${p.id}"),
+            .border(if (inLook) 2.5.dp else 1.dp, if (inLook) Ink.berry else Ink.line, shape)
+            .squishy(onClick = onTap).padding(if (compact) 7.dp else 10.dp).testTag("piece-${p.id}"),
     ) {
         Box(Modifier.fillMaxWidth().height(if (compact) 84.dp else 112.dp).clip(Shapes.r(14)).background(Color(w.c1).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             img?.let { Image(it, null, Modifier.size(if (compact) 82.dp else 108.dp)) }
             Row(Modifier.align(Alignment.TopStart).padding(6.dp)) {
                 when {
-                    on -> Tag("✓", Ink.mint)
                     p.free -> Tag("Free", Ink.sun)
                     !Pass.has -> Tag("🔒", Ink.paper, Ink.ink)
                 }
             }
+            // on the floofs now
+            if (worn) Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(if (compact) 20.dp else 24.dp).clip(CircleShape).background(Ink.mint).testTag("worn-${p.id}"),
+                contentAlignment = Alignment.Center,
+            ) { CheckMark(Ink.onPack, Modifier.size(if (compact) 11.dp else 13.dp)) }
         }
         SpacerH(8.dp)
         Text(p.name, style = Type.small, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        // on a phone the colours sit under the stage, for the piece being tried
+        // on a phone the colours sit under the stage, for the piece clicked last
         if (p.ways.size > 1 && !compact) {
             SpacerH(6.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -408,11 +491,22 @@ private fun PieceTile(p: Piece, way: Int, wearer: Member, on: Boolean, selected:
                     Box(
                         Modifier.size(12.dp).clip(CircleShape).background(Color(wy.c1))
                             .border(if (i == way) 2.dp else 1.dp, if (i == way) Ink.ink else Ink.line, CircleShape)
-                            .squishy { onTry(i) },
+                            .squishy { onWay(i) },
                     )
                 }
             }
         }
+    }
+}
+
+/** A drawn tick. */
+@Composable
+private fun CheckMark(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val sw = 2.2.dp.toPx()
+        val w = size.width; val h = size.height
+        drawLine(color, Offset(w * 0.08f, h * 0.55f), Offset(w * 0.38f, h * 0.85f), sw, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.38f, h * 0.85f), Offset(w * 0.92f, h * 0.18f), sw, StrokeCap.Round)
     }
 }
 
@@ -460,12 +554,12 @@ private val AISLE_SHORT = mapOf(
 private fun PhoneMall() {
     val squad = mallSquad()
     var who by remember { mutableStateOf(Closet.EVERYONE) }
-    var trying by remember { mutableStateOf<Trying?>(null) }
+    val f = remember(who) { Fitting(who) }
     var shelf by remember { mutableStateOf<PhoneShelf>(PhoneShelf.Clothes(Aisle.HATS)) }
     val target = squad.firstOrNull { it.id == who }
     val model = target ?: squad.first()
     val onStage = if (target != null) listOf(target) else squad.take(4)
-    val worn = Closet.worn
+    val now = Closet.outfit(who)
     val aisles = Aisle.values().filter { a -> Catalog.pieces.any { it.aisle == a && (target == null || Catalog.fits(it, target.look)) } }
     // a floof that can't wear this aisle (a car and a scarf): back to the first one it can
     LaunchedEffect(aisles) { (shelf as? PhoneShelf.Clothes)?.let { if (it.aisle !in aisles) shelf = PhoneShelf.Clothes(aisles.firstOrNull() ?: Aisle.HATS) } }
@@ -480,13 +574,15 @@ private fun PhoneMall() {
                 items(squad, key = { it.id }) { m -> Chip(m.name, who == m.id) { who = m.id } }
             }
             SpacerH(10.dp)
-            MallStage(onStage, trying, Modifier.fillMaxWidth().height(168.dp), big = 88f)
-            (trying as? Trying.Cloth)?.let { t ->
-                if (t.piece.ways.size > 1) { SpacerH(10.dp); WaysRow(t.piece, t.way) { w -> trying = Trying.Cloth(t.piece, w) } }
+            MallStage(onStage, f, Modifier.fillMaxWidth().height(168.dp), big = 88f)
+            // the colours of the piece clicked last
+            f.shelf?.let { f.look[it] }?.takeIf { f.move == null }?.let { ch ->
+                val p = Catalog.piece(ch.id)
+                if (p != null && p.ways.size > 1) { SpacerH(10.dp); WaysRow(p, ch.way) { w -> f.colour(p, w) } }
             }
             SpacerH(10.dp)
-            WornRow(who, target)
-            Action(who, target, trying)
+            LookRow(f)
+            Action(target, f)
             SpacerH(12.dp)
         }
         // the shelves
@@ -506,12 +602,14 @@ private fun PhoneMall() {
                 is PhoneShelf.Clothes -> {
                     val here = Catalog.pieces.filter { it.aisle == sh.aisle && (target == null || Catalog.fits(it, target.look)) }
                     items(here, key = { it.id }) { p ->
-                        val mine = Closet.choiceOf(target?.id ?: Closet.EVERYONE, p.aisle)
-                        val on = mine?.id == p.id
-                        val t = trying as? Trying.Cloth
-                        val way = t?.takeIf { it.piece.id == p.id }?.way ?: if (on) mine!!.way else 0
+                        val picked = f.look[p.aisle]?.takeIf { it.id == p.id }
+                        val wornNow = now[p.aisle]?.takeIf { it.id == p.id }
+                        val way = picked?.way ?: wornNow?.way ?: 0
                         val wearer = target ?: squad.firstOrNull { Catalog.fits(p, it.look) } ?: model
-                        PieceTile(p, way, wearer, on = on, selected = t?.piece?.id == p.id, compact = true) { w -> trying = Trying.Cloth(p, w) }
+                        PieceTile(
+                            p, way, wearer, worn = wornNow != null, inLook = picked != null, compact = true,
+                            onTap = { f.tap(p, way) }, onWay = { w -> f.colour(p, w) },
+                        )
                     }
                 }
                 PhoneShelf.Moves -> for (s in Shelf.values()) {
@@ -521,13 +619,12 @@ private fun PhoneMall() {
                         Text(s.title, style = Type.h3, color = Ink.ink, modifier = Modifier.padding(top = 6.dp))
                     }
                     items(here, key = { it.id }) { m ->
-                        MoveTile(m, learned = m.id in Closet.learned, selected = (trying as? Trying.Move)?.move?.id == m.id, compact = true) { trying = Trying.Move(m) }
+                        MoveTile(m, learned = m.id in Closet.learned, selected = f.move?.id == m.id, compact = true) { f.move = m }
                     }
                 }
             }
         }
     }
-    @Suppress("UNUSED_EXPRESSION") worn
 }
 
 /** The colours of the piece being tried on, under the stage. */
@@ -545,28 +642,12 @@ private fun WaysRow(p: Piece, way: Int, onWay: (Int) -> Unit) {
     }
 }
 
-/** What's on from the Mall, in one line that scrolls sideways; × takes it off. */
+/** The look on the stage, in one line that scrolls sideways; × takes a piece off. */
 @Composable
-private fun WornRow(who: String, target: Member?) {
-    val on = Aisle.values().mapNotNull { a -> Closet.choiceOf(target?.id ?: Closet.EVERYONE, a)?.let { a to it } }
-        .filter { it.second.id != Choice.NONE }
+private fun LookRow(f: Fitting) {
+    val on = Aisle.values().filter { it in f.look }
     if (on.isEmpty()) return
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-        items(on, key = { it.first.name }) { (a, ch) ->
-            val p = Catalog.piece(ch.id) ?: return@items
-            val way = p.ways.getOrElse(ch.way) { p.ways.first() }
-            Row(
-                Modifier.clip(Shapes.pill).background(Ink.paper).border(1.dp, Ink.line, Shapes.pill)
-                    .squishy { Closet.wear(who, a, if (target != null && Closet.worn[who]?.get(a) == null) Choice(Choice.NONE) else null) }
-                    .padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(way.c1)).border(1.dp, Ink.line, CircleShape))
-                SpacerW(6.dp)
-                Text(p.name, style = Type.small, color = Ink.ink)
-                SpacerW(6.dp)
-                Text("×", style = Type.small, color = Ink.soft)
-            }
-        }
+        items(on, key = { it.name }) { a -> LookChip(f, a) }
     }
 }

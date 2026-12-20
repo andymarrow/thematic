@@ -1,5 +1,6 @@
 package app.thematic.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,16 +26,30 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -112,17 +129,40 @@ fun WishScreen() {
     }
 }
 
-/** Ask for a character, or say anything else. Goes straight to the people who make Floofs. */
+/** A picture going with a note: [jpeg] already made small (see [Notes.PIC_SIDE]), [thumb] a little copy for its slot. */
+internal class Pic(val jpeg: ByteArray, val thumb: ImageBitmap)
+
+/** For tests: pictures already chosen on the Tell us card. */
+internal val LocalWishPics = staticCompositionLocalOf<SnapshotStateList<Pic>?> { null }
+
+/**
+ * Ask for a character, or say anything else, with up to three pictures (a hat they like, something that looks
+ * wrong). Goes straight to the people who make Floofs.
+ */
 @Composable
 internal fun WishCard() {
     if (!Supa.ready) return
+    val own = remember { mutableStateListOf<Pic>() }
+    val pics = LocalWishPics.current ?: own
     val scope = rememberCoroutineScope()
     var wish by rememberSaveable { mutableStateOf(true) }
     var text by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf(false) }
-    Card {
+    var over by remember { mutableStateOf(false) }
+    val add: (List<Pic>, Int) -> Unit = { got, missed ->
+        val room = Notes.PICS - pics.size
+        pics.addAll(got.take(room))
+        sent = false
+        said = if (missed > 0) wishSorry("bad_picture") else null
+    }
+    val choose = rememberPictureChooser(add)
+    Column(
+        Modifier.fillMaxWidth().themedEdge(Shapes.r(24)).clip(Shapes.r(24)).background(Ink.card)
+            .pictureDrop(room = { if (busy) 0 else Notes.PICS - pics.size }, over = { over = it }, got = add)
+            .padding(18.dp),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("A character I want", wish, color = Ink.accent, modifier = Modifier.testTag("wish-kind")) { wish = true }
             Chip("Something else", !wish, color = Ink.accent, modifier = Modifier.testTag("feedback-kind")) { wish = false }
@@ -141,22 +181,72 @@ internal fun WishCard() {
             )
         }
         SpacerH(10.dp)
+        // three square places for pictures: the chosen ones, then a "+" for each still free
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("wish-pics")) {
+            for (i in 0 until Notes.PICS) {
+                val pic = pics.getOrNull(i)
+                if (pic != null) PicSlot(pic, enabled = !busy) { pics.remove(pic); said = null }
+                else EmptySlot(over, enabled = !busy) { choose(Notes.PICS - pics.size) }
+            }
+        }
+        SpacerH(12.dp)
         ToyButton(
             when { busy -> "Sending…"; sent -> "Sent. Thank you!"; else -> "Send" },
             Modifier.fillMaxWidth().testTag("wish-send"), height = 50.dp,
             color = if (sent) Ink.mint else Ink.accent, textColor = if (sent) Ink.ink else Ink.onAccent,
-            enabled = !busy && (sent || text.trim().length >= 3),
+            enabled = !busy && (sent || text.trim().length >= 3 || pics.isNotEmpty()),
         ) {
             if (sent) return@ToyButton
             busy = true; said = null
             scope.launch {
-                runCatching { Notes.send(wish, text, BuildConfig.VERSION_NAME) }
-                    .onSuccess { sent = true; text = "" }
+                runCatching { Notes.send(wish, text, BuildConfig.VERSION_NAME, pics.map { it.jpeg }) }
+                    .onSuccess { sent = true; text = ""; pics.clear() }
                     .onFailure { said = wishSorry((it as? Supa.Fail)?.key) }
                 busy = false
             }
         }
         said?.let { SpacerH(8.dp); Text(it, style = Type.small, color = Ink.accentText) }
+    }
+}
+
+private val SLOT = 80.dp
+
+/** A free place for a picture: a dashed square with a "+". Filled and solid while a picture is held over the card. */
+@Composable
+private fun EmptySlot(over: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val shape = Shapes.r(16)
+    val edge = if (over) Ink.accent else Ink.faint
+    Box(
+        Modifier.size(SLOT).clip(shape).background(if (over) Ink.accent.copy(alpha = 0.14f).compositeOver(Ink.cream) else Ink.cream)
+            .drawBehind {
+                val o = shape.createOutline(size, layoutDirection, this)
+                drawOutline(o, edge, style = Stroke(1.5.dp.toPx(), pathEffect = if (over) null else PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))))
+            }
+            .squishy(enabled, onClick).semantics { contentDescription = "Add a picture" }.testTag("wish-pic-add"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val plus = if (over) Ink.accentText else Ink.soft
+        Box(
+            Modifier.size(22.dp).drawBehind {
+                val w = 2.5.dp.toPx()
+                drawLine(plus, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), w, StrokeCap.Round)
+                drawLine(plus, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), w, StrokeCap.Round)
+            },
+        )
+    }
+}
+
+/** A chosen picture, with a small × in its corner to take it out again. */
+@Composable
+private fun PicSlot(pic: Pic, enabled: Boolean, onRemove: () -> Unit) {
+    val shape = Shapes.r(16)
+    Box(Modifier.size(SLOT).clip(shape).background(Ink.cream).border(1.5.dp, Ink.line, shape).testTag("wish-pic")) {
+        Image(pic.thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(5.dp).size(24.dp).clip(CircleShape).background(Ink.ink)
+                .squishy(enabled, onRemove).semantics { contentDescription = "Remove" }.testTag("wish-pic-remove"),
+            contentAlignment = Alignment.Center,
+        ) { Text("×", style = Type.small, color = Ink.onInk) }
     }
 }
 
@@ -184,6 +274,7 @@ internal fun passSorry(t: Throwable, who: String): String = when (val k = (t as?
 internal fun wishSorry(key: String?) = when (key) {
     "limit" -> "That's plenty for today. Try again tomorrow."
     "too_short" -> "Say a little more."
+    "bad_picture", "too_big" -> "That picture didn't work. Try another one."
     "offline" -> "No internet right now."
     else -> "That didn't send. Try again in a bit."
 }
@@ -260,7 +351,11 @@ fun InboxScreen() {
                     Tag(if (n.wish) "Wish" else "Feedback", if (n.wish) Ink.sun else Ink.sky, if (n.wish) Ink.onSun else Ink.onPack)
                     SpacerW(8.dp)
                     Text(
-                        listOfNotNull(n.from?.let { "@$it" }, "has the pass".takeIf { n.pass }, n.app, ago((System.currentTimeMillis() - n.at).coerceAtLeast(0))).joinToString(" · "),
+                        listOfNotNull(
+                            n.from?.let { "@$it" }, "has the pass".takeIf { n.pass }, n.app,
+                            n.pics.size.takeIf { it > 0 }?.let { if (it == 1) "1 picture" else "$it pictures" },
+                            ago((System.currentTimeMillis() - n.at).coerceAtLeast(0)),
+                        ).joinToString(" · "),
                         style = Type.tiny, color = Ink.soft, maxLines = 1,
                     )
                 }

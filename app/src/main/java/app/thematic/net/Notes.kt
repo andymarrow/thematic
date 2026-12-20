@@ -9,15 +9,35 @@ import org.json.JSONObject
  */
 object Notes {
     const val MAX = 600
+    /** Pictures with one note, each already made small: no longer than [PIC_SIDE] on its longest side, at most [PIC_MAX] bytes. */
+    const val PICS = 3
+    const val PIC_SIDE = 1280
+    const val PIC_MAX = 700 * 1024
 
-    data class Note(val id: Long, val wish: Boolean, val body: String, val app: String?, val at: Long, val done: Boolean, val from: String?, val pass: Boolean)
+    data class Note(
+        val id: Long, val wish: Boolean, val body: String, val app: String?, val at: Long, val done: Boolean, val from: String?, val pass: Boolean,
+        val pics: List<Long> = emptyList(),
+    )
     data class Counts(val open: Int, val wishes: Int, val players: Int, val passes: Int)
 
-    /** Sends a note. Throws [Supa.Fail]: "limit" (five a day), "too_short", "offline"… */
-    suspend fun send(wish: Boolean, body: String, version: String) {
-        val args = JSONObject().put("kind", if (wish) "wish" else "feedback").put("body", body.trim().take(MAX))
+    /**
+     * Sends a note, with up to [PICS] pictures (JPEG, already small). With pictures the words may be left out.
+     * Throws [Supa.Fail]: "limit" (five a day), "too_short", "too_big", "bad_picture", "offline"…
+     */
+    suspend fun send(wish: Boolean, body: String, version: String, pics: List<ByteArray> = emptyList()) {
+        val words = body.trim().take(MAX)
+        fun args() = JSONObject().put("kind", if (wish) "wish" else "feedback").put("body", words)
             .put("device", Pass.device()).put("app", version)
-        Supa.rpc("note_send", args, signedIn = Supa.session.value != null)
+        val signedIn = Supa.session.value != null
+        if (pics.isEmpty()) { Supa.rpc("note_send", args(), signedIn = signedIn); return }
+        val withPics = args().put("pics", JSONArray(pics.take(PICS).map { java.util.Base64.getEncoder().encodeToString(it) }))
+        try {
+            Supa.rpc("note_send", withPics, signedIn = signedIn)
+        } catch (f: Supa.Fail) {
+            // the database hasn't had notes_pics.sql yet: the words still go
+            if (f.key != "missing" || words.length < 3) throw f
+            Supa.rpc("note_send", args(), signedIn = signedIn)
+        }
     }
 
     suspend fun list(openOnly: Boolean, before: Long? = null): List<Note> {
@@ -60,5 +80,6 @@ object Notes {
         id = j.optLong("id"), wish = j.optString("kind") == "wish", body = j.optString("body"),
         app = if (j.isNull("app")) null else j.optString("app"), at = Account.time(j.opt("at")) ?: 0,
         done = j.optBoolean("done"), from = if (j.isNull("from")) null else j.optString("from"), pass = j.optBoolean("pass"),
+        pics = j.optJSONArray("pics")?.let { a -> List(a.length()) { a.optLong(it) } }.orEmpty(),
     )
 }
