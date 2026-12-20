@@ -209,6 +209,9 @@ jobs:
 
   hyprland-real:
     needs: build
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/hyprland-real.yml
     with:
       this-run: true
