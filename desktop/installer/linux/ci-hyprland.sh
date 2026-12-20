@@ -181,20 +181,23 @@ swaymsg '[app_id=termA] fullscreen disable' > /dev/null; sleep 3
 back=$(awk '$4!="HIDDEN"' "$TOUR" | wc -l)
 [ "$back" -gt 0 ] && ok "they come back after full screen ($back out)" || bad "not back after full screen"
 
-# a dock along the bottom (Omarchy 4's): the bottom edge is the dock's, the floofs' room goes under the bar
-echo '[{"namespace":"omarchy-dock","x":0,"y":700,"w":1440,"h":200,"level":2}]' > "$ST/layers.json"; sleep 5
+# a dock along the bottom (Omarchy 4's): the bottom edge is the dock's, so the floofs keep no room: the tiles get the
+# whole screen under the bar and the floofs stand on its bottom edge, over them (as on a Mac)
+echo '[{"namespace":"omarchy-dock","x":0,"y":700,"w":1440,"h":200,"level":2}]' > "$ST/layers.json"; sleep 6
 topws=$(swaymsg -t get_workspaces -r | "$PY" -I -c 'import json,sys; print(min(w["rect"]["y"] for w in json.load(sys.stdin) if w["visible"]))')
 botws=$(swaymsg -t get_workspaces -r | "$PY" -I -c 'import json,sys; print(max(w["rect"]["y"]+w["rect"]["height"] for w in json.load(sys.stdin) if w["visible"]))')
 grim "$OUT/06-dock.png"; cp "$TOUR" "$OUT/06-dock-tour.txt" 2>/dev/null
-low_ok=$(awk -v t="$topws" '$4!="HIDDEN" && $3 > t - 10 {print $1}' "$TOUR")
-grep -q "the floofs' room along the top" "$LOG" && [ "$topws" -gt 100 ] && [ "$botws" -gt 870 ] && [ -z "$low_ok" ] \
-  && ok "a dock along the bottom: their room goes under the bar (tiles from $topws to $botws)" \
-  || bad "with a dock: tiles $topws-$botws, below the room: ${low_ok:-none}, log: $(grep "room along" "$LOG" | tail -2 | tr '\n' ';')"
+# (every floof standing or sitting on the floor is down at the bottom edge)
+high=$(awk '$4!="HIDDEN" && ($5=="ICON" || $5=="FLOOR") && ($4=="PERCH" || $4=="WALK") && $3 < 800 {print $1}' "$TOUR")
+[ "$topws" -lt 100 ] && [ "$botws" -gt 880 ] && [ -z "$high" ] \
+  && ok "a dock along the bottom: no room, the tiles from $topws to $botws and the floofs on the bottom edge" \
+  || bad "with a dock: tiles $topws-$botws, floofs not down at the bottom: ${high:-none}, log: $(grep "room along" "$LOG" | tail -2 | tr '\n' ';')"
 # (the clock and battery floofs on the same floor as the others, not lower)
 spread=$(awk '$4!="HIDDEN" && ($5=="ICON" || $5=="FLOOR") && ($4=="PERCH" || $4=="WALK") {print $3}' "$TOUR" | sort -n | awk 'NR==1{a=$1} {b=$1} END{print b-a}')
-[ "${spread:-99}" -le 6 ] && ok "every floof on the same floor in the room under the bar" || bad "floofs at different heights in the room under the bar: $(cat "$TOUR" | tr '\n' ';')"
-echo '[]' > "$ST/layers.json"; sleep 20
-grep "room along" "$LOG" | tail -1 | grep -q "bottom" && ok "the dock gone: the room back along the bottom" || bad "the room didn't go back to the bottom: $(grep "room along" "$LOG" | tail -1)"
+[ "${spread:-99}" -le 6 ] && ok "every floof on the same floor along the bottom" || bad "floofs at different heights along the bottom: $(cat "$TOUR" | tr '\n' ';')"
+# (the dock a minute gone: their room back along the bottom)
+echo '[]' > "$ST/layers.json"; sleep 70
+grep "room along" "$LOG" | tail -1 | grep -q "bottom" && ok "the dock gone: the room back along the bottom" || bad "the room didn't come back along the bottom: $(grep "room along" "$LOG" | tail -1)"
 
 # cost, nothing touched
 sleep 5

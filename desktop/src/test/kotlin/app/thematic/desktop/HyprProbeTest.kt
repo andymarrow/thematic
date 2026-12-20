@@ -233,62 +233,43 @@ class HyprProbeTest {
     }
 
     @Test
-    fun aDockAlongTheBottomSendsTheRoomUnderTheBar() {
+    fun aDockAlongTheBottomMeansNoRoom() {
         // Omarchy 4's dock along the bottom (it keeps no room of its own; the pointer at the bottom edge brings it
-        // back): the bottom edge stays the dock's, the floofs' room goes along the top, under the bar
+        // back, and a room there would push it up): the floofs keep no room, they stand on the screen's bottom edge
+        // over the windows (as on a Mac); floating windows are seats by the usual rules
         val dock = """, {"address": "0x5d1", "x": 0, "y": 740, "w": 1600, "h": 260, "namespace": "omarchy-dock", "pid": 906, "alpha": 1.0}"""
-        val (p, _) = probe(tiles, lay = layers(more2 = dock))
-        p.read(display)
-        assertTrue(p.roomAtTop)
-        // ...also when the room along the bottom lifted it first
+        val (p, _) = probe(tiles + floater, lay = layers(more2 = dock))
+        val d = p.read(display)
+        assertTrue(p.dockBelow)
+        assertEquals(999f, assertNotNull(d.dock).t)
+        assertFalse(d.floorUp)
+        assertEquals(0f, d.roomTop)
+        assertEquals(0, p.fxCut)
+        // the clock floof on the floor, under the clock
+        val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
+        assertTrue(clock.l < 800f && clock.r > 800f && clock.t == 999f, "clock $clock")
+        // ...also when a room along the bottom lifted it first (the room then goes)
         val lifted = dock.replace("\"y\": 740", "\"y\": 644")
         val (q, _) = probe(tiles, lay = layers(more2 = lifted + roomLayer), mons = monitors(reserved = "0, 26, 0, 96"), room = 96)
         q.read(display)
-        assertTrue(q.roomAtTop)
-        // in the room under the bar: the floor is the room's bottom, just above the tiles (their world stays the
-        // whole screen: one can be carried anywhere), nowhere else to sit, sparkles end at the bar
-        val strip = """, {"address": "0x5b2", "x": 0, "y": 26, "w": 1600, "h": 96, "namespace": "floofs-room", "pid": 4242}"""
-        val (r, _) = probe(tiles + floater, lay = layers(more2 = dock + strip), mons = monitors(reserved = "0, 122, 0, 0"), room = 96, roomTop = true)
-        val d = r.read(display)
-        assertEquals(Box(0f, 0f, 1600f, 1000f), d.screen)
-        assertEquals(121f, assertNotNull(d.dock).t)
-        assertEquals(26f, d.menuBar)
-        assertTrue(d.floorUp)
-        assertTrue(d.windows.isEmpty())
-        assertEquals(47, r.fxCut)
-        assertEquals(0, r.origin[1])
-        assertFalse(r.roomMisplaced)
-        // the clock floof right under the clock
-        val clock = d.barItems.first { it.kind == BarItem.CLOCK }.box
-        assertTrue(clock.l < 800f && clock.r > 800f && clock.t == 121f, "clock $clock")
-        // the bar opened again after the room, and Hyprland put it under the room: the room is made anew
-        val above = strip.replace("\"y\": 26", "\"y\": 0")
-        val bar = layers(more2 = dock + above).replace("\"y\": 0, \"w\": 1600, \"h\": 26, \"namespace\": \"waybar\"", "\"y\": 96, \"w\": 1600, \"h\": 26, \"namespace\": \"waybar\"")
-        val (u, _) = probe(tiles, lay = bar, mons = monitors(reserved = "0, 122, 0, 0"), room = 96, roomTop = true)
-        val e = u.read(display)
-        assertTrue(u.roomMisplaced)
-        // (meanwhile the Wi-Fi floof is below the bar's Wi-Fi, laid out with the bar's own height)
-        e.barItems.firstOrNull { it.kind == BarItem.WIFI }?.let { assertTrue(it.box.l > 1400f, "wifi ${it.box}") }
-        // before the room is there (the first looks): already on a floor up under the bar, as tall as it will about be
-        val (v, _) = probe(tiles, lay = layers(more2 = dock))
-        v.read(display)
-        val f = v.read(display)
-        assertTrue(f.floorUp)
-        assertEquals(122f, assertNotNull(f.dock).b)
+        assertTrue(q.dockBelow)
+        // the Floofs window: under the bar, room above it for a floof, nothing kept for a room below it
+        val box = assertNotNull(p.windowBox())
+        assertTrue(box[1] > 26f + 60f && box[1] + box[3] <= 1000f - 20f, "window ${box.toList()}")
         // a dock down a side leaves the bottom edge alone; a narrow one on the overlay level (nwg-dock) along the bottom doesn't
         val side = """, {"address": "0x5d3", "x": 0, "y": 26, "w": 220, "h": 974, "namespace": "omarchy-dock", "pid": 906}"""
         val (sd, _) = probe(tiles, lay = layers(more2 = side))
         sd.read(display)
-        assertFalse(sd.roomAtTop)
+        assertFalse(sd.dockBelow)
         val nwg = """{"address": "0x5d4", "x": 600, "y": 930, "w": 400, "h": 70, "namespace": "nwg-dock", "pid": 907}"""
         val (nd, _) = probe(tiles, lay = layers(more3 = nwg))
         nd.read(display)
-        assertTrue(nd.roomAtTop)
+        assertTrue(nd.dockBelow)
         // Omarchy 4's grid of apps (a "dock" layer over the whole screen, for a moment) isn't a dock along the bottom
         val grid = """, {"address": "0x5d2", "x": 0, "y": 0, "w": 1600, "h": 1000, "namespace": "omarchy-dock-apps", "pid": 906}"""
         val (g, _) = probe(tiles, lay = layers(more3 = grid.removePrefix(", ")))
         g.read(display)
-        assertFalse(g.roomAtTop)
+        assertFalse(g.dockBelow)
     }
 
     @Test
@@ -322,21 +303,14 @@ class HyprProbeTest {
         File(dir, "notch.json").writeText("""{"height": 222}""")
         p.read(display)
         assertTrue(p.popups.any { it[0] <= (800 - 420) * 1.8f + 2 && it[2] >= (800 + 420) * 1.8f - 2 && it[3] >= 222 * 1.8f - 2 }, "${p.popups.map { it.toList() }}")
-        // "full screen" (keeps no room) with a dock along the bottom: the floofs' room under the bar, not under the notch
+        // with a dock along the bottom: no room at all, the floofs on the bottom edge
         File(dir, "notch.json").writeText("""{"height": 34}""")
         val dock = """, {"address": "0x5d1", "x": 0, "y": 740, "w": 1600, "h": 260, "namespace": "omarchy-dock", "pid": 906, "alpha": 1.0}"""
-        val (q, _) = probe(tiles, lay = noWaybar(layers(more2 = dock, more3 = bar)), mons = monitors(reserved = "0, 0, 0, 0"), notch = HyprNotch(dir))
-        q.read(display)
-        assertTrue(q.roomAtTop)
-        assertEquals(34, q.roomMargin)
-        // (the room on the Notch's own level, the overlay: made after it, Hyprland puts it under it)
-        assertEquals(3, q.roomLevel)
-        // Hyprland put the room first and the notch under it (the shell started again later): the room is made anew
-        val first = """, {"address": "0x5b3", "x": 0, "y": 0, "w": 1600, "h": 92, "namespace": "floofs-room", "pid": 4242}"""
-        val pushed = bar.replace("\"y\": 0,", "\"y\": 92,")
-        val (u, _) = probe(tiles, lay = noWaybar(layers(more2 = dock + first, more3 = pushed)), mons = monitors(reserved = "0, 126, 0, 0"), room = 92, roomTop = true, notch = HyprNotch(dir))
-        u.read(display)
-        assertTrue(u.roomMisplaced)
+        val (q, _) = probe(tiles, lay = noWaybar(layers(more2 = dock, more3 = bar)), mons = monitors(reserved = "0, 34, 0, 0"), notch = HyprNotch(dir))
+        val qd = q.read(display)
+        assertTrue(q.dockBelow)
+        assertFalse(qd.floorUp)
+        assertEquals(999f, assertNotNull(qd.dock).t)
         // floating, the bar is 8 points below the edge
         File(dir, "prefs.json").writeText("""{"notchStyle": "floating"}""")
         val (f, _) = probe(tiles, lay = noWaybar(layers(more3 = bar)), mons = monitors(reserved = "0, 42, 0, 0"), notch = HyprNotch(dir))

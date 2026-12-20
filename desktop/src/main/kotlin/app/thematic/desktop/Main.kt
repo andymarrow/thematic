@@ -178,7 +178,8 @@ object Floofs {
         if (now - roomAt < 1000L || !WlStage.on) return
         roomAt = now
         val k = hyprProbe.latest?.scale ?: return
-        val want = roomSize.want(life, k).takeIf { it >= 0 } ?: return
+        // (a dock has the bottom edge: no room, the floofs stand along the bottom over the windows)
+        val want = if (hyprProbe.dockBelow) 0 else roomSize.want(life, k).takeIf { it >= 0 } ?: return
         // a bar opened after the room and went to the edge, with the room between it and the windows: the room is made
         // anew (twice at most: should Hyprland keep it there, it stays, and the floofs stand by the bar)
         // (counted afresh once the room has been where it should for half a minute: a shell restarted again later)
@@ -187,7 +188,7 @@ object Floofs {
         else if (now - roomRightSince > 30_000L) roomAgain = 0
         val again = want > 0 && hyprProbe.roomMisplaced && roomAgain < 2 && now - roomAgainAt > 5_000L
         if (again) { roomAgain++; roomAgainAt = now; Log.w("${Hypr.kind}: the floofs' room is between the bar and the edge: made again") }
-        WlStage.askRoom(want, hyprProbe.roomAtTop, again, hyprProbe.roomMargin, hyprProbe.roomLevel)
+        WlStage.askRoom(want, again = again)
     }
     /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
     private val deskWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
