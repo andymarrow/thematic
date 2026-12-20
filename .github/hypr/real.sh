@@ -34,9 +34,10 @@ note "$(Hyprland --version | head -1)"
 CARD=""
 for c in /sys/class/drm/card*; do
   [ -e "$c/device/driver" ] || continue
-  drv=$(basename "$(readlink -f "$c/device/driver")")
-  note "$(basename "$c"): $drv"
-  [ "$drv" = vkms ] && CARD=/dev/dri/$(basename "$c")
+  drv=$(basename "$(readlink -f "$c/device/driver")"); dev=$(basename "$(readlink -f "$c/device")")
+  note "$(basename "$c"): $dev ($drv)"
+  # (on newer kernels vkms hangs off the "faux" bus: its device is named vkms, its driver faux_driver)
+  { [ "$drv" = vkms ] || [ "$dev" = vkms ]; } && CARD=/dev/dri/$(basename "$c")
 done
 [ -n "$CARD" ] || { bad "no virtual screen (vkms) here: $(ls -la /dev/dri 2>&1 | tr '\n' ' ')"; exit 1; }
 export AQ_DRM_DEVICES="$CARD" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LIBSEAT_BACKEND=noop
