@@ -88,6 +88,7 @@ sleep 2
 hyprctl monitors -j > "$OUT/monitors.json"
 W=$(jq '.[0].width' "$OUT/monitors.json"); H=$(jq '.[0].height' "$OUT/monitors.json")
 ok "real Hyprland is up: $(jq -r '.[0] | "\(.name) \(.width)x\(.height) scale \(.scale)"' "$OUT/monitors.json")"
+K=1  # the screen's scale
 shot() { grim "$OUT/$1.png" 2> /dev/null || note "no picture $1"; }
 run() { hyprctl dispatch "hl.dsp.exec_cmd(\"$1\")" > /dev/null; }
 
@@ -127,6 +128,8 @@ drag() {  # $1: label
   line=$(awk '$4!="HIDDEN" && ($5=="FLOOR" || $5=="ICON") && $4=="PERCH"' "$TOUR" | head -1)
   [ -n "$line" ] || { bad "$1: no floof sitting on the floor to pick up: $(tr '\n' ';' < "$TOUR")"; return; }
   read -r name fx fy _ <<< "$line"
+  # (the tour says where in the screen's pixels; the pretend mouse goes by points)
+  fx=$(awk -v a="$fx" -v k="$K" 'BEGIN { printf "%d", a / k }'); fy=$(awk -v a="$fy" -v k="$K" 'BEGIN { printf "%d", a / k }')
   local before=$(grep -c "tour: pressed at .*: $name" "$LOG")
   ptr "move $fx $fy"; sleep 0.4; ptr down; sleep 0.2
   for i in $(seq 1 10); do ptr "move $((fx - i * 15)) $((fy - i * 25))"; sleep 0.06; done
@@ -182,7 +185,7 @@ note "now: $(jq -r '.[0] | "\(.width)x\(.height) scale \(.scale)"' "$OUT/monitor
 LW=$(jq '.[0] | (.width / .scale | round)' "$OUT/monitors-scaled.json"); LH=$(jq '.[0] | (.height / .scale | round)' "$OUT/monitors-scaled.json")
 ptr quit; sleep 0.5
 python -I /w/desktop/installer/linux/ci-vptr.py /tmp/ptr "$LW" "$LH" >> "$OUT/vptr.log" 2>&1 &
-sleep 2; W=$LW; H=$LH
+sleep 2; W=$LW; H=$LH; K=$(jq '.[0].scale' "$OUT/monitors-scaled.json")
 drawn=$(grep "floofs' layer drawn at" "$LOG" | tail -1)
 echo "$drawn" | grep -q "(1.50x)" && ok "at 1.5x: ${drawn#* }" || bad "not redrawn at 1.5x: $drawn"
 shot 07-scaled
