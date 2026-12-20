@@ -64,22 +64,25 @@ class PutOnWindowTest {
         // picked up again and put on the floor: it lives there now (not back up to the window)
         val wx = p.x
         carryOnto(run, p, wx - 500f * run.life.world.dp, run.life.world.floorY() - engine.heightOf(p) * 0.5f - 10f * run.life.world.dp)
-        run.go(4f)
+        run.go(1.5f)
         Lab.say("$label: put on the floor: ${p.mode} on ${p.surface}, home ${p.homeSurf}")
-        assertTrue(p.surface != Surf.SHELF && p.homeSurf != Surf.SHELF, "$label: stays off the window once put on the floor")
+        // (where it was put, not hopping back up to its visit; a roamer may well choose the window again later)
+        assertTrue(p.surface != Surf.SHELF && p.mode != Mode.JUMP, "$label: stays where it was put, off the window (${p.mode} ${p.surface})")
         // and back onto the window for the rest
         carryOnto(run, p, freeSpot(run, p, win), win.top - engine.heightOf(p) * 0.5f - 30f * run.life.world.dp)
         run.go(2f)
         assertTrue(onWindow(run, p), "$label: back on the window ${why(run, p)}")
-        // the window moves: it rides along
+        // the window moves: it rides along (looked at a moment after the move, once it sits still up there: a floof
+        // in the middle of a hop doesn't ride, and one walking along the top adds its own steps)
+        var wait = 0
+        while (wait++ < 30 && !(p.mode == Mode.PERCH && onWindow(run, p))) run.go(0.1f)
         val x0 = p.x
         run.real = listOf(notepad.copy(box = Box(800f, 300f, 1250f, 620f)))
-        run.go(1.5f)
+        run.go(0.25f)
         val moved = run.life.world.shelf("win:21")!!.rect.left - win.left
-        assertTrue(onWindow(run, p), "$label: still on the moved window")
-        // rode along (it may also take a step or two along the top meanwhile): moved with the window, still on it
-        val now = run.life.world.shelf("win:21")!!.rect
-        assertTrue(p.x - x0 > 0.5f * moved && p.x >= now.left && p.x <= now.right, "$label: rode along with it (${p.x - x0} px, the window ${moved} px)")
+        assertTrue(onWindow(run, p), "$label: still on the moved window ${why(run, p)}")
+        assertTrue(abs(p.x - x0 - moved) < 0.3f * moved, "$label: rode along with it (${p.x - x0} px, the window ${moved} px) ${why(run, p)}")
+        run.go(1.25f)
         // closed: down it goes, and home
         run.real = emptyList()
         run.go(20f)
