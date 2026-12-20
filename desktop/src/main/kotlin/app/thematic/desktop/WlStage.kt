@@ -35,6 +35,9 @@ import kotlin.math.roundToInt
 object WlStage {
     const val NAMESPACE = "floofs"
     private const val LAYER_TOP = 2
+    private const val LAYER_OVERLAY = 3
+    /** The level the floofs' layer is on (see [overDock]). */
+    @Volatile private var level = LAYER_TOP
     private const val ANCHOR_ALL = 15
     private const val BTN_LEFT = 0x110
     private const val SHAPE_DEFAULT = 1
@@ -256,6 +259,24 @@ object WlStage {
         return configured
     }
 
+    /**
+     * Over a dock along the bottom ([on]): the floofs stand along the bottom edge there, and a dock showing itself
+     * (Omarchy 4's, while no window is open) on the same level would be in front of them and take their clicks. So
+     * the layer goes up to the overlay level then, back to the top one otherwise.
+     */
+    fun overDock(on: Boolean) {
+        val want = if (on) LAYER_OVERLAY else LAYER_TOP
+        if (want == level) return
+        level = want
+        post {
+            val l = layer ?: return@post
+            if (layerShellV < 2) return@post
+            Wl.send(l, 8, want)
+            surface?.let { Wl.send(it, 6) }
+            Log.w("wayland: the floofs' layer on the ${if (on) "overlay" else "top"} level")
+        }
+    }
+
     /** The layer itself: on the top layer (over the windows, under anything that fills the screen), on [screen]. */
     private fun open(screen: String?) {
         val out = outs.firstOrNull { screen != null && it.name == screen }
@@ -265,7 +286,7 @@ object WlStage {
         frameCb = null
         val s = Wl.make(compositor!!, 0, Wl.core("wl_surface")!!, compositorV, null)!!
         surface = s
-        val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, LAYER_TOP, NAMESPACE)!!
+        val l = Wl.make(layerShell!!, 0, Wl.layerSurface, layerShellV, null, s, out?.proxy, level, NAMESPACE)!!
         layer = l
         Wl.listen(l) { op, a ->
             when (op) {

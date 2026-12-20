@@ -76,6 +76,30 @@ fun MacToggles() {
                 FlatSlider(prefs.volume, androidx.compose.ui.Modifier.weight(1f), name = "Volume", onDone = { prefs.setVolume(prefs.volume, true) }) { v -> prefs.setVolume(v, false) }
             }
         }
+        // a window filling the screen (as the phone's "inside apps"): stay, only the bar's, or step out of the way
+        SpacerH(18.dp)
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("🖥", style = Type.body); SpacerW(10.dp)
+            Text("When a window fills the screen", style = Type.body, color = Ink.ink)
+        }
+        SpacerH(8.dp)
+        androidx.compose.foundation.layout.Row(
+            androidx.compose.ui.Modifier.fillMaxWidth().clip(Shapes.pill).background(Ink.cream).padding(4.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+        ) {
+            for ((v, title) in listOf(
+                app.thematic.engine.InApps.FOLLOW to "Stay",
+                app.thematic.engine.InApps.STATUS_BAR to onMac("", "Menu bar only", "Taskbar only"),
+                app.thematic.engine.InApps.HIDE to "Hide",
+            )) {
+                val on = v == prefs.inApps
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier.weight(1f).height(40.dp).clip(Shapes.pill).background(if (on) Ink.ink else Ink.cream)
+                        .squishy { prefs.pickInApps(v) }.testTag("inapps-${v.name.lowercase()}"),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) { Text(title, style = Type.button, color = if (on) Ink.onInk else Ink.soft) }
+            }
+        }
         // Linux without a tray in its panel: the only place left to put Floofs away
         if (app.thematic.desktop.isLinux && !app.thematic.desktop.LinuxDesk.inTray) {
             SpacerH(16.dp)

@@ -84,7 +84,38 @@ class Life(
         set(v) { if (field != v) { field = v; refreshHidden() } }
 
     private fun refreshHidden() {
-        world.hideAll = hidden || !live || desk?.fullScreen == true
+        world.hideAll = hidden || !live || desk?.fullScreen == true || (inApp && inAppsMode() == InApps.HIDE)
+        world.version++
+    }
+
+    /** What they do while a window fills the screen (the app sets the person's choice; FOLLOW: nothing changes). */
+    var inAppsMode: () -> InApps = { InApps.FOLLOW }
+
+    /** A window fills the screen now (in front, not Floofs' own): as on a phone inside an app. */
+    private var inApp = false
+
+    /** The window in front fills the screen between the bars: not one of Floofs' own, nor one only as big as half of it. */
+    internal fun fills(d: Desk): Boolean {
+        val w = d.windows.firstOrNull() ?: return false
+        if (w.app.equals("Floofs", ignoreCase = true) || w.app.equals("java", ignoreCase = true)) return false
+        val b = w.frame ?: w.box
+        val top = d.screen.t + d.menuBar
+        val bottom = d.dock?.t?.takeIf { it > top + 100f } ?: d.screen.b
+        val sw = d.screen.w; val sh = bottom - top
+        return b.l <= d.screen.l + sw * 0.03f && b.r >= d.screen.r - sw * 0.03f && b.t <= top + sh * 0.06f && b.b >= bottom - sh * 0.06f
+    }
+
+    /** The world as the phone has it inside an app: everyone gone, or only the ones on the bar, or nothing changed. */
+    private fun applyInApp(d: Desk, force: Boolean) {
+        val mode = inAppsMode()
+        val now = mode != InApps.FOLLOW && fills(d)
+        val cfg = if (mode == InApps.STATUS_BAR) InApps.STATUS_BAR else InApps.FOLLOW
+        if (engine.config.inApps != cfg) engine.config = engine.config.copy(inApps = cfg)
+        if (now == inApp && !force) return
+        inApp = now
+        world.onHomeScreen = !(now && mode == InApps.STATUS_BAR)
+        world.knowsForeground = now && mode == InApps.STATUS_BAR
+        world.hideAll = d.fullScreen || hidden || !live || (now && mode == InApps.HIDE)
         world.version++
     }
 
@@ -153,7 +184,8 @@ class Life(
             world.hideAll = d.fullScreen || hidden || !live
             world.version++
             if (cameraSeat(before) != cameraSeat(d)) applied?.let { s -> engine.pets.forEach { p -> s.squad.firstOrNull { it.memberId == p.id }?.let { p.spot = spotOnMac(it.spot) } } }
-        }
+            applyInApp(d, force = true)
+        } else applyInApp(d, force = false)
         desk = d
         if (squadWaiting) { squadWaiting = false; applied?.let(::placeSquad) }
         engine.setShelves(DeskMap.shelfAnchors(d, headroom()), dt.coerceAtLeast(1f / 120f))

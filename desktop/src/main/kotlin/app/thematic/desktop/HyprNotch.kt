@@ -93,6 +93,25 @@ class HyprNotch(
     }
 
     /**
+     * What the closed bar shows, along a screen [w] points wide: the notch in the middle and each corner with its items
+     * (left, right, in points). Elsewhere along the top the bar is empty.
+     */
+    fun busy(w: Float, s: Shows): List<FloatArray> {
+        val out = ArrayList<FloatArray>()
+        val inset = if (style == "floating") 8f else 0f
+        val flare = if (style == "floating") 0f else FLARE
+        for ((zone, all) in rows(s)) {
+            val r = row(zone, all, w, s, open = false)
+            when (zone) {
+                "left" -> if (r.ids.isNotEmpty()) out += floatArrayOf(0f, max(CLOSED + 12f, r.total + EDGE_PAD + INNER_PAD) + inset + flare + r.extra)
+                "right" -> if (r.ids.isNotEmpty()) out += floatArrayOf(w - (max(CLOSED + 12f, r.total + EDGE_PAD + INNER_PAD) + inset + flare + r.extra), w)
+                else -> { val half = max(CLOSED + 12f, r.total + 2f * INNER_PAD) / 2f + flare; out += floatArrayOf(w / 2f - half, w / 2f + half) }
+            }
+        }
+        return out
+    }
+
+    /**
      * The corners open right now, as boxes (left, top, right, bottom) on a screen [w] points wide, the layer being
      * [layerH] tall: what hangs over the floofs under them. A corner opens while the pointer ([cursor], points) is
      * on it, and by itself for a few seconds when the battery runs low.

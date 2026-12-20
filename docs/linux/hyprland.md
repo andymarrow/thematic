@@ -56,12 +56,17 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
   window). The Floofs window too, and anywhere along its top while it's the window in use: go back to a tile and
   the floofs on it over the tiles hop down. While a floating window is dragged it is
   looked at every frame (only that window is asked about).
+- **Perches**: the windows tiled right under the bar have only the bar's height above them, so a floof sitting on one
+  is drawn small (about as big as on a phone's status bar), its head over the bar, and only where the bar above is
+  empty: never over the workspaces, the clock or the icons (where those are is read from Waybar's settings or the
+  Notch's; with neither known, no perches).
 - **The floor**: the bottom of their room.
 - **Omarchy 4's dock** keeps no room of its own and comes back when the pointer reaches the bottom edge. With a strip
   along the bottom it would sit above it, and that edge would no longer bring it back. So while a dock is along the
   bottom (and for a minute after it was last seen), the floofs keep no room at all: the tiles get the whole screen
   under the bar, and the floofs stand on the screen's bottom edge over them, as on a Mac, the clock and battery ones
-  below the clock and the battery. They can be carried anywhere and put on any window they can sit on. (Only a dock
+  below the clock and the battery. They can be carried anywhere and put on any window they can sit on. The dock shows itself while no window is
+  open, over the bottom edge: the floofs' layer is then on the overlay level, above it, so they can still be picked up. (Only a dock
   along the bottom counts: not one down a side, nor a dock's grid of apps over the whole screen.) Omarchy 4's column for notifications (see-through, always there, down the right) is not taken for
   something open over the floofs; the cards in it are drawn above them, as a window would be.
 - **Stepping aside**: under a notification, a launcher or anything else that opens over the screen as a layer, the

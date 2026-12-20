@@ -22,7 +22,11 @@ enum class BarItem { BATTERY, WIFI, CLOCK, NOTIFS, START, OTHER }
 data class MenuItem(val kind: BarItem, val box: Box)
 data class DockIcon(val id: String, val label: String, val box: Box)
 /** A window: [box] where it is (or only the part of it that may be sat on), [frame] the whole window when not all of it. */
-data class Win(val id: Long, val app: String, val box: Box, val frame: Box? = null)
+/**
+ * A window: [box] the part of its top a floof may use (with [frame] the whole window when that's less), [room] how much
+ * room there is above it for a floof, in points (0: as much as one needs; less, and the floofs perched there are small).
+ */
+data class Win(val id: Long, val app: String, val box: Box, val frame: Box? = null, val room: Float = 0f)
 
 /** Everything Floofs knows about one display at a moment. Points, global coordinates. */
 data class Desk(
@@ -72,7 +76,7 @@ object DeskMap {
         val wins = d.windows
         for ((i, w) in wins.withIndex()) {
             if (w.box.w < 160f || w.box.h < 90f) continue
-            if (w.box.t < d.screen.t + d.menuBar + max(6f, headroom) || w.box.t > d.screen.b - 60f) continue
+            if (w.box.t < d.screen.t + (if (w.room > 0f) 0f else d.menuBar + max(6f, headroom)) || w.box.t > d.screen.b - 60f) continue
             if (w.box.near(d.screen, 2f)) continue
             // how much of the top edge is covered by windows in front of it
             val y = w.box.t
@@ -164,7 +168,8 @@ object DeskMap {
             Anchor("win:${w.id}", AnchorKind.APP_ICON,
                 RectF((l - d.screen.l) * k, (w.box.t - d.screen.t) * k, (r - d.screen.l) * k, (w.box.b - d.screen.t) * k),
                 pkg = w.app, label = w.app,
-                frame = RectF((f.l - d.screen.l) * k, (f.t - d.screen.t) * k, (f.r - d.screen.l) * k, (f.b - d.screen.t) * k))
+                frame = RectF((f.l - d.screen.l) * k, (f.t - d.screen.t) * k, (f.r - d.screen.l) * k, (f.b - d.screen.t) * k),
+                maxH = w.room * k)
         }
     }
 

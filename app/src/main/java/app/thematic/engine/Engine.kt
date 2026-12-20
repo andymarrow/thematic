@@ -200,6 +200,13 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     // Small by default: a charm on the status bar, a sticker on an app icon. Size presets scale these.
     private fun hangSize(p: Pet) = grown(p, 27f)
     private fun sitSize(p: Pet) = grown(p, 30f)
+
+    /** [size], or smaller if [p] drawn that big (ears and hats too) would be taller than [maxH] pixels (0: no limit). */
+    private fun fitIn(p: Pet, size: Float, maxH: Float): Float {
+        if (maxH <= 0f) return size
+        val perSize = bodyH(p) / p.size.coerceAtLeast(0.01f) * 1.6f
+        return if (perSize <= 0f) size else min(size, maxH / perSize)
+    }
     private fun clingSize(p: Pet) = grown(p, 30f)
     /** The size things shared between characters are made for (a ball, a pot, a table). */
     private fun sitSize() = 30f * dp * config.scale
@@ -406,7 +413,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
                 val s = world.shelf(r.id)
                 val hw = halfW(p, sitSize(p)) + 2f * dp
                 if (s == null || s.rect.width() < hw * 2f + 4f * dp) { p.roam = null; return }
-                p.perch = Perch.SIT; p.homeSize = sitSize(p)
+                p.perch = Perch.SIT; p.homeSize = fitIn(p, sitSize(p), s.maxH)
                 p.homeX = r.x.within(s.rect.left + hw, s.rect.right - hw)
                 // a window at the screen's end: ears and tail stay on screen too
                 if (world.trayBelow) p.homeX = p.homeX.within(edgeRoom(p), world.width - edgeRoom(p))

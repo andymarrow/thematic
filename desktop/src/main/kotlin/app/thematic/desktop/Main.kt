@@ -189,6 +189,7 @@ object Floofs {
         val again = want > 0 && hyprProbe.roomMisplaced && roomAgain < 2 && now - roomAgainAt > 5_000L
         if (again) { roomAgain++; roomAgainAt = now; Log.w("${Hypr.kind}: the floofs' room is between the bar and the edge: made again") }
         WlStage.askRoom(want, again = again)
+        WlStage.overDock(hyprProbe.dockBelow)
     }
     /** Linux: something on the desktop changed (a window moved, opened, closed): look again now. */
     private val deskWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -235,6 +236,9 @@ object Floofs {
             }
         }
         MacPrefs.load()
+        // a window filling the screen: as the person chose (not on Hyprland or niri, where the windows always fill it
+        // and the floofs keep to their own room or walk along the bottom)
+        if (!(isLinux && Hypr.on)) life.inAppsMode = { MacPrefs.inApps }
         MacSound.init()
         runCatching { app.thematic.core.Diag.attach(ctx.filesDir, (if (isWindows) "win-" else if (isLinux) "linux-" else "mac-") + app.thematic.BuildConfig.VERSION_NAME) }
         Store.serviceRunning.value = true

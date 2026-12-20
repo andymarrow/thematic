@@ -93,6 +93,7 @@ class HyprProbe(
     private val floated = HashSet<String>()
     private var bar: BarLayout? = null
     private var lastSeats: String? = null
+    private var lastPerches = ""
     private var lastClients: JSONArray? = null
     private var clientsAt = 0L
     private var movingUntil = 0L
@@ -353,12 +354,27 @@ class HyprProbe(
         placeOf(BarItem.CLOCK)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], floor.t, it[1], floor.b)) }
         placeOf(BarItem.WIFI)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], floor.t, it[1], floor.b)) }
         if (batt != null) placeOf(BarItem.BATTERY)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], floor.t, it[1], floor.b)) }
+        // windows tiled right under the bar: their tops are perches too, where the bar above them is empty (never over
+        // the clock, the workspaces or the icons); there's only the bar's height above them, so a floof perched there
+        // is small, its head over the bar
+        val busy = (shows?.let { notch.busy(m.w, it) } ?: if (notchBar) null else bar?.busy(floor.l, floor.r, ih))
+            ?.map { Box(it[0] - 14f, 0f, it[1] + 14f, top) }
+        val perches = if (busy == null || top < 26f) emptyList() else wins.withIndex().mapNotNull { (i, wf) ->
+            val (w, fl) = wf
+            val b = w.box
+            if (fl != 0 || b.t > top + 40f || b.t < top - 2f || seats.any { it.id == w.id }) return@mapNotNull null
+            val front = (0 until i).map { wins[it].first.box }.filter { f -> f.r > b.l && f.l < b.r && f.b > 0f && f.t < b.t }
+            val (l, r) = clearStretch(b.l, b.r, busy + front) ?: return@mapNotNull null
+            w.copy(box = Box(l, b.t, r, b.b), frame = b, room = b.t)
+        }
+        val perchesNow = perches.joinToString { it.app }
+        if (perchesNow != lastPerches) { lastPerches = perchesNow; Log.w("$who: perches on ${perches.size} window tops under the bar ($perchesNow)") }
         val d = Desk(
             screen = screen, scale = k,
             menuBar = top,
             dock = floor,
             barItems = items,
-            windows = seats,
+            windows = seats + perches,
             frontApp = frontApp,
             fullScreen = fullScreen || covered(),
             battery = batt?.first, charging = batt?.second ?: false,
@@ -374,7 +390,8 @@ class HyprProbe(
     /** The longest stretch of [l]..[r] that none of [over] reaches across (at least 160 points), or null. */
     private fun clearStretch(l: Float, r: Float, over: List<Box>): Pair<Float, Float>? {
         if (over.isEmpty()) return l to r
-        val cuts = over.map { floatArrayOf(max(it.l, l), min(it.r, r)) }.sortedBy { it[0] }
+        // (only what reaches into l..r: one wholly to a side of it cuts nothing)
+        val cuts = over.map { floatArrayOf(max(it.l, l), min(it.r, r)) }.filter { it[0] < it[1] }.sortedBy { it[0] }
         var best: Pair<Float, Float>? = null
         var x = l
         for (c in cuts + listOf(floatArrayOf(r, r))) {
@@ -632,7 +649,21 @@ class HyprProbe(
      * the middle, the network and the battery at the right end), so the floofs who live by them hang there. A bar
      * that isn't Waybar: the clock in the middle, the battery at the right end.
      */
-    class BarLayout(private val sides: Map<BarItem, Pair<Char, Int>>) {
+    class BarLayout(private val sides: Map<BarItem, Pair<Char, Int>>, private val units: Map<Char, Float> = emptyMap()) {
+        /**
+         * Where the bar shows something, between [l] and [r], its items [h] tall (left, right, in points): its left
+         * end, its middle and its right end, about as wide as their modules; null if not known (no Waybar settings).
+         */
+        fun busy(l: Float, r: Float, h: Float): List<FloatArray>? {
+            if (units.isEmpty()) return null
+            val mw = h * 1.3f
+            val out = ArrayList<FloatArray>()
+            units['l']?.let { u -> out += floatArrayOf(l, l + h * 0.3f + u * mw) }
+            units['c']?.let { u -> val c = (l + r) / 2f; out += floatArrayOf(c - u * mw / 2f, c + u * mw / 2f) }
+            units['r']?.let { u -> out += floatArrayOf(r - h * 0.3f - u * mw, r) }
+            return out
+        }
+
         /** Where [item] is along the bar, in points (left, right), between [l] and [r]; null if the bar hasn't one. */
         fun place(item: BarItem, l: Float, r: Float, h: Float): FloatArray? {
             val (side, i) = sides[item] ?: return null
@@ -645,7 +676,8 @@ class HyprProbe(
         }
 
         companion object {
-            val DEFAULT = BarLayout(mapOf(BarItem.CLOCK to ('c' to 0), BarItem.BATTERY to ('r' to 0), BarItem.WIFI to ('r' to 2)))
+            private val DEFAULT_SIDES = mapOf(BarItem.CLOCK to ('c' to 0), BarItem.BATTERY to ('r' to 0), BarItem.WIFI to ('r' to 2))
+            val DEFAULT = BarLayout(DEFAULT_SIDES)
 
             /**
              * Waybar's settings: the person's own, else the system's (Waybar's own, in /etc/xdg, or where
@@ -658,10 +690,19 @@ class HyprProbe(
                 val text = jsonc(f.readText())
                 val o = text.trim().let { if (it.startsWith("[")) JSONArray(it).optJSONObject(0) else JSONObject(it) } ?: return@runCatching null
                 val found = HashMap<BarItem, Pair<Char, Int>>()
+                val units = HashMap<Char, Float>()
                 for ((side, key) in listOf('l' to "modules-left", 'c' to "modules-center", 'r' to "modules-right")) {
                     val a = o.optJSONArray(key) ?: continue
                     // a group of modules counts as one (Omarchy's tray sits in one that opens on a click)
                     val names = (0 until a.length()).map { a.optString(it) }
+                    // how wide each end is, in modules (the workspaces and the clock are wider than an icon)
+                    if (names.isNotEmpty()) units[side] = names.sumOf { n ->
+                        when {
+                            n.contains("workspaces") || n.contains("taskbar") -> 5.0
+                            n == "clock" || n.startsWith("clock#") || n.contains("window") || n.contains("mpris") -> 2.4
+                            else -> 1.0
+                        }
+                    }.toFloat()
                     val ordered = if (side == 'r') names.asReversed() else names
                     for ((i, n) in ordered.withIndex()) {
                         val kind = when {
@@ -673,7 +714,7 @@ class HyprProbe(
                         if (kind !in found) found[kind] = side to i
                     }
                 }
-                if (found.isEmpty()) null else BarLayout(found)
+                if (found.isEmpty() && units.isEmpty()) null else BarLayout(found.ifEmpty { DEFAULT_SIDES }, units)
             }.getOrNull()
 
             /** Where the system keeps settings for everyone ($XDG_CONFIG_DIRS, /etc/xdg when unset). */

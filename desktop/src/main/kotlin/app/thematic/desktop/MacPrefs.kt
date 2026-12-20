@@ -20,12 +20,20 @@ object MacPrefs {
     var volume by mutableFloatStateOf(0.8f)
         private set
 
+    /**
+     * What they do while a window fills the screen (as the phone's "inside apps"): stay, only the ones on the bar
+     * (menu bar, taskbar or panel) stay, or all step out of the way until it's made smaller or closed.
+     */
+    var inApps by mutableStateOf(app.thematic.engine.InApps.STATUS_BAR)
+        private set
+
     fun load() {
         // Off for everyone once, whatever an earlier version kept (1.1.1 turned them on for anyone who tried them):
         // from here on, only a choice made in Settings turns them on.
         if (sp.getInt("sounds_reset", 0) < 1) sp.edit().remove("sound_mode").putInt("sounds_reset", 1).apply()
         sounds = Sounds.entries.getOrNull(sp.getInt("sound_mode", Sounds.OFF.ordinal)) ?: Sounds.OFF
         volume = sp.getFloat("sound_volume", 0.8f).coerceIn(0f, 1f)
+        inApps = runCatching { app.thematic.engine.InApps.valueOf(sp.getString("in_apps", null)!!) }.getOrDefault(app.thematic.engine.InApps.STATUS_BAR)
         apply()
     }
 
@@ -51,6 +59,11 @@ object MacPrefs {
             sp.edit().putFloat("sound_volume", volume).apply()
             MacSound.play("poke", 0.9f, gap = 0)
         }
+    }
+
+    fun pickInApps(v: app.thematic.engine.InApps) {
+        inApps = v
+        sp.edit().putString("in_apps", v.name).apply()
     }
 
     /** True the first time it's asked about [what], false ever after. */

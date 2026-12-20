@@ -16,6 +16,8 @@ data class Anchor(
      * front). A free part that only got narrower or wider is then told apart from the window moving.
      */
     val frame: RectF? = null,
+    /** How tall something sitting on it may be, in pixels (0: as tall as it likes): a floof perched there is drawn smaller to fit. */
+    val maxH: Float = 0f,
 )
 
 /**

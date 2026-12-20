@@ -424,6 +424,45 @@ class HyprProbeTest {
     }
 
     @Test
+    fun perchesOnTilesUnderTheBar() {
+        // Omarchy's Waybar: the workspaces at the left, the clock in the middle, icons at the right. Tiled windows
+        // right under it: their tops are perches where the bar above is empty, small (only the bar's height above)
+        val home = createTempDir("floofs-home")
+        val old = System.getProperty("user.home")
+        try {
+            File(home, ".config/waybar").mkdirs()
+            File(home, ".config/waybar/config.jsonc").writeText("""
+                { "modules-left": ["custom/omarchy", "hyprland/workspaces"],
+                  "modules-center": ["clock", "custom/update", "custom/screenrecording-indicator"],
+                  "modules-right": ["group/tray-expander", "bluetooth", "network", "pulseaudio", "cpu", "battery"] }
+            """.trimIndent())
+            System.setProperty("user.home", home.absolutePath)
+            if (System.getenv("XDG_CONFIG_HOME") != null) return
+            val (p, _) = probe(tiles)
+            val d = p.read(display)
+            val perches = d.windows.filter { it.room > 0f }
+            assertEquals(listOf("Alacritty", "chromium"), perches.map { it.app })
+            for (w in perches) {
+                assertEquals(36f, w.room)
+                assertEquals(36f, w.box.t)
+                // never under the workspaces (left), the clock (middle) or the icons (right)
+                assertTrue(w.box.l > 200f && w.box.r < 1380f && !(w.box.l < 880f && w.box.r > 720f), "perch ${w.box}")
+            }
+            // the engine gets them with how tall a floof sitting there may be
+            val anchors = DeskMap.shelfAnchors(d)
+            assertEquals(2, anchors.count { it.maxH > 0f })
+            assertEquals(36f * d.scale, anchors.first { it.maxH > 0f }.maxH, 0.5f)
+            // no Waybar settings at all: not known where the bar is busy, so no perches
+            File(home, ".config/waybar/config.jsonc").delete()
+            val (q, _) = probe(tiles)
+            assertTrue(q.read(display).windows.none { it.room > 0f })
+        } finally {
+            System.setProperty("user.home", old)
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
     fun waybarsOwnSettings() {
         // no settings of the person's own: Waybar's, in /etc/xdg (its stock bar: the clock at the right end)
         val home = createTempDir("floofs-home"); val etc = createTempDir("floofs-etc")
