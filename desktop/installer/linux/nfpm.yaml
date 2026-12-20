@@ -1,4 +1,4 @@
-# The Ubuntu/Mint/Debian (.deb) and Fedora/openSUSE (.rpm) packages: Floofs in /opt/floofs, in the app menu, with
+# The Ubuntu/Mint/Debian (.deb), Fedora/openSUSE (.rpm) and Arch/Omarchy (.pkg.tar.zst) packages: Floofs in /opt/floofs, in the app menu, with
 # its icon, opening floofs:// links. Made by package.sh from the app folder Gradle builds (createDistributable).
 name: floofs
 arch: amd64
@@ -61,9 +61,22 @@ overrides:
       - libXrandr.so.2()(64bit)
       - libGL.so.1()(64bit)
       - libfontconfig.so.1()(64bit)
+  # Arch, and what's made from it (Omarchy, Manjaro, EndeavourOS, CachyOS)
+  archlinux:
+    depends:
+      - libx11
+      - libxext
+      - libxrender
+      - libxtst
+      - libxi
+      - libxrandr
+      - libglvnd
+      - fontconfig
 rpm:
   group: Amusements/Games
   summary: Tiny animals that live on your desktop
 deb:
   fields:
     Bugs: https://floofs-world.miheretab.space
+archlinux:
+  packager: Floofs

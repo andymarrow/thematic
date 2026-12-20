@@ -40,6 +40,8 @@ object WlStage {
     @Volatile private var level = LAYER_TOP
     private const val ANCHOR_ALL = 15
     private const val BTN_LEFT = 0x110
+    /** The click area while a floof is held: bigger than any screen (the desktop cuts it to the layer). */
+    private const val HELD_REGION = 1 shl 15
     private const val SHAPE_DEFAULT = 1
     /** A picture handed over and not shown within this long: the desktop isn't showing the layer. */
     private const val UNSEEN_NS = 400_000_000L
@@ -599,6 +601,8 @@ object WlStage {
                     if (pressed || down) {
                         down = pressed
                         presses += Press(pressed, px, py, System.currentTimeMillis()); onPress?.invoke()
+                        // held: the whole layer takes the pointer until it's let go (see [region])
+                        surface?.let { sf -> region(lastRegion.orEmpty()); Wl.send(sf, 6) }
                     }
                 }
             }
@@ -731,10 +735,16 @@ object WlStage {
     /** Pixels per point the floofs are drawn at (the screen's scale). */
     @Volatile private var pixelScale = 1f
 
-    /** What takes clicks now (points), and sets it on the layer (on its thread). */
+    /**
+     * What takes clicks now (points), and sets it on the layer (on its thread). While a floof is held, all of the layer
+     * does: Hyprland keeps the pointer on what was pressed only while some window has the keyboard, so on an empty
+     * desktop (or with nothing open but Omarchy's dock) it hands the pointer to whatever is under it as soon as it
+     * leaves the floof, and lets go of the button there: the floof would drop out of the hand.
+     */
     private fun region(rects: List<IntArray>) {
         val r = Wl.make(compositor!!, 1, Wl.core("wl_region")!!, compositorV, null) ?: return
-        for (x in rects) Wl.send(r, 1, x[0], x[1], x[2] - x[0], x[3] - x[1])
+        if (down) Wl.send(r, 1, 0, 0, HELD_REGION, HELD_REGION)
+        else for (x in rects) Wl.send(r, 1, x[0], x[1], x[2] - x[0], x[3] - x[1])
         Wl.send(surface!!, 5, r)
         Wl.destroy(r, 0)
     }
@@ -756,7 +766,7 @@ object WlStage {
     }
     private val gs = HashMap<Int, G>()
     private fun whoOf(g: WinStage.Group): String = g.parts.filter { it.pet >= 0 }.map { it.pet }.distinct().sorted().joinToString(",")
-    private var lastRegion: List<IntArray>? = null
+    @Volatile private var lastRegion: List<IntArray>? = null
     private var shownW = 0
     private var shownH = 0
     private var drawNanos = 0L

@@ -1,6 +1,6 @@
 # Puts the newest Linux downloads (built and tested by the Linux workflow) behind the website's "Download for Linux"
 # buttons: a GitHub release named for the Linux version, like linux-1.0.0, with the AppImage (any Linux), the .deb
-# (Ubuntu, Mint, Debian) and the .rpm (Fedora, openSUSE) on it. Run it from the Actions tab (Linux download → Run
+# (Ubuntu, Mint, Debian), the .rpm (Fedora, openSUSE) and Arch's package (Arch, Omarchy, Manjaro) on it. Run it from the Actions tab (Linux download → Run
 # workflow) once a Linux build has passed. Running it again for the same version replaces the files.
 name: Linux download
 
@@ -33,13 +33,14 @@ jobs:
           set -euo pipefail
           V=$(sed -n 's/^val linuxVersion = "\(.*\)"/\1/p' desktop/build.gradle.kts)
           tag="linux-$V"
-          files=(Floofs.AppImage Floofs.deb Floofs.rpm)
+          files=(Floofs.AppImage Floofs.deb Floofs.rpm Floofs.pkg.tar.zst)
           for f in "${files[@]}"; do test -f "$f" || { echo "::error::$f is missing"; exit 1; }; done
           {
             echo "Floofs for Linux $V. One download for every Linux:"
             echo ""
             echo "- Floofs.deb: Ubuntu, Linux Mint, Debian, Pop!_OS, Zorin, elementary. Open it to install."
             echo "- Floofs.rpm: Fedora, openSUSE. Open it to install."
+            echo "- Floofs.pkg.tar.zst: Arch, Omarchy, Manjaro, EndeavourOS. Install it with: sudo pacman -U Floofs.pkg.tar.zst"
             echo "- Floofs.AppImage: any other Linux. Download it, allow it to run as a program, then open it."
             echo ""
             echo "Download page: https://floofs-world.miheretab.space/download#linux"

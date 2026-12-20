@@ -1,11 +1,14 @@
-# Builds Floofs for Linux on GitHub's Ubuntu machines: tests, the app, and its three downloads (made by
+# Builds Floofs for Linux on GitHub's Ubuntu machines: tests, the app, and its four downloads (made by
 # desktop/installer/linux/package.sh): Floofs.AppImage (one file for any Linux), Floofs.deb (Ubuntu, Mint, Debian,
-# Pop!_OS, Zorin, elementary) and Floofs.rpm (Fedora, openSUSE), kept as an artifact of the run. Then:
+# Pop!_OS, Zorin, elementary), Floofs.rpm (Fedora, openSUSE) and Floofs.pkg.tar.zst (Arch, Omarchy, Manjaro), kept as
+# an artifact of the run. Then:
 # - installs the .deb and shows it around three desktops on a virtual screen (Xfce, Linux Mint's Cinnamon, and a plain
 #   one with no effects), with pictures, a GIF and what it cost: desktop/installer/linux/ci-desktop.sh;
 # - installs and opens each download on the oldest and newest Linuxes people use (Ubuntu 20.04 to 26.04, Debian 12
 #   and 13, Mint's base, Fedora, openSUSE), so "it works on any Linux" is checked, not hoped;
-# - shows the AppImage around niri on Arch (niri in a window of a sway with no screen): desktop/installer/linux/ci-niri.sh.
+# - shows the AppImage around niri on Arch (niri in a window of a sway with no screen): desktop/installer/linux/ci-niri.sh;
+# - installs Arch's package on real Hyprland, as on Omarchy (a virtual screen, drawn in software), and drags floofs
+#   around it: .github/workflows/hyprland-real.yml.
 # Built on Ubuntu 22.04 with Temurin's Java, so the app runs on Linuxes as old as Ubuntu 20.04.
 # "Linux download" puts the downloads on the website.
 name: Linux
@@ -87,6 +90,7 @@ jobs:
             desktop/build/installer/Floofs.AppImage
             desktop/build/installer/Floofs.deb
             desktop/build/installer/Floofs.rpm
+            desktop/build/installer/Floofs.pkg.tar.zst
             desktop/build/installer/*.sha256
 
   desktops:
@@ -188,6 +192,7 @@ jobs:
           - { name: appimage-ubuntu-20.04, image: "ubuntu:20.04", kind: appimage }
           - { name: appimage-fedora, image: "fedora:latest", kind: appimage }
           # Arch, the base of Omarchy, Manjaro and EndeavourOS
+          - { name: arch, image: "archlinux:latest", kind: arch }
           - { name: appimage-arch, image: "archlinux:latest", kind: appimage }
     steps:
       - uses: actions/checkout@v4
@@ -201,3 +206,9 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/w" -w /w -e KIND=${{ matrix.kind }} "${{ matrix.image }}" bash desktop/installer/linux/ci-distro.sh 2>&1 | tee distro.log
           grep -q "floofs out" distro.log
+
+  hyprland-real:
+    needs: build
+    uses: ./.github/workflows/hyprland-real.yml
+    with:
+      this-run: true

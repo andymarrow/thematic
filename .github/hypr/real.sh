@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Floofs on REAL Hyprland (not sway pretending): runs inside an Arch container on a machine with a virtual screen
 # (vkms) and no graphics card, so Hyprland draws in software (Mesa's llvmpipe). Omarchy-like: Waybar along the top,
-# two tiles under it, then a pretend Omarchy 4 dock along the bottom. Floofs is the released AppImage.
+# two tiles under it, then a pretend Omarchy 4 dock along the bottom. Floofs is installed from Arch's package (or, from
+# a build without one, the AppImage).
 #
 # Looks at, and writes down: Hyprland starting at all; the floofs' layer and its level; the floofs picked up and
-# dragged with a pretend mouse, with no window open and with the dock showing; floofs perched on the tiles' tops
-# under the bar's empty parts. Pictures (grim), Floofs' log, hyprctl's layers and clients, all in OUT.
+# dragged with a pretend mouse, with no window open, with two tiles and with the dock showing; floofs perched on the
+# tiles' tops under the bar's empty parts. Pictures (grim), Floofs' log, hyprctl's layers and clients, all in OUT.
 #
 #   docker run --rm --privileged -v /dev/dri:/dev/dri -v "$PWD:/w" -w /w archlinux:latest bash .github/hypr/real.sh OUT
 set -u
@@ -43,6 +44,8 @@ done
 export AQ_DRM_DEVICES="$CARD" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LIBSEAT_BACKEND=noop
 export XDG_RUNTIME_DIR=/tmp/run; rm -rf "$XDG_RUNTIME_DIR"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
 export HOME=/tmp/home; rm -rf "$HOME"; mkdir -p "$HOME/.config/waybar" "$HOME/.config/hypr"
+# (Java takes its home from the system, not from HOME: Waybar's settings are found where XDG_CONFIG_HOME says)
+export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_STATE_HOME="$OUT/state-home"; rm -rf "$XDG_STATE_HOME"; mkdir -p "$XDG_STATE_HOME"
 LOG="$XDG_STATE_HOME/floofs/Floofs.log"
 TOUR="$XDG_STATE_HOME/floofs/tour.txt"
@@ -65,7 +68,7 @@ cat > "$HOME/.config/waybar/config.jsonc" <<'EOF'
   "custom/omarchy": { "format": "O" }, "clock": { "format": "{:%A %H:%M}" } }
 EOF
 cat > "$HOME/.config/hypr/hyprland.lua" <<'EOF'
-hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+hl.monitor({ output = "", mode = "1920x1080@60", position = "auto", scale = 1 })
 hl.config({ general = { gaps_in = 5, gaps_out = 10 } })
 hl.config({ misc = { disable_hyprland_logo = true, force_default_wallpaper = 0 } })
 hl.config({ animations = { enabled = false } })
@@ -99,10 +102,16 @@ python -I /w/desktop/installer/linux/ci-vptr.py /tmp/ptr "$W" "$H" > "$OUT/vptr.
 sleep 2
 ptr() { echo "$*" > /tmp/ptr; }
 
-# Floofs: the released AppImage, unpacked (no FUSE in here)
-cd /tmp && /w/downloads/Floofs.AppImage --appimage-extract > /dev/null 2>&1; cd /w
-APP=/tmp/squashfs-root/AppRun
-[ -x "$APP" ] || { bad "no AppImage to run"; exit 1; }
+# Floofs: Arch's package, installed as on Omarchy (or, from a build that has none, the AppImage unpacked: no FUSE here)
+if [ -f /w/downloads/Floofs.pkg.tar.zst ]; then
+  pacman -U --noconfirm --quiet $sb /w/downloads/Floofs.pkg.tar.zst > "$OUT/install.log" 2>&1 && APP=/usr/bin/floofs \
+    || { bad "Arch's package didn't install: $(tail -3 "$OUT/install.log" | tr '\n' ' ')"; exit 1; }
+  ok "installed: $(pacman -Q floofs)"
+else
+  cd /tmp && /w/downloads/Floofs.AppImage --appimage-extract > /dev/null 2>&1; cd /w
+  APP=/tmp/squashfs-root/AppRun
+  [ -x "$APP" ] || { bad "no AppImage to run"; exit 1; }
+fi
 # (opened by Hyprland, as from Omarchy's menu: with Hyprland's own settings, the X screen for the Floofs window too)
 run "env FLOOFS_CHECK=1 FLOOFS_QUIET=1 FLOOFS_TOUR=1 FLOOFS_TOUR_MS=200 $APP > $OUT/app.out 2>&1"
 for i in $(seq 1 120); do grep -q "check: window closed" "$LOG" 2>/dev/null && break; sleep 1; done

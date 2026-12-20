@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Inside a fresh Linux (a container of Ubuntu, Debian, Fedora, openSUSE...): installs one of Floofs' downloads the
-# way a person would (KIND=deb, rpm or appimage, from ./downloads), opens it on a virtual screen and waits for the
+# way a person would (KIND=deb, rpm, arch or appimage, from ./downloads), opens it on a virtual screen and waits for the
 # floofs to come out. The package manager brings what the .deb and .rpm need; the AppImage gets only what every
 # desktop already has (X, OpenGL, fonts).
 set -uo pipefail
@@ -22,11 +22,12 @@ elif command -v zypper > /dev/null; then
   if [ "$kind" = rpm ]; then zypper --non-interactive --quiet install --allow-unsigned-rpm ./downloads/Floofs.rpm $base || exit 1
   else zypper --non-interactive --quiet install $base libX11-6 libXext6 libXrender1 libXtst6 libXi6 libXrandr2 Mesa-libGL1 fontconfig || exit 1; fi
 elif command -v pacman > /dev/null; then
-  # Arch, and what's built on it (Omarchy, Manjaro, EndeavourOS): the AppImage
+  # Arch, and what's built on it (Omarchy, Manjaro, EndeavourOS): Arch's package, or the AppImage
   [ -s /etc/pacman.d/gnupg/trustdb.gpg ] || { pacman-key --init > /dev/null 2>&1 && pacman-key --populate archlinux > /dev/null 2>&1; }
   # (a container may not allow pacman's own download sandbox)
   sb=$(pacman -S --help 2>&1 | grep -q -- --disable-sandbox && echo --disable-sandbox)
   pacman -Syu --noconfirm --needed --quiet $sb xorg-server-xvfb ttf-dejavu xorg-xdpyinfo libx11 libxext libxrender libxtst libxi libxrandr mesa fontconfig > /dev/null || exit 1
+  if [ "$kind" = arch ]; then pacman -U --noconfirm --quiet $sb ./downloads/Floofs.pkg.tar.zst || exit 1; pacman -Q floofs; fi
 fi
 
 case "$kind" in

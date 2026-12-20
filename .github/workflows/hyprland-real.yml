@@ -1,5 +1,6 @@
 # Floofs on real Hyprland, the way Omarchy runs it: GitHub's Ubuntu machine gets a virtual screen (vkms), an Arch
-# container on it runs real Hyprland (drawing in software), Waybar, a pretend Omarchy dock and the newest Linux build.
+# container on it runs real Hyprland (drawing in software), Waybar, a pretend Omarchy dock and Floofs, installed from
+# Arch's package as on Omarchy (the newest Linux build, or the one the Linux workflow just made).
 # The Linux workflow's own check uses sway pretending to be Hyprland; this one is the real thing. Pictures, Floofs' log
 # and what Hyprland says about its layers and windows are kept as "Floofs-hyprland-real".
 name: Hyprland (real)
@@ -10,6 +11,12 @@ on:
       - '.github/hypr/**'
       - '.github/workflows/hyprland-real.yml'
   workflow_dispatch:
+  # from the Linux workflow, on the build it just made
+  workflow_call:
+    inputs:
+      this-run:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,15 +42,23 @@ jobs:
           ls -la /dev/dri || true
           for c in /sys/class/drm/card*; do [ -e "$c/device/driver" ] && echo "$c: $(basename "$(readlink -f "$c/device/driver")")"; done || true
 
+      - uses: actions/download-artifact@v4
+        if: inputs.this-run
+        with:
+          name: Floofs-linux-downloads
+          path: downloads
+
       - name: The newest Linux build
+        if: ${{ !inputs.this-run }}
         run: |
           set -euo pipefail
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Floofs-linux-downloads&per_page=1" --jq '.artifacts[0].id // empty')
           test -n "$id"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > downloads.zip
           mkdir -p downloads && unzip -o -q downloads.zip -d downloads
-          (cd downloads && sha256sum -c Floofs.AppImage.sha256)
-          chmod +x downloads/Floofs.AppImage
+
+      - name: Its files
+        run: (cd downloads && for f in *.sha256; do sha256sum -c "$f"; done && chmod +x Floofs.AppImage && ls -la)
 
       - name: Real Hyprland
         run: |
