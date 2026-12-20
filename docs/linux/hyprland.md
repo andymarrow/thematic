@@ -37,6 +37,12 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
 
 - **Drawn in a layer**, the way Waybar is drawn: no box, no shadow, no blur, no slide, sharp at 1.25x, 1.5x, 2x.
   Clicks reach a floof only where it is drawn; everywhere else they go to the window below.
+- **Picked up**: while a floof is held, the whole layer takes the pointer, until it's let go. Hyprland keeps the
+  pointer on what was pressed only while some window has the keyboard (`InputManager`, "if we are holding a pointer
+  button ... keep focus on last surface", which asks for a focused surface first): on an empty desktop, or with
+  nothing open but Omarchy's dock, it handed the pointer to whatever was under it as soon as it left the floof, and
+  let go of the button there, so the floof dropped out of the hand. (Found on real Hyprland; sway, which stood in for
+  it, keeps the pointer either way.)
 - **A room of their own**: on Hyprland the windows fill the whole screen as tiles, so a floof anywhere would cover
   something: a tab, a terminal's prompt, an editor's last lines. So the floofs ask Hyprland for a strip along the
   bottom of the screen, the way a bar asks for its room (a see-through layer with an "exclusive zone", nothing to see
@@ -161,8 +167,21 @@ window either. Floofs asks the window manager its name before Java's window tool
 (but niri) the floofs live as on any other Linux, in windows of their own; Hyprland and niri give them a room of
 their own.
 
-Arch (Omarchy's base, also Manjaro and EndeavourOS) takes the AppImage: the Linux CI opens it on a fresh Arch, and
-it was opened through FUSE (fuse3, which Omarchy has through gvfs) as a person would.
+Arch (Omarchy's base, also Manjaro and EndeavourOS) has its own package, `Floofs.pkg.tar.zst` (`sudo pacman -U`),
+and takes the AppImage too: the Linux CI installs the one and opens both on a fresh Arch (the AppImage was opened
+through FUSE, fuse3, which Omarchy has through gvfs, as a person would).
+
+## Real Hyprland on every build
+
+Sway with a pretend Hyprland (`ci-fakehypr.py`) answers the way we think Hyprland does; it can't show where we're
+wrong about it. So every Linux build also runs real Hyprland (`.github/workflows/hyprland-real.yml`,
+`.github/hypr/real.sh`): GitHub's Ubuntu machine loads `vkms` (a virtual screen, on the "faux" bus in newer kernels),
+an Arch container gets it and runs Hyprland 0.57 with a Lua config, drawing in software (Mesa's llvmpipe), with
+Omarchy's Waybar modules, two tiles and a pretend Omarchy 4 dock (`dock.py`: a 200-point layer along the bottom,
+taking clicks only on its pill). Floofs is installed from Arch's package and opened by Hyprland. A pretend mouse
+(wlr virtual pointer) drags a floof with no window open, with the tiles, with the dock, and at 1.5x; a click beside
+the floofs after a drag must reach the tile there; a floof must perch on a tile's top under the bar. Pictures,
+Floofs' log and `hyprctl layers/clients/monitors` are kept as the run's "Floofs-hyprland-real".
 
 ## Known limit
 
