@@ -70,7 +70,7 @@ EOF
 cat > "$HOME/.config/hypr/hyprland.lua" <<'EOF'
 hl.monitor({ output = "", mode = "1920x1080@60", position = "auto", scale = 1 })
 hl.config({ general = { gaps_in = 5, gaps_out = 10 } })
-hl.config({ misc = { disable_hyprland_logo = true, force_default_wallpaper = 0 } })
+hl.config({ misc = { disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0 } })
 hl.config({ animations = { enabled = false } })
 hl.config({ debug = { disable_logs = false, enable_stdout_logs = true } })
 EOF
@@ -104,7 +104,7 @@ ptr() { echo "$*" > /tmp/ptr; }
 
 # Floofs: Arch's package, installed as on Omarchy (or, from a build that has none, the AppImage unpacked: no FUSE here)
 if [ -f /w/downloads/Floofs.pkg.tar.zst ]; then
-  pacman -U --noconfirm --quiet $sb /w/downloads/Floofs.pkg.tar.zst > "$OUT/install.log" 2>&1 && APP=/usr/bin/floofs \
+  pacman -U --noconfirm /w/downloads/Floofs.pkg.tar.zst > "$OUT/install.log" 2>&1 && APP=/usr/bin/floofs \
     || { bad "Arch's package didn't install: $(tail -3 "$OUT/install.log" | tr '\n' ' ')"; exit 1; }
   ok "installed: $(pacman -Q floofs)"
 else
@@ -127,13 +127,14 @@ drag() {  # $1: label
   line=$(awk '$4!="HIDDEN" && ($5=="FLOOR" || $5=="ICON") && $4=="PERCH"' "$TOUR" | head -1)
   [ -n "$line" ] || { bad "$1: no floof sitting on the floor to pick up: $(tr '\n' ';' < "$TOUR")"; return; }
   read -r name fx fy _ <<< "$line"
+  local before=$(grep -c "tour: pressed at .*: $name" "$LOG")
   ptr "move $fx $fy"; sleep 0.4; ptr down; sleep 0.2
   for i in $(seq 1 10); do ptr "move $((fx - i * 15)) $((fy - i * 25))"; sleep 0.06; done
   sleep 0.3
   local held=$(awk -v n="$name" '$1==n{print $4}' "$TOUR")
   shot "$1-held"
   ptr up; sleep 1
-  grep -q "tour: pressed at $fx,$fy: $name" "$LOG" \
+  [ "$(grep -c "tour: pressed at .*: $name" "$LOG")" -gt "$before" ] \
     && ok "$1: a press on $name reached it (while held: $held)" \
     || bad "$1: a press on $name at $fx,$fy didn't reach it (log: $(grep 'tour: pressed' "$LOG" | tail -1))"
   [ "$held" = DRAG ] && ok "$1: $name followed the mouse" || bad "$1: $name didn't follow the mouse ($held)"
@@ -150,6 +151,15 @@ p=$(awk '$4!="HIDDEN" && $5=="SHELF" && $3 < 60' "$TOUR" | head -1)
 [ -n "$p" ] && ok "a floof perched on a tile's top under the bar: $p" || bad "no floof perched under the bar in 2 minutes: $(tr '\n' ';' < "$TOUR")"
 shot 03-tiles
 drag 04-drag-tiles
+# (and then, beside the floofs, a click reaches the window under it: the layer takes clicks only on a floof again)
+sleep 1
+for t in 0 1; do
+  read -r cx cy cpid <<< "$(jq -r ".[$t] | \"\(.at[0] + .size[0] / 2 | floor) \(.at[1] + .size[1] / 2 | floor) \(.pid)\"" "$OUT/clients-2.json")"
+  ptr "move $cx $cy"; sleep 0.3; ptr down; sleep 0.1; ptr up; sleep 0.6
+  got=$(hyprctl activewindow -j | jq -r .pid)
+  [ "$got" = "$cpid" ] && ok "after the drag, a click beside the floofs reaches the window there ($t)" \
+    || bad "after the drag, a click at $cx,$cy reached pid $got, not the window there ($cpid)"
+done
 
 # the pretend Omarchy dock along the bottom (no windows: Omarchy shows it then): the floofs can still be picked up
 kill $T1 $T2 2> /dev/null; sleep 2
@@ -162,9 +172,21 @@ note "floofs' layer level with the dock: ${lvl:-?}"
 shot 05-dock
 drag 06-drag-dock
 
-# the dock gone a minute: back
 kill $DOCK 2> /dev/null
 sleep 3
+
+# at 1.5x, as on many laptops: drawn at the screen's own pixels, and still picked up
+sed -i 's/scale = 1 })/scale = 1.5 })/' "$HOME/.config/hypr/hyprland.lua"; hyprctl reload > /dev/null; sleep 8
+hyprctl monitors -j > "$OUT/monitors-scaled.json"
+note "now: $(jq -r '.[0] | "\(.width)x\(.height) scale \(.scale)"' "$OUT/monitors-scaled.json")"
+LW=$(jq '.[0] | (.width / .scale | round)' "$OUT/monitors-scaled.json"); LH=$(jq '.[0] | (.height / .scale | round)' "$OUT/monitors-scaled.json")
+ptr quit; sleep 0.5
+python -I /w/desktop/installer/linux/ci-vptr.py /tmp/ptr "$LW" "$LH" >> "$OUT/vptr.log" 2>&1 &
+sleep 2; W=$LW; H=$LH
+drawn=$(grep "floofs' layer drawn at" "$LOG" | tail -1)
+echo "$drawn" | grep -q "(1.50x)" && ok "at 1.5x: ${drawn#* }" || bad "not redrawn at 1.5x: $drawn"
+shot 07-scaled
+drag 08-drag-scaled
 
 hyprctl layers -j > "$OUT/layers-end.json"; hyprctl clients -j > "$OUT/clients-end.json"
 echo; echo "$fails failed"

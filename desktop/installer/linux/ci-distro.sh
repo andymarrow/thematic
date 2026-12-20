@@ -27,7 +27,7 @@ elif command -v pacman > /dev/null; then
   # (a container may not allow pacman's own download sandbox)
   sb=$(pacman -S --help 2>&1 | grep -q -- --disable-sandbox && echo --disable-sandbox)
   pacman -Syu --noconfirm --needed --quiet $sb xorg-server-xvfb ttf-dejavu xorg-xdpyinfo libx11 libxext libxrender libxtst libxi libxrandr mesa fontconfig > /dev/null || exit 1
-  if [ "$kind" = arch ]; then pacman -U --noconfirm --quiet $sb ./downloads/Floofs.pkg.tar.zst || exit 1; pacman -Q floofs; fi
+  if [ "$kind" = arch ]; then pacman -U --noconfirm ./downloads/Floofs.pkg.tar.zst || exit 1; pacman -Q floofs; fi
 fi
 
 case "$kind" in
