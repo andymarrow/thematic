@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Floofs on REAL Hyprland (not sway pretending): runs inside an Arch container on a machine with a virtual screen
+# (vkms) and no graphics card, so Hyprland draws in software (Mesa's llvmpipe). Omarchy-like: Waybar along the top,
+# two tiles under it, then a pretend Omarchy 4 dock along the bottom. Floofs is the released AppImage.
+#
+# Looks at, and writes down: Hyprland starting at all; the floofs' layer and its level; the floofs picked up and
+# dragged with a pretend mouse, with no window open and with the dock showing; floofs perched on the tiles' tops
+# under the bar's empty parts. Pictures (grim), Floofs' log, hyprctl's layers and clients, all in OUT.
+#
+#   docker run --rm --privileged -v /dev/dri:/dev/dri -v "$PWD:/w" -w /w archlinux:latest bash .github/hypr/real.sh OUT
+set -u
+OUT="${1:-$PWD/hypr-real}"
+mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
+fails=0
+ok() { echo "ok: $*" | tee -a "$OUT/checks.txt"; }
+bad() { echo "FAIL: $*" | tee -a "$OUT/checks.txt"; fails=$((fails + 1)); }
+note() { echo "-- $*" | tee -a "$OUT/checks.txt"; }
+keep() {  # whatever happened, keep what Hyprland and Floofs wrote
+  cp "${XDG_STATE_HOME:-/nowhere}/floofs/Floofs.log" "$OUT/Floofs.log" 2> /dev/null
+  cp "${XDG_RUNTIME_DIR:-/nowhere}"/hypr/*/hyprland.log "$OUT/hyprland.log" 2> /dev/null
+  hyprctl layers > "$OUT/layers-end.txt" 2> /dev/null; hyprctl clients > "$OUT/clients-end.txt" 2> /dev/null
+  chmod -R a+rw "$OUT" 2> /dev/null
+}
+trap keep EXIT
+
+[ -s /etc/pacman.d/gnupg/trustdb.gpg ] || { pacman-key --init > /dev/null 2>&1 && pacman-key --populate archlinux > /dev/null 2>&1; }
+sb=$(pacman -S --help 2>&1 | grep -q -- --disable-sandbox && echo --disable-sandbox)
+pacman -Syu --noconfirm --needed --quiet $sb hyprland waybar foot grim jq python python-pywayland wlr-protocols \
+  wayland-protocols xorg-xwayland mesa ttf-dejavu otf-font-awesome libx11 libxext libxrender libxtst libxi libxrandr \
+  fontconfig > "$OUT/pacman.log" 2>&1 || { tail -20 "$OUT/pacman.log"; exit 1; }
+note "$(Hyprland --version | head -1)"
+
+# the virtual screen's card (vkms), and Mesa's software drawing on it
+CARD=""
+for c in /sys/class/drm/card*; do
+  [ -e "$c/device/driver" ] || continue
+  drv=$(basename "$(readlink -f "$c/device/driver")")
+  note "$(basename "$c"): $drv"
+  [ "$drv" = vkms ] && CARD=/dev/dri/$(basename "$c")
+done
+[ -n "$CARD" ] || { bad "no virtual screen (vkms) here: $(ls -la /dev/dri 2>&1 | tr '\n' ' ')"; exit 1; }
+export AQ_DRM_DEVICES="$CARD" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LIBSEAT_BACKEND=noop
+export XDG_RUNTIME_DIR=/tmp/run; rm -rf "$XDG_RUNTIME_DIR"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+export HOME=/tmp/home; rm -rf "$HOME"; mkdir -p "$HOME/.config/waybar" "$HOME/.config/hypr"
+export XDG_STATE_HOME="$OUT/state-home"; rm -rf "$XDG_STATE_HOME"; mkdir -p "$XDG_STATE_HOME"
+LOG="$XDG_STATE_HOME/floofs/Floofs.log"
+TOUR="$XDG_STATE_HOME/floofs/tour.txt"
+
+# pywayland's bindings for the pretend mouse and the pretend dock
+GEN=/tmp/gen; mkdir -p $GEN/gen
+python -m pywayland.scanner -i /usr/share/wayland/wayland.xml \
+  /usr/share/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml \
+  /usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml \
+  /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml -o $GEN/gen > "$OUT/scanner.log" 2>&1 || { bad "pywayland scanner: $(tail -3 "$OUT/scanner.log")"; }
+touch $GEN/gen/__init__.py
+export GEN
+
+# Omarchy's Waybar (its modules, along the top)
+cat > "$HOME/.config/waybar/config.jsonc" <<'EOF'
+{ "layer": "top", "position": "top", "height": 26,
+  "modules-left": ["custom/omarchy", "hyprland/workspaces"],
+  "modules-center": ["clock", "custom/update", "custom/screenrecording-indicator"],
+  "modules-right": ["group/tray-expander", "bluetooth", "network", "pulseaudio", "cpu", "battery"],
+  "custom/omarchy": { "format": "O" }, "clock": { "format": "{:%A %H:%M}" } }
+EOF
+cat > "$HOME/.config/hypr/hyprland.lua" <<'EOF'
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+hl.config({ general = { gaps_in = 5, gaps_out = 10 } })
+hl.config({ misc = { disable_hyprland_logo = true, force_default_wallpaper = 0 } })
+hl.config({ animations = { enabled = false } })
+hl.config({ debug = { disable_logs = false, enable_stdout_logs = true } })
+EOF
+
+Hyprland --i-am-really-stupid -c "$HOME/.config/hypr/hyprland.lua" > "$OUT/hyprland.out" 2>&1 &
+HPID=$!
+for i in $(seq 1 60); do ls "$XDG_RUNTIME_DIR"/hypr/*/.socket.sock > /dev/null 2>&1 && break; sleep 1; done
+if ! ls "$XDG_RUNTIME_DIR"/hypr/*/.socket.sock > /dev/null 2>&1; then
+  bad "Hyprland didn't start: $(grep -iE 'error|fail|what' "$OUT/hyprland.out" | head -5 | tr '\n' ' ')"
+  tail -40 "$OUT/hyprland.out"; exit 1
+fi
+export HYPRLAND_INSTANCE_SIGNATURE=$(basename "$(dirname "$(ls "$XDG_RUNTIME_DIR"/hypr/*/.socket.sock | head -1)")")
+export WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -1)
+sleep 2
+hyprctl monitors -j > "$OUT/monitors.json"
+W=$(jq '.[0].width' "$OUT/monitors.json"); H=$(jq '.[0].height' "$OUT/monitors.json")
+ok "real Hyprland is up: $(jq -r '.[0] | "\(.name) \(.width)x\(.height) scale \(.scale)"' "$OUT/monitors.json")"
+shot() { grim "$OUT/$1.png" 2> /dev/null || note "no picture $1"; }
+run() { hyprctl dispatch "hl.dsp.exec_cmd(\"$1\")" > /dev/null; }
+
+waybar > "$OUT/waybar.log" 2>&1 &
+sleep 3
+
+# the pretend mouse
+mkfifo /tmp/ptr
+python -I /w/desktop/installer/linux/ci-vptr.py /tmp/ptr "$W" "$H" > "$OUT/vptr.log" 2>&1 &
+sleep 2
+ptr() { echo "$*" > /tmp/ptr; }
+
+# Floofs: the released AppImage, unpacked (no FUSE in here)
+cd /tmp && /w/downloads/Floofs.AppImage --appimage-extract > /dev/null 2>&1; cd /w
+APP=/tmp/squashfs-root/AppRun
+[ -x "$APP" ] || { bad "no AppImage to run"; exit 1; }
+env FLOOFS_CHECK=1 FLOOFS_QUIET=1 FLOOFS_TOUR=1 FLOOFS_TOUR_MS=200 "$APP" > "$OUT/app.out" 2>&1 &
+for i in $(seq 1 120); do grep -q "check: window closed" "$LOG" 2>/dev/null && break; sleep 1; done
+grep -q "floofs' layer ready" "$LOG" && ok "the floofs' layer opened" || bad "no layer: $(grep -E 'wayland|layer' "$LOG" | head -3 | tr '\n' ' ')"
+grep -q "floof windows ready" "$LOG" && bad "floofs fell back to X windows" || ok "no X windows for the floofs"
+hyprctl layers -j > "$OUT/layers-1.json"; hyprctl clients -j > "$OUT/clients-1.json"
+shot 01-empty
+cp "$TOUR" "$OUT/01-tour.txt" 2> /dev/null
+
+# a drag with the pretend mouse: press on a floof standing on the floor, carry it up, let go
+drag() {  # $1: label
+  local line name fx fy
+  line=$(awk '$4!="HIDDEN" && ($5=="FLOOR" || $5=="ICON") && $4=="PERCH"' "$TOUR" | head -1)
+  [ -n "$line" ] || { bad "$1: no floof sitting on the floor to pick up: $(tr '\n' ';' < "$TOUR")"; return; }
+  read -r name fx fy _ <<< "$line"
+  ptr "move $fx $fy"; sleep 0.4; ptr down; sleep 0.2
+  for i in $(seq 1 10); do ptr "move $((fx - i * 15)) $((fy - i * 25))"; sleep 0.06; done
+  sleep 0.3
+  local held=$(awk -v n="$name" '$1==n{print $4}' "$TOUR")
+  shot "$1-held"
+  ptr up; sleep 1
+  grep -q "tour: pressed at $fx,$fy: $name" "$LOG" \
+    && ok "$1: a press on $name reached it (while held: $held)" \
+    || bad "$1: a press on $name at $fx,$fy didn't reach it (log: $(grep 'tour: pressed' "$LOG" | tail -1))"
+  [ "$held" = DRAG ] && ok "$1: $name followed the mouse" || bad "$1: $name didn't follow the mouse ($held)"
+  ptr "move 20 $((H / 2))"
+}
+drag 02-drag-empty
+
+# two tiles under the bar: perches on their tops where the bar is empty
+foot > /dev/null 2>&1 & T1=$!; sleep 1.5; foot > /dev/null 2>&1 & T2=$!; sleep 4
+hyprctl clients -j > "$OUT/clients-2.json"
+grep "perches on" "$LOG" | tail -1 | tee -a "$OUT/checks.txt"
+for i in $(seq 1 24); do awk '$4!="HIDDEN" && $5=="SHELF" && $3 < 60' "$TOUR" | grep -q . && break; sleep 5; done
+p=$(awk '$4!="HIDDEN" && $5=="SHELF" && $3 < 60' "$TOUR" | head -1)
+[ -n "$p" ] && ok "a floof perched on a tile's top under the bar: $p" || bad "no floof perched under the bar in 2 minutes: $(tr '\n' ';' < "$TOUR")"
+shot 03-tiles
+drag 04-drag-tiles
+
+# the pretend Omarchy dock along the bottom (no windows: Omarchy shows it then): the floofs can still be picked up
+kill $T1 $T2 2> /dev/null; sleep 2
+python -I /w/.github/hypr/dock.py > "$OUT/dock.log" 2>&1 & DOCK=$!
+sleep 8
+hyprctl layers -j > "$OUT/layers-dock.json"
+grep -E "overlay|top level" "$LOG" | tail -2 | tee -a "$OUT/checks.txt"
+lvl=$(jq -r '.. | objects | select(.levels?) | .levels | to_entries[] | select(.value[]?.namespace == "floofs") | .key' "$OUT/layers-dock.json" 2>/dev/null | head -1)
+note "floofs' layer level with the dock: ${lvl:-?}"
+shot 05-dock
+drag 06-drag-dock
+
+# the dock gone a minute: back
+kill $DOCK 2> /dev/null
+sleep 3
+
+hyprctl layers -j > "$OUT/layers-end.json"; hyprctl clients -j > "$OUT/clients-end.json"
+echo; echo "$fails failed"
+exit $fails

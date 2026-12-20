@@ -1,0 +1,65 @@
+# Floofs on real Hyprland, the way Omarchy runs it: GitHub's Ubuntu machine gets a virtual screen (vkms), an Arch
+# container on it runs real Hyprland (drawing in software), Waybar, a pretend Omarchy dock and the newest Linux build.
+# The Linux workflow's own check uses sway pretending to be Hyprland; this one is the real thing. Pictures, Floofs' log
+# and what Hyprland says about its layers and windows are kept as "Floofs-hyprland-real".
+name: Hyprland (real)
+
+on:
+  push:
+    paths:
+      - '.github/hypr/**'
+      - '.github/workflows/hyprland-real.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  hyprland:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: A virtual screen
+        run: |
+          uname -r
+          sudo modprobe vkms 2> /dev/null || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe vkms || true
+          }
+          ls -la /dev/dri || true
+          for c in /sys/class/drm/card*; do [ -e "$c/device/driver" ] && echo "$c: $(basename "$(readlink -f "$c/device/driver")")"; done || true
+
+      - name: The newest Linux build
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Floofs-linux-downloads&per_page=1" --jq '.artifacts[0].id // empty')
+          test -n "$id"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > downloads.zip
+          mkdir -p downloads && unzip -o -q downloads.zip -d downloads
+          (cd downloads && sha256sum -c Floofs.AppImage.sha256)
+          chmod +x downloads/Floofs.AppImage
+
+      - name: Real Hyprland
+        run: |
+          docker run --rm --privileged -v /dev/dri:/dev/dri -v /run/udev:/run/udev:ro -v "$PWD:/w" -w /w \
+            archlinux:latest bash .github/hypr/real.sh /w/hypr-real
+
+      - name: What it saw
+        if: always()
+        run: |
+          sudo chown -R "$(id -u)" hypr-real 2> /dev/null || true
+          { echo '```'; cat hypr-real/checks.txt 2> /dev/null || echo "no checks"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          tail -60 hypr-real/Floofs.log 2> /dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Floofs-hyprland-real
+          path: hypr-real
+          retention-days: 14
