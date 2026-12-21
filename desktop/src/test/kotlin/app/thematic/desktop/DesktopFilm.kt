@@ -37,7 +37,7 @@ class DesktopFilm {
         p.color = 0xEEF6F1EA.toInt(); c.drawRect(Rect.makeWH(d.screen.w * k, d.menuBar * k), p)
         d.notch?.let { n -> p.color = 0xFF000000.toInt(); c.drawRRect(RRect.makeLTRB(n.l * k, 0f, n.r * k, n.b * k, 0f, 0f, 24f, 24f), p) }
         p.color = 0xFF2B2235.toInt()
-        val font = Font(Fonts.fredoka, 24f)
+        val font = Font(null, 24f)
         c.drawString("Floofs    File    Edit    View", 40f * k, d.menuBar * k * 0.66f, font, p)
         for (m in d.barItems) when (m.kind) {
             BarItem.CLOCK -> c.drawString("Mon 21 Dec  10:24", m.box.l * k + 8f, d.menuBar * k * 0.66f, font, p)
@@ -69,7 +69,7 @@ class DesktopFilm {
             p.color = 0xFFF9F9F9.toInt(); c.drawRRect(RRect.makeLTRB(r.left, r.top, r.right, r.bottom, 12f), p)
             p.color = 0xFFEDEDED.toInt(); c.drawRRect(RRect.makeLTRB(r.left, r.top, r.right, r.top + 48f, 12f, 12f, 0f, 0f), p)
             p.color = 0xFF5A5A5A.toInt()
-            for ((i, g) in listOf("—", "▢", "✕").withIndex()) c.drawString(g, r.right - 150f + i * 50f, r.top + 32f, Font(Fonts.fredoka, 22f), p)
+            for ((i, g) in listOf("—", "▢", "✕").withIndex()) c.drawString(g, r.right - 150f + i * 50f, r.top + 32f, Font(null, 22f), p)
             p.color = 0xFFE4E7EB.toInt()
             for (j in 0 until 4) c.drawRRect(RRect.makeLTRB(r.left + 40f, r.top + 90f + j * 64f, r.left + 40f + (r.right - r.left - 80f) * (0.5f + 0.12f * (j % 3)), r.top + 118f + j * 64f, 8f), p)
         }
@@ -81,8 +81,8 @@ class DesktopFilm {
             }
             p.color = 0xFF1B1B1B.toInt()
             for (m in d.barItems) when (m.kind) {
-                BarItem.CLOCK -> { c.drawString("10:24", (m.box.l + 14f) * k, (m.box.t + 17f) * k, Font(Fonts.fredoka, 19f), p)
-                    c.drawString("21/12/2026", (m.box.l + 2f) * k, (m.box.t + 33f) * k, Font(Fonts.fredoka, 19f), p) }
+                BarItem.CLOCK -> { c.drawString("10:24", (m.box.l + 14f) * k, (m.box.t + 17f) * k, Font(null, 19f), p)
+                    c.drawString("21/12/2026", (m.box.l + 2f) * k, (m.box.t + 33f) * k, Font(null, 19f), p) }
                 BarItem.START -> { p.color = 0xFF2B2235.toInt(); val cx = (m.box.l + m.box.r) / 2 * k; val cy = (m.box.t + m.box.b) / 2 * k
                     c.drawCircle(cx, cy, 15f, p); p.color = 0xFFF4C150.toInt(); c.drawCircle(cx, cy, 7f, p); p.color = 0xFF1B1B1B.toInt() }
                 else -> c.drawCircle((m.box.l + 12f) * k, (m.box.t + 20f) * k, 6f, p)

@@ -35,7 +35,7 @@ DISSOLVE = 10
 
 # (kind, source, bars, captions [(from bar fraction, to bar fraction, text)], label under a device)
 SHOTS = [
-    ("scene", "fire", 2, [(0, 1, "a long, long time ago, we made our first friend")], None),
+    ("scene", "fire", 2, [(0, 1, "long ago, we made our first friend")], None),
     ("scene", "window", 2, [(0, 1, "then they moved into our homes")], None),
     ("scene", "pocket", 2, [(0, 1, "then we carried them in our pockets")], None),
     ("scene", "screens", 2, [(0, 0.5, "now our whole lives are on screens"), (0.5, 1, "…and our friends got left behind")], None),
