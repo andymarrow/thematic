@@ -21,3 +21,9 @@ python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengame
 python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/6-short-water-splashes assets/sfx
 python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/doorbell-ring assets/sfx
 python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/point-bell assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/fire-crackling assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/meow assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/8-bit-jump-1 assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/mechanical-keyboard-sound assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py fetch https://opengameart.org/content/crickets assets/sfx
+python3 ../.claude/skills/colors-sounds/scripts/colors.py music "Life of Riley" assets/music
