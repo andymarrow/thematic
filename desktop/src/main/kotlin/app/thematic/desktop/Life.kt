@@ -18,6 +18,7 @@ import app.thematic.engine.PhoneEvent
 import app.thematic.engine.World
 import java.util.Calendar
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -228,7 +229,7 @@ class Life(
         notice(dt)
         if (!world.hideAll) { play.step(dt, desk, cx, cy); showOff(dt) }
         if (world.trayBelow) noHanging()
-        desk?.let { if (it.keepOut.isNotEmpty()) keepOut(it) }
+        desk?.let { if (it.keepOut.isNotEmpty()) keepOut(it, dt) else inFront.clear() }
         val busy = engine.isBusy()
         // someone moving, or held, or fading in or out; rather than only a "z" or a heart drifting up from a floof
         // sitting still, which reads as smooth at a third of the pace and costs a third
@@ -272,11 +273,26 @@ class Life(
     private val QUICK = setOf(Mode.JUMP, Mode.FALL, Mode.DRAG, Mode.MANTLE, Mode.ENTER)
 
     /**
-     * Linux: nobody settles on the floor behind a small dock ([Desk.keepOut]); a visit or a home there moves to
-     * the nearer side of it (walking past behind it is fine).
+     * Linux: nobody settles on the floor behind a small dock, or in front of the icons of one the floofs are drawn
+     * over (Omarchy's) ([Desk.keepOut]); a visit or a home there moves to the nearer side of it, and one sitting
+     * there (dropped there, or there before the dock came out) walks over to it (walking past is fine).
      */
-    private fun keepOut(desk: Desk) {
+    private fun keepOut(desk: Desk, dt: Float) {
         val k = desk.scale; val ox = desk.screen.l
+        // two on their way to meet there meet beside it instead (once they're at it, they finish)
+        engine.meet?.let { mt ->
+            if (mt.phase != 0) return@let
+            val half = mt.gap + 0.5f * max(engine.heightOf(mt.a), engine.heightOf(mt.b)) + 10f * world.dp
+            for (b in desk.keepOut) {
+                val l = (b.l - ox) * k; val r = (b.r - ox) * k
+                if (mt.cx + half <= l || mt.cx - half >= r) continue
+                val to = if ((mt.cx - l < r - mt.cx && l - half >= 0f) || r + half > world.width) l - half else r + half
+                if (to - half < 0f || to + half > world.width) continue
+                mt.cx = to
+                mt.a.roam = app.thematic.engine.Goal(app.thematic.engine.Surf.FLOOR, to - mt.gap, world.floorY())
+                mt.b.roam = app.thematic.engine.Goal(app.thematic.engine.Surf.FLOOR, to + mt.gap, world.floorY())
+            }
+        }
         for (p in engine.pets) {
             if (p.meet != null || p.mode == Mode.HIDDEN || p.mode == Mode.DRAG) continue
             val m = 0.5f * engine.heightOf(p) + 10f * world.dp
@@ -291,8 +307,21 @@ class Life(
             }
             p.roam?.let { g -> if (g.surf == app.thematic.engine.Surf.FLOOR) outside(g.x)?.let { p.roam = g.copy(x = it) } }
             if (p.roam == null && p.homeSurf == app.thematic.engine.Surf.FLOOR) outside(p.homeX)?.let { p.homeX = it }
+            // one that has settled there all the same (a visit that ended next to a friend sitting at its edge, a
+            // landing) gets up after a moment and goes past the edge by a floof's width, past any friend there
+            if (p.mode == Mode.PERCH && p.surface == app.thematic.engine.Surf.FLOOR && outside(p.x) != null) {
+                val t = (inFront[p] ?: 0f) + dt
+                inFront[p] = t
+                if (t > 1.5f) {
+                    inFront.remove(p)
+                    val to = outside(p.x) ?: continue
+                    val past = (if (to > p.x) to + 2f * m else to - 2f * m).coerceIn(m, world.width - m)
+                    p.roam = app.thematic.engine.Goal(app.thematic.engine.Surf.FLOOR, past, world.floorY()); p.roamT = 20f
+                }
+            } else inFront.remove(p)
         }
     }
+    private val inFront = HashMap<app.thematic.engine.Pet, Float>()
 
     /** Eyes follow the pointer when it's close; rest it by a floof for a moment and it waves hello. */
     private fun notice(dt: Float) {

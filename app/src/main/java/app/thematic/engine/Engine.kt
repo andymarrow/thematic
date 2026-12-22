@@ -345,18 +345,23 @@ class Engine(val world: World, private val apps: AppInfoSource) {
         fun need(a: Pet, b: Pet) = (halfW(a, a.homeSize) + halfW(b, b.homeSize)) * 1.45f + 2f * dp
         // the tray's own floofs (clock, battery, Wi-Fi, Start...) first, side by side from the right
         val seated = line.filter { it.spot != Spot.ROAM && it.spot != Spot.APPS }.sortedByDescending { it.homeX }
+        // (a stretch nobody settles in: the floof's whole drawing clear of it)
+        fun kept(p: Pet) = world.floorKeep.map { floatArrayOf(it[0] - halfW(p, p.homeSize) * 0.75f, it[1] + halfW(p, p.homeSize) * 0.75f) }
         for (i in 1 until seated.size) {
             val a = seated[i - 1]; val b = seated[i]
             if (a.homeX - b.homeX >= need(a, b)) continue
-            b.homeX = (a.homeX - need(a, b)).within(edgeRoom(b), world.width - edgeRoom(b))
+            var x = a.homeX - need(a, b)
+            // (pushed into a kept stretch: on past it)
+            kept(b).firstOrNull { x > it[0] && x < it[1] }?.let { x = it[0] }
+            b.homeX = x.within(edgeRoom(b), world.width - edgeRoom(b))
             b.homeY = world.floorY()
             b.homeSurf = Surf.FLOOR; b.homeId = null
         }
         // visitors step aside, to the free spot along the taskbar nearest to where they meant to be; nobody is
-        // pushed off their seat
+        // pushed off their seat (nor into a kept stretch)
         val placed = ArrayList<Pet>(seated)
         for (v in line.filter { it.spot == Spot.ROAM || it.spot == Spot.APPS }.sortedBy { it.homeX }) {
-            val blocked = placed.map { floatArrayOf(it.homeX - need(it, v), it.homeX + need(it, v)) }
+            val blocked = placed.map { floatArrayOf(it.homeX - need(it, v), it.homeX + need(it, v)) } + kept(v)
             fun free(x: Float) = blocked.none { x > it[0] + 0.5f && x < it[1] - 0.5f }
             val lo = edgeRoom(v); val hi = world.width - edgeRoom(v)
             var x = v.homeX.within(lo, hi)

@@ -94,6 +94,9 @@ class HyprProbe(
     private var bar: BarLayout? = null
     private var lastSeats: String? = null
     private var lastPerches = ""
+    private var lastDockRow = ""
+    private var dockSettings: OmarchyDock.Settings? = null
+    private var dockSetAt = 0L
     private var lastClients: JSONArray? = null
     private var clientsAt = 0L
     private var movingUntil = 0L
@@ -170,6 +173,7 @@ class HyprProbe(
         var top = 0f; var bottom: Box? = null; var left = 0f; var right = 0f
         var barH = 0f
         var dockHere = false
+        var dockLayer: Box? = null; var dockNs = ""
         var notchBar = false
         var notchY = 0f
         var notchH = 0f
@@ -191,7 +195,10 @@ class HyprProbe(
                 // of a dock's that covers the screen for a moment: Omarchy 4's grid of apps, its move preview.)
                 if (ns.contains("dock", ignoreCase = true) && (ns == "omarchy-dock" || h < m.h * 0.5f)) {
                     // (along the bottom: wider than tall, reaching the bottom edge; one down a side leaves it alone)
-                    if (w >= m.w * 0.1f && w > h && y + h >= floorEdge - 24f - (if (roomOn && !ownTop) own else 0)) dockHere = true
+                    if (w >= m.w * 0.1f && w > h && y + h >= floorEdge - 24f - (if (roomOn && !ownTop) own else 0)) {
+                        dockHere = true
+                        if (dockLayer == null) { dockLayer = Box(x, y, x + w, y + h); dockNs = ns }
+                    }
                     continue
                 }
                 // see-through right now (faded out): nothing
@@ -258,6 +265,7 @@ class HyprProbe(
             if (!here) continue
             shown += c
         }
+        val keep = dockRow(dockLayer, dockNs, clients, m, now)
         fun boxOf(c: JSONObject): Box? {
             val at = c.optJSONArray("at") ?: return null; val sz = c.optJSONArray("size") ?: return null
             val l = at.optDouble(0, 0.0).toFloat() - m.x; val t = at.optDouble(1, 0.0).toFloat() - m.y
@@ -354,6 +362,8 @@ class HyprProbe(
         placeOf(BarItem.CLOCK)?.let { items += MenuItem(BarItem.CLOCK, Box(it[0], floor.t, it[1], floor.b)) }
         placeOf(BarItem.WIFI)?.let { items += MenuItem(BarItem.WIFI, Box(it[0], floor.t, it[1], floor.b)) }
         if (batt != null) placeOf(BarItem.BATTERY)?.let { items += MenuItem(BarItem.BATTERY, Box(it[0], floor.t, it[1], floor.b)) }
+        // (not in front of the dock's icons while it's out: beside them, on the side they're nearer)
+        if (keep != null) besideDock(items, keep, floor)
         // windows tiled right under the bar: their tops are perches too, where the bar above them is empty (never over
         // the clock, the workspaces or the icons); there's only the bar's height above them, so a floof perched there
         // is small, its head over the bar
@@ -380,11 +390,63 @@ class HyprProbe(
             battery = batt?.first, charging = batt?.second ?: false,
             online = online,
             trayBelow = true,
+            keepOut = listOfNotNull(keep),
             roomTop = roomTop,
         )
         latest = d
         floatOurs(clients, m)
         return d
+    }
+
+    /**
+     * Where a dock's icons are while it's out along the bottom ([layer], its layer there, [ns] its name), widened by
+     * a slot at each end (its menus open above the icons, a little wider than one): the floofs keep off it. A click
+     * there is for an app, and the floofs' layer is above the dock's (see [WlStage.overDock]). Omarchy 4's dock
+     * reaches across the whole screen, so its row is worked out from its settings ([OmarchyDock]); another dock's
+     * layer as big as its icons (nwg-dock and the like) is its row. Null: no dock out.
+     */
+    private fun dockRow(layer: Box?, ns: String, clients: JSONArray, m: Mon, now: Long): Box? {
+        layer ?: return null.also { lastDockRow = "" }
+        var pad = 48f
+        val row: Box? = if (ns == OmarchyDock.NAMESPACE) {
+            if (dockSettings == null || now - dockSetAt > 30_000L) { dockSettings = OmarchyDock.read(); dockSetAt = now }
+            val s = dockSettings ?: return null
+            var occupied = false; var maximized = false; var full = false
+            val running = HashSet<String>()
+            for (i in 0 until clients.length()) {
+                val c = clients.optJSONObject(i) ?: continue
+                val wo = c.optJSONObject("workspace")
+                val ws = wo?.optInt("id", Int.MIN_VALUE) ?: Int.MIN_VALUE
+                val fs = c.optInt("fullscreen", if (c.optBoolean("fullscreen")) 2 else 0)
+                if (ws == m.ws) { occupied = true; if (fs == 1) maximized = true; if (fs >= 2) full = true }
+                // running apps the dock shows besides the pinned ones: windows on ordinary workspaces, or minimized
+                val cls = c.optString("class").ifBlank { c.optString("initialClass") }
+                if ((ws >= 1 || wo?.optString("name") == "special:minimized") && !OmarchyDock.pinned(s, cls)) running += cls.lowercase()
+            }
+            pad = OmarchyDock.slot(s).toFloat()
+            if (!OmarchyDock.out(s, occupied, maximized, full)) null
+            else OmarchyDock.row(layer, s, 1 + s.pinnedCount + running.size)
+        } else layer.takeIf { it.w < m.w * 0.8f && it.h < m.h * 0.3f }
+        val keep = row?.let { Box(max(0f, it.l - pad), it.t, min(m.w, it.r + pad), it.b) }
+        val said = keep?.let { "${it.l.roundToInt()}..${it.r.roundToInt()}" }.orEmpty()
+        if (said != lastDockRow) {
+            lastDockRow = said
+            Log.w(if (keep == null) "$who: the dock's icons away" else "$who: the dock's icons out: the floofs keep off $said")
+        }
+        return keep
+    }
+
+    /** Bar items on the floor in front of the dock's icons ([keep]) move beside them, on the nearer side. */
+    private fun besideDock(items: MutableList<MenuItem>, keep: Box, floor: Box) {
+        var leftAt = keep.l; var rightAt = keep.r
+        for ((i, it) in items.withIndex()) {
+            val b = it.box
+            if (b.r <= keep.l || b.l >= keep.r) continue
+            val toLeft = (b.l + b.r) / 2f - keep.l < keep.r - (b.l + b.r) / 2f
+            val nb = if ((toLeft && leftAt - b.w >= floor.l) || rightAt + b.w > floor.r) Box(leftAt - b.w, b.t, leftAt, b.b).also { leftAt -= b.w }
+                else Box(rightAt, b.t, rightAt + b.w, b.b).also { rightAt += b.w }
+            items[i] = it.copy(box = nb)
+        }
     }
 
     /** The longest stretch of [l]..[r] that none of [over] reaches across (at least 160 points), or null. */

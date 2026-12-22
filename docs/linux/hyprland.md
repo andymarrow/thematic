@@ -72,7 +72,16 @@ own settings (`default/hypr/looknfeel.conf`, `windows.conf`) turn every one of t
   bottom (and for a minute after it was last seen), the floofs keep no room at all: the tiles get the whole screen
   under the bar, and the floofs stand on the screen's bottom edge over them, as on a Mac, the clock and battery ones
   below the clock and the battery. They can be carried anywhere and put on any window they can sit on. The dock shows itself while no window is
-  open, over the bottom edge: the floofs' layer is then on the overlay level, above it, so they can still be picked up. (Only a dock
+  open, over the bottom edge: the floofs' layer is then on the overlay level, above it, so they can still be picked up.
+  While its icons are out, no floof sits in front of them (a click there is for an app): Hyprland says only where the
+  dock's layer is (the whole width, 200+ points tall), so the row of icons is worked out the way the dock lays it out
+  (`OmarchyDock`, from `DockWindow.qml`): one 48-point slot per app at the stock text size (the apps button, the pinned
+  apps from `~/.config/omarchy/shell.json` or Omarchy's defaults, and running apps that aren't pinned), growing with
+  `shell.toml`'s `[font] base-size` and `[spacing]`, in the middle of the bottom edge, 51 points tall. It's out on an
+  empty workspace ("first-app", Omarchy's choice) or always ("always"). That row and a slot past each end (its menus
+  open above the icons) are kept clear (`Desk.keepOut`, `World.floorKeep`): the clock, battery and Wi-Fi floofs sit
+  beside it, a visit or a home there moves to its nearer side, one dropped there walks off it, and two meeting there
+  meet beside it; walking past is fine. A dock as big as its own icons (nwg-dock) is its own row. (Only a dock
   along the bottom counts: not one down a side, nor a dock's grid of apps over the whole screen.) Omarchy 4's column for notifications (see-through, always there, down the right) is not taken for
   something open over the floofs; the cards in it are drawn above them, as a window would be.
 - **Stepping aside**: under a notification, a launcher or anything else that opens over the screen as a layer, the

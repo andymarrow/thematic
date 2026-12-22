@@ -135,6 +135,7 @@ object DeskMap {
         world.trayBelow = d.trayBelow
         world.floorUp = d.floorUp
         world.roomTop = if (d.roomTop > 0f) (d.roomTop - oy) * k else 0f
+        world.floorKeep = d.keepOut.map { floatArrayOf((it.l - ox) * k, (it.r - ox) * k) }
         world.footShift = if (d.trayBelow) DeskFeet::shift else null
         if (d.trayBelow) {
             // Windows: the tray is part of the taskbar; its clock, battery and Wi-Fi are seats like the app buttons.

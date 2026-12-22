@@ -72,6 +72,11 @@ class World {
      * or 0 when they have none: jumps, hops, kicked balls and thought bubbles keep under it, as under the bar.
      */
     var roomTop = 0f
+    /**
+     * Stretches of the floor (pixels, left to right) nobody settles in: in front of a dock's icons that the floofs are
+     * drawn over (Omarchy's), or behind a small dock (Xfce's). Walking past is fine. Empty on a phone.
+     */
+    var floorKeep: List<FloatArray> = emptyList()
     var onHomeScreen = false
     var landscape = false
     var foregroundPkg: String? = null

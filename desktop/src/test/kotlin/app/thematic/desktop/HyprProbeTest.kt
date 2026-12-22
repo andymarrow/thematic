@@ -273,6 +273,48 @@ class HyprProbeTest {
     }
 
     @Test
+    fun notInFrontOfTheDocksIcons() {
+        // Omarchy 4's dock out on an empty workspace: its icons in a row in the middle of the bottom edge (9 slots of
+        // 48 points: the apps button and Omarchy's eight pinned apps). A click there is for an app, and the floofs are
+        // drawn above the dock: they keep off the row (and a slot past each end, where its menus open), and the clock
+        // floof sits beside it rather than under the clock
+        val home = createTempDir("floofs-home")
+        val old = System.getProperty("user.home")
+        try {
+            System.setProperty("user.home", home.absolutePath)
+            val dock = """, {"address": "0x5d1", "x": 0, "y": 740, "w": 1600, "h": 260, "namespace": "omarchy-dock", "pid": 906, "alpha": 1.0}"""
+            val (p, _) = probe(emptyList(), lay = layers(more2 = dock))
+            val d = p.read(display)
+            assertEquals(listOf(Box(536f, 949f, 1064f, 1000f)), d.keepOut)
+            for (it in d.barItems) assertTrue(it.box.r <= 536f || it.box.l >= 1064f, "${it.kind} at ${it.box}")
+            assertTrue(d.barItems.isNotEmpty())
+            // apps running on other workspaces that aren't pinned get slots of their own: a wider row
+            val (q, _) = probe(listOf(client("0x2001", "obsidian", 10, 36, 787, 954, ws = 2), client("0x2002", "pavucontrol", 802, 36, 788, 954, ws = 3)),
+                lay = layers(more2 = dock))
+            assertEquals(listOf(Box(488f, 949f, 1112f, 1000f)), q.read(display).keepOut)
+            // a window on this workspace: Omarchy tucks the dock away, and the floor is the floofs' again
+            val (w, _) = probe(tiles, lay = layers(more2 = dock))
+            val dw = w.read(display)
+            assertTrue(dw.keepOut.isEmpty())
+            val clock = dw.barItems.first { it.kind == BarItem.CLOCK }.box
+            assertTrue(clock.l < 800f && clock.r > 800f, "clock $clock")
+            // ...unless it's set to stay out: then it's in the way with windows too
+            File(home, ".config/omarchy").mkdirs()
+            File(home, ".config/omarchy/shell.json").writeText("""{"dock": {"visibility": "always", "pinned": ["chromium", "Alacritty"]}}""")
+            val (a, _) = probe(tiles, lay = layers(more2 = dock))
+            // (3 slots, the open apps all pinned but obsidian: 4)
+            assertEquals(listOf(Box(656f, 949f, 944f, 1000f)), a.read(display).keepOut)
+            // a dock as big as its icons (nwg-dock): its layer is the row
+            val nwg = """{"address": "0x5d4", "x": 600, "y": 930, "w": 400, "h": 70, "namespace": "nwg-dock", "pid": 907}"""
+            val (n, _) = probe(emptyList(), lay = layers(more3 = nwg))
+            assertEquals(listOf(Box(552f, 930f, 1048f, 1000f)), n.read(display).keepOut)
+        } finally {
+            System.setProperty("user.home", old)
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
     fun sparklesEndAtTheRoomsTop() {
         val (p, _) = probe(tiles, lay = layers(more2 = roomLayer), mons = monitors(reserved = "0, 26, 0, 40"), room = 40)
         p.read(display)

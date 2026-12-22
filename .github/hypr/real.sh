@@ -172,8 +172,21 @@ hyprctl layers -j > "$OUT/layers-dock.json"
 grep -E "overlay|top level" "$LOG" | tail -2 | tee -a "$OUT/checks.txt"
 lvl=$(jq -r '.. | objects | select(.levels?) | .levels | to_entries[] | select(.value[]?.namespace == "floofs") | .key' "$OUT/layers-dock.json" 2>/dev/null | head -1)
 note "floofs' layer level with the dock: ${lvl:-?}"
+# Omarchy's stock dock: 9 icons of 48 points in the middle of the bottom edge. No floof sits in front of them (a
+# click there is for an app), and a click on one reaches the dock
+DL=$(( (W - 432) / 2 )); DR=$(( DL + 432 ))
+grep "the dock's icons" "$LOG" | tail -1 | tee -a "$OUT/checks.txt"
+infront() { awk -v l="$DL" -v r="$DR" -v k="$K" '$4=="PERCH" && ($5=="FLOOR" || $5=="ICON") && $2 / k > l - 10 && $2 / k < r + 10 {print $1}' "$TOUR" | tr '\n' ' '; }
+for i in $(seq 1 30); do sat=$(infront); [ -z "$sat" ] && break; sleep 2; done
+[ -z "$sat" ] && ok "no floof sits in front of the dock's icons ($DL..$DR)" || bad "sitting in front of the dock's icons ($DL..$DR): $sat ($(tr '\n' ';' < "$TOUR"))"
 shot 05-dock
+ptr "move $((W / 2)) $((H - 25))"; sleep 0.3; ptr down; sleep 0.1; ptr up; sleep 0.6
+grep -q "dock clicked" "$OUT/dock.log" && ok "a click on the dock's middle icon reaches the dock" || bad "a click on the dock's middle icon didn't reach it"
 drag 06-drag-dock
+# (one dropped by the dock walks off its icons)
+for i in $(seq 1 30); do sat=$(infront); [ -z "$sat" ] && break; sleep 2; done
+[ -z "$sat" ] && ok "after the drag, still no floof in front of the dock's icons" || bad "after the drag, sitting in front of the dock's icons: $sat"
+shot 06b-dock-after
 
 kill $DOCK 2> /dev/null
 sleep 3
