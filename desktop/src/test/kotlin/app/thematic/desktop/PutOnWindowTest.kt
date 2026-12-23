@@ -38,6 +38,12 @@ class PutOnWindowTest {
             run.go(1f / 60f)
         }
         run.go(0.2f)
+        // let go once nobody is passing right there (let go onto someone, the two get together: their own test)
+        val near = 2.6f * run.life.engine.heightOf(p)
+        var held = 0
+        while (held++ < 40 && run.pets.any { it !== p && kotlin.math.hypot(it.x - x, it.y - run.life.engine.heightOf(it) * 0.5f - y) < near }) {
+            run.life.dragTo(p, x, y); run.go(0.1f)
+        }
         run.life.release(p, 0f, 0f)
     }
 

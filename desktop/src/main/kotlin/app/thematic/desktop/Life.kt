@@ -66,6 +66,8 @@ class Life(
         engine.onCue = { p, cue, strength -> MacSound.cue(p, cue, strength) }
         // moves learned in the Mall
         engine.choreo = app.thematic.mall.Choreo(engine)::pose
+        // a get-together starts beside a dock's icons, not in front of them
+        engine.placeMeet = { mt -> desk?.let { d -> if (d.keepOut.isNotEmpty()) meetBeside(d, mt) } }
     }
 
     // now and then someone shows off a move they learned in the Mall (only while you're about)
@@ -280,19 +282,7 @@ class Life(
     private fun keepOut(desk: Desk, dt: Float) {
         val k = desk.scale; val ox = desk.screen.l
         // two on their way to meet there meet beside it instead (once they're at it, they finish)
-        engine.meet?.let { mt ->
-            if (mt.phase != 0) return@let
-            val half = mt.gap + 0.5f * max(engine.heightOf(mt.a), engine.heightOf(mt.b)) + 10f * world.dp
-            for (b in desk.keepOut) {
-                val l = (b.l - ox) * k; val r = (b.r - ox) * k
-                if (mt.cx + half <= l || mt.cx - half >= r) continue
-                val to = if ((mt.cx - l < r - mt.cx && l - half >= 0f) || r + half > world.width) l - half else r + half
-                if (to - half < 0f || to + half > world.width) continue
-                mt.cx = to
-                mt.a.roam = app.thematic.engine.Goal(app.thematic.engine.Surf.FLOOR, to - mt.gap, world.floorY())
-                mt.b.roam = app.thematic.engine.Goal(app.thematic.engine.Surf.FLOOR, to + mt.gap, world.floorY())
-            }
-        }
+        engine.meet?.let { mt -> if (mt.phase == 0) meetBeside(desk, mt) }
         for (p in engine.pets) {
             if (p.meet != null || p.mode == Mode.HIDDEN || p.mode == Mode.DRAG) continue
             val m = 0.5f * engine.heightOf(p) + 10f * world.dp
@@ -322,6 +312,21 @@ class Life(
         }
     }
     private val inFront = HashMap<app.thematic.engine.Pet, Float>()
+
+    /** Two getting together in front of a dock's icons get together beside it instead. */
+    private fun meetBeside(desk: Desk, mt: app.thematic.engine.Meet) {
+        val k = desk.scale; val ox = desk.screen.l
+        val half = mt.gap + 0.5f * max(engine.heightOf(mt.a), engine.heightOf(mt.b)) + 10f * world.dp
+        for (b in desk.keepOut) {
+            val l = (b.l - ox) * k; val r = (b.r - ox) * k
+            if (mt.cx + half <= l || mt.cx - half >= r) continue
+            val to = if ((mt.cx - l < r - mt.cx && l - half >= 0f) || r + half > world.width) l - half else r + half
+            if (to - half < 0f || to + half > world.width) continue
+            mt.cx = to
+            mt.a.roam = app.thematic.engine.Goal(app.thematic.engine.Surf.FLOOR, to - mt.gap, world.floorY())
+            mt.b.roam = app.thematic.engine.Goal(app.thematic.engine.Surf.FLOOR, to + mt.gap, world.floorY())
+        }
+    }
 
     /** Eyes follow the pointer when it's close; rest it by a floof for a moment and it waves hello. */
     private fun notice(dt: Float) {

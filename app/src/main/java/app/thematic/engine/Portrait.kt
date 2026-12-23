@@ -83,6 +83,8 @@ object Portrait {
         typeface: Typeface? = null,
         beside: Together? = null,
         dressed: Boolean = true,
+        /** 0..1: talking out loud, the mouth that open. */
+        talk: Float = 0f,
     ): Bitmap = synchronized(this) {
         // one at a time: pictures are drawn on background threads, and the pens below are shared
         val e = Engine(World(), noApps)
@@ -109,6 +111,7 @@ object Portrait {
         var t = 0f
         while (t < at) { e.step(1f / 30f); t += 1f / 30f }
         p.think = 999f
+        if (talk > 0f) { p.talk = talk; e.step(1f / 30f) }
         p.pose.blink = 0f
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)

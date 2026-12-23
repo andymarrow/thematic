@@ -2332,6 +2332,12 @@ class Engine(val world: World, private val apps: AppInfoSource) {
     var spontaneousMeets = true
 
     /**
+     * Where two who get together meet, decided the moment they do (before they're there: two already side by side
+     * begin straight away). The computer app moves it off a dock's icons; the phone leaves it unset.
+     */
+    var placeMeet: ((Meet) -> Unit)? = null
+
+    /**
      * "Get together" from the app: the two with the strongest story (best friends, or beef) who are out
      * on the home screen meet right now. False if nobody's free (or there's only one of them).
      */
@@ -2429,6 +2435,7 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (p.act != Act.IDLE) p.setAct(Act.IDLE, 0f)
         }
         meet = m; lastPlan = -1
+        placeMeet?.invoke(m)
         // the one who had the idea waves the other over (or, with beef, points them out)
         if (m.bad) a.setAct(Act.SULK, 1.4f, text = if (tie == Tie.BEEF) "💢" else "⚡") else a.setAct(Act.WAVE, 1.4f)
         note?.invoke("together $kind ${l.member.name}+${r.member.name}")
@@ -3704,6 +3711,8 @@ class Engine(val world: World, private val apps: AppInfoSource) {
             if (p.mode == Mode.FLOAT && p.flyCape) { po.windUp = max(po.windUp, 0.85f); if (abs(po.wind) < 0.3f) po.wind = -0.6f }
         }
         if (!(p.mode == Mode.CLIMB && p.look.breed != null)) pinPaws(p, po, freeR)
+        // talking out loud: the mouth opens as wide as the voice is loud, the eyes open
+        if (p.talk > 0.04f) { po.talk = p.talk.coerceAtMost(1f); if (po.eyes == Eyes.CLOSED) po.eyes = Eyes.OPEN }
         po.alpha = 1f
         p.giftAlpha = 1f
         if (p.act == Act.GIFT && gift(p) == app.thematic.character.Gift.BLINK) {

@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
         KeepOn.applyRecents(this)
         app.thematic.core.QuietA11y.start(this)
     }
-    override fun onStop() { Store.appInFront.value = false; app.thematic.core.Health.stop(this); app.thematic.core.QuietA11y.stop(); super.onStop() }
+    override fun onStop() { app.thematic.net.Voice.onAppLeft?.invoke(); Store.appInFront.value = false; app.thematic.core.Health.stop(this); app.thematic.core.QuietA11y.stop(); super.onStop() }
 
     private fun applyBars() {
         val style = if (Themes.current.dark) SystemBarStyle.dark(Color.TRANSPARENT)

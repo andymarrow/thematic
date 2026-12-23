@@ -141,6 +141,8 @@ class Pose {
     var lookY = 0f
     var eyes = Eyes.OPEN
     var mouth = Mouth.SMILE
+    /** 0..1: how open the mouth is right now while it speaks out loud (talking by voice); 0 the rest of the time. */
+    var talk = 0f
     var blink = 0f           // 0 open .. 1 closed
     var armL = 18f           // 0 = straight down, 90 = sideways, 180 = straight up
     var armR = 18f
@@ -185,7 +187,7 @@ class Pose {
 
     fun reset() {
         squash = 0f; tilt = 0f; pivotY = 0f; lift = 0f; lookX = 0f; lookY = 0f
-        eyes = Eyes.OPEN; mouth = Mouth.SMILE; blink = 0f
+        eyes = Eyes.OPEN; mouth = Mouth.SMILE; talk = 0f; blink = 0f
         armL = 18f; armR = 18f; armLenL = 0f; armLenR = 0f
         walk = 0f; walkAmt = 0f; legsHidden = false; earDroop = 0f; earWiggle = 0f
         tail = 0f; blush = 0.7f; facing = 1f
@@ -197,7 +199,7 @@ class Pose {
 
     fun copyFrom(o: Pose) {
         squash = o.squash; tilt = o.tilt; pivotY = o.pivotY; lift = o.lift; lookX = o.lookX; lookY = o.lookY
-        eyes = o.eyes; mouth = o.mouth; blink = o.blink; armL = o.armL; armR = o.armR
+        eyes = o.eyes; mouth = o.mouth; talk = o.talk; blink = o.blink; armL = o.armL; armR = o.armR
         armLenL = o.armLenL; armLenR = o.armLenR; walk = o.walk; walkAmt = o.walkAmt
         legsHidden = o.legsHidden; earDroop = o.earDroop; earWiggle = o.earWiggle; tail = o.tail
         blush = o.blush; facing = o.facing; prop = o.prop; propIcon = o.propIcon; propText = o.propText

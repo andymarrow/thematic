@@ -164,6 +164,7 @@ fun App() {
             ) { e ->
                 Page("care") { CareDetail(e.arguments?.getString("id") ?: "", e.arguments?.getString("mode")) }
             }
+            composable("talk/{id}") { e -> Page("talk", full = true) { TalkScreen(e.arguments?.getString("id") ?: "") } }
             composable("soul") { Page("soul") { SoulQuiz() } }
             composable(
                 "arena?friend={friend}",

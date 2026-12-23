@@ -2965,9 +2965,11 @@ class AnimalRenderer {
         line.color = Colors.alpha(ink, 0.85f)
         line.strokeWidth = 0.011f
         val mtop = ny + 0.014f
-        when (pose.mouth) {
+        // (talking out loud: open as wide as the voice is loud)
+        when (if (pose.talk > 0.04f) Mouth.OPEN else pose.mouth) {
             Mouth.OPEN, Mouth.BIG, Mouth.YAWN, Mouth.NOM -> {
-                val big = when (pose.mouth) { Mouth.YAWN -> 1.6f; Mouth.BIG -> 1.25f; Mouth.NOM -> 0.8f + 0.3f * abs(sin(time * 12f)); else -> 1f }
+                val big = if (pose.talk > 0.04f) 0.45f + 0.8f * pose.talk
+                    else when (pose.mouth) { Mouth.YAWN -> 1.6f; Mouth.BIG -> 1.25f; Mouth.NOM -> 0.8f + 0.3f * abs(sin(time * 12f)); else -> 1f }
                 val mp = path()
                 mp.moveTo(fx - 0.03f * big, mtop + 0.012f)
                 mp.quadTo(fx, mtop + 0.005f, fx + 0.03f * big, mtop + 0.012f)
@@ -3069,11 +3071,12 @@ class AnimalRenderer {
         val mt = ny + nh * 0.8f
         val mw = min(mzRX * 0.62f, 0.07f)
         val mb = mt + min(0.034f, mzRY * 0.55f)
-        when (pose.mouth) {
+        when (if (pose.talk > 0.04f) Mouth.OPEN else pose.mouth) {
             Mouth.OPEN, Mouth.BIG, Mouth.YAWN, Mouth.NOM -> {
-                // mouth open, tongue out: the happiest face a dog can make
-                val big = when (pose.mouth) { Mouth.YAWN -> 1.35f; Mouth.BIG -> 1.12f; Mouth.NOM -> 0.75f + 0.25f * abs(sin(time * 12f)); else -> 1f }
-                val pant = sin(time * 9f) * 0.004f
+                // mouth open, tongue out: the happiest face a dog can make (talking: as wide as the voice is loud)
+                val big = if (pose.talk > 0.04f) 0.45f + 0.75f * pose.talk
+                    else when (pose.mouth) { Mouth.YAWN -> 1.35f; Mouth.BIG -> 1.12f; Mouth.NOM -> 0.75f + 0.25f * abs(sin(time * 12f)); else -> 1f }
+                val pant = if (pose.talk > 0.04f) 0f else sin(time * 9f) * 0.004f
                 val mp = path()
                 mp.moveTo(x - mw * big, mt + 0.006f)
                 mp.quadTo(x, mt + 0.016f, x + mw * big, mt + 0.006f)
@@ -3137,10 +3140,11 @@ class AnimalRenderer {
             c.drawPath(p, line)
         }
         line.strokeWidth = 0.01f
-        when (pose.mouth) {
+        when (if (pose.talk > 0.04f) Mouth.OPEN else pose.mouth) {
             Mouth.OPEN, Mouth.BIG, Mouth.YAWN, Mouth.NOM -> {
                 fill.color = 0xFF6E2E3A.toInt()
-                c.drawPath(oval(x, sy + 0.05f, 0.026f, 0.016f + (if (pose.mouth == Mouth.NOM) abs(sin(time * 10f)) * 0.01f else 0.008f)), fill)
+                val open = when { pose.talk > 0.04f -> 0.006f + 0.022f * pose.talk; pose.mouth == Mouth.NOM -> abs(sin(time * 10f)) * 0.01f; else -> 0.008f }
+                c.drawPath(oval(x, sy + 0.05f, 0.026f, 0.016f + open), fill)
             }
             else -> {
                 c.drawLine(x, sy + 0.012f, x, sy + 0.034f, line)

@@ -11,6 +11,9 @@
     <!-- only for signing in and collecting (Supabase); nothing about the phone is ever sent -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- talking with the floofs out loud (only for the people the admin picks; asked for when they start) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- see the apps on the phone so characters can sit on their icons -->

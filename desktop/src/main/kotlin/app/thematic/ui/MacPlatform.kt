@@ -127,3 +127,7 @@ fun MacToggles() {
 
 /** A little sound, if they're turned on in Settings. */
 fun macSound(name: String, strength: Float) = app.thematic.desktop.MacSound.play(name, strength)
+
+/** Asks for the microphone (talking with a floof): a computer asks by itself when it's first used, so this says yes. */
+@androidx.compose.runtime.Composable
+fun rememberMicAsk(): ((Boolean) -> Unit) -> Unit = { answer -> answer(true) }

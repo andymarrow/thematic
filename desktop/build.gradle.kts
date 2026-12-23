@@ -27,7 +27,7 @@ sourceSets {
             "app/thematic/system/KeepOn.kt", "app/thematic/system/OverlayService.kt", "app/thematic/system/SquadWidget.kt",
             "app/thematic/system/Stage.kt", "app/thematic/system/ThematicAccessibilityService.kt",
             "app/thematic/core/Health.kt", "app/thematic/core/QuietA11y.kt", "app/thematic/ui/Platform.kt",
-            "app/thematic/ui/PhonePicture.kt",
+            "app/thematic/ui/PhonePicture.kt", "app/thematic/system/PhoneVoice.kt",
             "app/thematic/share/Sharer.kt",
         )
         kotlin.srcDir(layout.buildDirectory.dir("generated/buildconfig"))
@@ -43,15 +43,15 @@ val localProps = Properties().apply {
 }
 fun setting(prop: String, env: String): String =
     (System.getenv(env) ?: localProps.getProperty(prop) ?: "").trim().replace("\"", "")
-val macVersion = "1.2.0"
+val macVersion = "1.3.0"
 // the Mac app's update number: one more each release (the website's app.json "mac" line says the newest)
-val macCode = 8
+val macCode = 9
 // the same for Windows (app.json's "windows" line); the Windows app is built on Windows, the Mac app on a Mac
-val winVersion = "1.1.0"
-val winCode = 4
+val winVersion = "1.2.0"
+val winCode = 5
 // the same for Linux (app.json's "linux" line); the Linux app is built on Linux
-val linuxVersion = "1.3.2"
-val linuxCode = 6
+val linuxVersion = "1.4.0"
+val linuxCode = 7
 val onWindows = System.getProperty("os.name").lowercase().startsWith("windows")
 val onLinux = System.getProperty("os.name").lowercase().contains("linux")
 val appVersion = if (onWindows) winVersion else if (onLinux) linuxVersion else macVersion
@@ -145,6 +145,8 @@ compose.desktop {
                         |      <array><string>floofs</string></array>
                         |    </dict>
                         |  </array>
+                        |  <key>NSMicrophoneUsageDescription</key>
+                        |  <string>So you can talk with your floofs.</string>
                     """.trimMargin() + "\n"
                 }
             }

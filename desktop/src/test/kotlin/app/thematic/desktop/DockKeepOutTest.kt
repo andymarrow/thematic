@@ -31,12 +31,17 @@ class DockKeepOutTest {
         val dt = 1f / 60f
         fun sitting() = life.engine.pets.filter {
             it.mode == Mode.PERCH && (it.surface == Surf.FLOOR || it.surface == Surf.ICON) && it.x > keep.l && it.x < keep.r
-        }.map { "${it.member.name} at ${it.x.toInt()}" }
+        }.map { "${it.member.name} at ${it.x.toInt()} (${it.surface} ${it.act} meet=${it.meet != null} spot=${it.spot} home=${it.homeSurf}@${it.homeX.toInt()} roam=${it.roam?.let { g -> "${g.surf}@${g.x.toInt()}" }})" }
         repeat(60 * 40) { life.update(d, dt); life.frame(dt) }
         assertTrue(sitting().isEmpty(), "sitting in front of the dock's icons: ${sitting()}")
 
         // one that roams (with no spot of its own to go back to), put down right in front of them, walks off to a side
-        val p = life.engine.pets.first { it.spot == Spot.ROAM && it.mode == Mode.PERCH }
+        // (waiting, if need be, for one to be sitting down rather than on its way somewhere)
+        var wait = 0
+        while (wait++ < 60 * 20 && life.engine.pets.none { it.spot == Spot.ROAM && it.mode == Mode.PERCH && it.meet == null }) {
+            life.update(d, dt); life.frame(dt)
+        }
+        val p = life.engine.pets.first { it.spot == Spot.ROAM && it.mode == Mode.PERCH && it.meet == null }
         life.pickUp(p, p.x, p.y)
         for (i in 1..30) { life.dragTo(p, p.x + (720f - p.x) * i / 30f, 700f); life.update(d, dt); life.frame(dt) }
         life.release(p, 0f, 0f)

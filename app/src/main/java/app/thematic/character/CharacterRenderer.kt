@@ -1100,9 +1100,9 @@ class CharacterRenderer {
         val my = if (look.species == Species.FROG) top + g.h * 0.46f else eyeY + 0.085f
         val mx = pose.lookX * 0.02f
         if (look.species == Species.CHICK || look.species == Species.PENGUIN) {
-            drawBeak(c, mx, my - 0.015f, pose.mouth, time, faceInk)
+            drawBeak(c, mx, my - 0.015f, pose.mouth, time, faceInk, pose.talk)
         } else {
-            drawMouth(c, pose.mouth, mx, my, faceInk, time, wide = look.species == Species.FROG || look.species == Species.AXOLOTL)
+            drawMouth(c, pose.mouth, mx, my, faceInk, time, wide = look.species == Species.FROG || look.species == Species.AXOLOTL, talk = pose.talk)
         }
 
         // whiskers for line-art cats
@@ -1236,10 +1236,28 @@ class CharacterRenderer {
         }
     }
 
-    private fun drawMouth(c: Canvas, mouth: Mouth, mx: Float, my: Float, ink: Int, time: Float, wide: Boolean) {
+    private fun drawMouth(c: Canvas, mouth: Mouth, mx: Float, my: Float, ink: Int, time: Float, wide: Boolean, talk: Float = 0f) {
         line.color = ink
         line.strokeWidth = 0.018f
         val k = if (wide) 1.6f else 1f
+        if (talk > 0.04f) {
+            // talking out loud: a round mouth, as open as the voice is loud
+            fill.color = 0xFF8C3B4A.toInt()
+            val w = (0.026f + 0.02f * talk) * k
+            val bottom = my + 0.008f + 0.075f * talk
+            rect.set(mx - w, my - 0.01f, mx + w, bottom)
+            c.drawOval(rect, fill)
+            // the tongue, once it's open enough to see
+            if (talk > 0.3f) {
+                fill.color = 0xFFF28B9B.toInt()
+                val tw = w * 0.62f; val th = (bottom - my) * 0.42f
+                rect.set(mx - tw, bottom - th * 1.5f, mx + tw, bottom - 0.004f)
+                c.drawOval(rect, fill)
+                rect.set(mx - w, my - 0.01f, mx + w, bottom)
+            }
+            line.strokeWidth = 0.012f; c.drawOval(rect, line)
+            return
+        }
         val real = if (mouth == Mouth.NOM) (if (sin(time * 14f) > 0f) Mouth.CAT else Mouth.OPEN) else mouth
         when (real) {
             Mouth.SMILE -> {
@@ -1301,10 +1319,11 @@ class CharacterRenderer {
         }
     }
 
-    private fun drawBeak(c: Canvas, mx: Float, my: Float, mouth: Mouth, time: Float, ink: Int) {
-        val open = when (mouth) {
-            Mouth.OPEN, Mouth.BIG, Mouth.YAWN -> 1f
-            Mouth.NOM -> if (sin(time * 14f) > 0f) 1f else 0f
+    private fun drawBeak(c: Canvas, mx: Float, my: Float, mouth: Mouth, time: Float, ink: Int, talk: Float = 0f) {
+        val open = when {
+            talk > 0.04f -> 0.3f + 0.7f * talk
+            mouth == Mouth.OPEN || mouth == Mouth.BIG || mouth == Mouth.YAWN -> 1f
+            mouth == Mouth.NOM -> if (sin(time * 14f) > 0f) 1f else 0f
             else -> 0f
         }
         fill.color = 0xFFFFA94D.toInt()
@@ -1314,7 +1333,8 @@ class CharacterRenderer {
         c.drawPath(top, fill); c.drawPath(top, line)
         if (open > 0f) {
             val bot = path()
-            bot.moveTo(mx - 0.035f, my + 0.035f); bot.lineTo(mx + 0.035f, my + 0.035f); bot.lineTo(mx, my + 0.075f); bot.close()
+            // (the lower half drops as far as it's open)
+            bot.moveTo(mx - 0.035f, my + 0.035f); bot.lineTo(mx + 0.035f, my + 0.035f); bot.lineTo(mx, my + 0.035f + 0.04f * open); bot.close()
             fill.color = 0xFFFF8F3D.toInt()
             c.drawPath(bot, fill); c.drawPath(bot, line)
         }

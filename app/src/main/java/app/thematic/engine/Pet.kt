@@ -55,6 +55,8 @@ class Pet(var member: Member, val index: Int) {
     val id get() = member.id
     var look: Look = member.look
     var spot: Spot = member.spot
+    /** 0..1: how loud its voice is right now, while it talks with you out loud: the mouth opens as wide (Talk). */
+    var talk = 0f
     /** This character's own size on top of the size picked for everyone: 1 is the usual. */
     var grow = 1f
 

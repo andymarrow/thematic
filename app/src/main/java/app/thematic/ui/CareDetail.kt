@@ -168,6 +168,8 @@ fun CareDetail(id: String, start: String? = null) {
     var shownMemory by remember { mutableStateOf<Pair<Memory, Boolean>?>(null) } // (memory, newly unlocked)
 
     fun pet() = engine.pets.firstOrNull()
+    // may this account talk with its floofs? (asked once)
+    LaunchedEffect(Unit) { runCatching { app.thematic.net.Voice.check() } }
     fun celebrate(r: CareResult) {
         lastAction = System.currentTimeMillis()
         burst = r; burstId++
@@ -372,6 +374,8 @@ private fun Header(member: Member, c: CareState, tint: Color, onBack: () -> Unit
                 Text("${c.xp - from}/${to - from} XP", style = Type.tiny, color = Ink.soft, maxLines = 1, softWrap = false)
             }
         }
+        // talking out loud: for the people the admin picked
+        if (app.thematic.net.Voice.on) { TalkButton(member); SpacerW(8.dp) }
         val share = LocalShare.current
         ShareButton {
             val days = if (c.born <= 0L) 1 else ((System.currentTimeMillis() - c.born) / 86_400_000L).toInt() + 1

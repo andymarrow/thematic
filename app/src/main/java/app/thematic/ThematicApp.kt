@@ -16,6 +16,8 @@ open class ThematicApp : Application() {
         super.onCreate()
         Store.init(this)
         Account.init(this)
+        // talking with the floofs: the phone's microphone and speaker
+        app.thematic.net.Voice.audio = { app.thematic.system.PhoneVoice(this) }
         // the home-screen widget follows care, the squad and the look
         Care.onChanged = { SquadWidget.refreshSoon(this) }
         MainScope().launch {

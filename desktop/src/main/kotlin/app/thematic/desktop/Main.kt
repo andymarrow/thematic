@@ -213,6 +213,8 @@ object Floofs {
         val ctx = MacContext
         Store.init(ctx)
         Account.init(ctx)
+        // talking with the floofs: the computer's microphone and speaker
+        app.thematic.net.Voice.audio = { DeskVoice() }
         // signing in: no browser could be opened (it says so, rather than "Signing in…" for ever); and the browser
         // opened but nothing came back for a few minutes (closed, or signed in elsewhere): the button again
         android.content.Intents.onFail = { u ->

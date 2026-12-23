@@ -55,3 +55,24 @@ fun MacToggles() {}
 /** A little sound on the Mac (when its owner turned them on); the phone has none. */
 @Suppress("UNUSED_PARAMETER")
 fun macSound(name: String, strength: Float) {}
+
+/**
+ * Asks for the microphone (talking with a floof): the answer comes to the function handed in, true when it may be
+ * used. Asks Android only the first time; the computer app's version of this file just says yes (the computer asks
+ * by itself when the microphone is first used).
+ */
+@androidx.compose.runtime.Composable
+fun rememberMicAsk(): ((Boolean) -> Unit) -> Unit {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val waiting = androidx.compose.runtime.remember { arrayOfNulls<(Boolean) -> Unit>(1) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { ok -> waiting[0]?.invoke(ok); waiting[0] = null }
+    return androidx.compose.runtime.remember(launcher) {
+        { answer: (Boolean) -> Unit ->
+            if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) answer(true)
+            else { waiting[0] = answer; launcher.launch(android.Manifest.permission.RECORD_AUDIO) }
+        }
+    }
+}
