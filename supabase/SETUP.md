@@ -262,6 +262,28 @@ engines see, lists what each post still needs, and has ideas for what to write n
 
 After an update of `blog.sql`, run the whole file again: posts already written stay as they are.
 
+## Everyone, and talking with the floofs
+
+One more file, [`people.sql`](people.sql). Run it after `blog.sql`, the same way.
+
+**People** on `https://floofs-world.miheretab.space/admin` then lists everyone who uses Floofs: each account (with
+every phone and computer it signed in on) and each phone or computer where nobody signed in, since most people
+never do. For each: what they use Floofs on, on how many days (and how many lately), and when they were first and
+last seen. Find someone by name, email or device; show only accounts, only those without one, or one kind of device.
+
+**Talking** (an experiment): people you pick can talk with a floof by voice, its mouth moving as it speaks.
+1. Make a Gemini key at [aistudio.google.com](https://aistudio.google.com/apikey).
+2. On the admin page choose **Talking**, paste the key and press **Save**. It stays in the database: nobody can
+   read it back, and it never goes into the apps. Only its last four characters are shown.
+3. In **People**, switch **Talking** on for the people who may try it. They get a microphone button on their
+   floofs' page in the app (signed in, with the newest app).
+
+A conversation lasts up to five minutes, and each person can have 30 a day (600 for everyone), so a key can't run
+up a big bill. Gemini Live costs about $0.02 a minute of talking on a paid key. The file switches on Supabase's
+`http` extension, which the database uses to ask Google for a pass for each conversation.
+
+After an update of `people.sql`, run the whole file again: the key and who may talk stay as they are.
+
 ## Instagram and Facebook
 
 - **Instagram sign-in isn't possible.** Meta shut down the Instagram login for apps
