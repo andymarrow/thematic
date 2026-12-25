@@ -12,7 +12,8 @@ insert into auth.users (id, email) values
 insert into private.profiles (id, handle) values ('00000000-0000-0000-0000-0000000000a1', 'gina');
 select public.pass_set('the-website-key-0123456789abcdef', '00000000-0000-0000-0000-0000000000a3', null, 'order-hana', true);
 create temp table g (id uuid, code text);
-grant all on g to anon, authenticated;
+create temp table z (id uuid, code text);
+grant all on g, z to anon, authenticated;
 
 \echo '· gifts: who may do what'
 set role anon;
@@ -141,6 +142,42 @@ select t.ok((public.gift_start('again', null) ->> 'code') is not null, 'old unpa
 select t.ok(jsonb_array_length(public.my_gifts()) = 1, 'and only the new one shows');
 reset role;
 select t.ok((select count(distinct code) = count(*) from private.gifts), 'every code is different');
+
+\echo '· gifts: the admin sees them all'
+set role authenticated;
+select t.as_user('00000000-0000-0000-0000-0000000000a1');
+insert into z select (r ->> 'id')::uuid, r ->> 'code' from public.gift_start('Zoe', 'Happy birthday!') r;
+select t.fails('select public.gifts_list()', 'not_allowed');
+select t.fails('select public.gifts_counts()', 'not_allowed');
+reset role;
+set role anon;
+select t.as_user(null);
+select t.fails('select public.gifts_list()', 'permission denied');
+select t.fails('select public.gifts_counts()', 'permission denied');
+select t.fails('select private.gift_person(''00000000-0000-0000-0000-0000000000a1'')', 'permission denied');
+-- Zoe's is paid, and nobody has opened it yet
+select t.ok((public.pass_set('the-website-key-0123456789abcdef', (select id from z), 'gina@example.com', 'order-g3', true) ->> 'how') = 'gift', 'Zoe''s is paid');
+reset role;
+set role authenticated;
+select t.as_user('00000000-0000-0000-0000-0000000000e1');
+select t.ok((public.gifts_counts() ->> 'given')::int = 1, 'given: one kept (two were refunded)');
+select t.ok((public.gifts_counts() ->> 'refunded')::int = 2, 'refunded: two');
+select t.ok((public.gifts_counts() ->> 'waiting')::int = 1 and (public.gifts_counts() ->> 'opened')::int = 0, 'one not opened yet, none opened and kept');
+select t.ok((public.gifts_counts() ->> 'unpaid')::int >= 1 and (public.gifts_counts() ->> 'givers')::int = 1, 'started and never paid; one person gave');
+select t.ok(jsonb_array_length(public.gifts_list()) = 3, 'every paid gift');
+select t.ok((public.gifts_list() -> 0 ->> 'for') = 'Zoe' and (public.gifts_list() -> 0 ->> 'state') = 'ready', 'newest first: Zoe''s, not opened yet');
+select t.ok((public.gifts_list() -> 0 -> 'from' ->> 'email') = 'gina@example.com' and (public.gifts_list() -> 0 -> 'from' ->> 'handle') = 'gina', 'from Gina, by email and Floofs name');
+select t.ok(public.gifts_list() -> 0 -> 'to' = 'null'::jsonb and (public.gifts_list() -> 0 ->> 'ref') = 'order-g3', 'nobody opened it; its payment');
+select t.ok(jsonb_array_length(public.gifts_list(null, 'refunded')) = 2, 'only the refunded');
+select t.ok((select bool_or(x -> 'to' ->> 'email' = 'fred@example.com') from jsonb_array_elements(public.gifts_list(null, 'refunded')) x), 'who opened them');
+select t.ok(jsonb_array_length(public.gifts_list(null, 'unpaid')) >= 1, 'the ones never paid');
+select t.ok(jsonb_array_length(public.gifts_list('ZOE')) = 1, 'found by who it''s for');
+select t.ok(jsonb_array_length(public.gifts_list('ivo@')) = 1, 'found by who opened it');
+select t.ok(jsonb_array_length(public.gifts_list('gina')) = 3, 'found by who gave them');
+select t.ok(jsonb_array_length(public.gifts_list(
+  substr((select code from z), 1, 4) || '-' || lower(substr((select code from z), 5)))) = 1, 'found by its code, as typed');
+select t.ok(jsonb_array_length(public.gifts_list(null, 'all', 1, 1)) = 1 and (public.gifts_list(null, 'all', 1, 1) -> 0 ->> 'for') is distinct from 'Zoe', 'a page at a time');
+reset role;
 
 \echo '· gifts: an account that goes takes its gifts'
 delete from auth.users where id = '00000000-0000-0000-0000-0000000000a2';

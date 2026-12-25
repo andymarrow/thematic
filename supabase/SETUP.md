@@ -298,6 +298,9 @@ reference, and the payment hook tells the database, which marks the gift paid in
   the pass already is told to pass the link on (the gift stays unopened).
 - A refund on Polar ends the gift, and the pass it gave if it was opened.
 - In the admin's numbers, an opened gift counts as a paid pass.
+- The admin's **Gifts** section lists every gift: who gave it, who it's for and the note, whether it's been opened
+  and by whom, and its payment, with a copy of the link for a giver who lost it. (It needs `gifts.sql` from after
+  Christmas 2026: run it again if Gifts asks for it.)
 
 ## Instagram and Facebook
 

@@ -217,6 +217,63 @@ begin
   return jsonb_build_object('ok', true, 'how', 'ended');
 end $$;
 
+-- ───────────────────────────── the admin's Gifts ─────────────────────────────
+-- Who someone is, for the admin's lists: name, email, Floofs name. Null for nobody.
+create or replace function private.gift_person(u uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select case when u is null then null else (
+    select jsonb_build_object('id', x.id, 'email', x.email, 'handle', pr.handle,
+      'name', coalesce(nullif(x.raw_user_meta_data ->> 'full_name', ''), pr.handle, split_part(coalesce(x.email, ''), '@', 1)))
+    from auth.users x left join private.profiles pr on pr.id = x.id where x.id = u) end
+$$;
+
+-- Every gift, newest first: who gave it, who it's for and the note, who opened it and when, its payment.
+-- state: all (every paid one), ready (not opened yet), opened, refunded, unpaid (started, never paid).
+-- q finds a giver or an opener (name, email, Floofs name), who it's for, or a code (as typed, with or without dashes).
+create or replace function private.gifts_list(q text, state text, lim integer, skip integer) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  w text := nullif(lower(btrim(coalesce(q, ''))), '');
+  c text := nullif(private.gift_norm(q), '');
+  s text := coalesce(nullif(state, ''), 'all');
+begin
+  perform private.need_admin();
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', x.id, 'code', x.code, 'for', x.for_name, 'note', x.note, 'state', x.st,
+      'started', x.created_at, 'paid', x.paid_at, 'opened', x.opened_at, 'refunded', x.refunded_at, 'ref', x.ref,
+      'from', private.gift_person(x.giver), 'to', private.gift_person(x.opened_by)) order by x.at desc)
+    from (
+      select g.*, private.gift_state(g) as st, coalesce(g.paid_at, g.created_at) as at
+      from private.gifts g
+      left join auth.users a on a.id = g.giver left join private.profiles ap on ap.id = g.giver
+      left join auth.users b on b.id = g.opened_by left join private.profiles bp on bp.id = g.opened_by
+      where (case s when 'all' then g.paid_at is not null else private.gift_state(g) = s end)
+        and (w is null or g.code = c or position(w in lower(concat_ws(' ',
+              a.email, a.raw_user_meta_data ->> 'full_name', ap.handle, g.for_name,
+              b.email, b.raw_user_meta_data ->> 'full_name', bp.handle))) > 0)
+      order by coalesce(g.paid_at, g.created_at) desc
+      limit least(greatest(coalesce(lim, 50), 1), 200) offset greatest(coalesce(skip, 0), 0)
+    ) x), '[]'::jsonb);
+end $$;
+
+-- The numbers at the top: given (paid, kept), opened, not opened yet, refunded, started and never paid, given this
+-- week, and how many people gave.
+create or replace function private.gifts_counts() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.need_admin();
+  return (select jsonb_build_object(
+    'given',    count(*) filter (where g.paid_at is not null and g.refunded_at is null),
+    'opened',   count(*) filter (where g.opened_at is not null and g.refunded_at is null),
+    'waiting',  count(*) filter (where g.paid_at is not null and g.opened_at is null and g.refunded_at is null),
+    'refunded', count(*) filter (where g.refunded_at is not null),
+    'unpaid',   count(*) filter (where g.paid_at is null),
+    'week',     count(*) filter (where g.paid_at > now() - interval '7 days' and g.refunded_at is null),
+    'givers',   count(distinct g.giver) filter (where g.paid_at is not null and g.refunded_at is null))
+  from private.gifts g);
+end $$;
+
 -- ───────────────────────────── the apps' and the website's door ─────────────────────────────
 create or replace function public.gift_start(for_name text default null, note text default null) returns jsonb
 language sql security invoker set search_path = '' as $$ select private.gift_start(for_name, note) $$;
@@ -226,17 +283,26 @@ create or replace function public.gift_peek(code text) returns jsonb
 language sql stable security invoker set search_path = '' as $$ select private.gift_peek(code) $$;
 create or replace function public.gift_open(code text) returns jsonb
 language sql security invoker set search_path = '' as $$ select private.gift_open(code) $$;
+create or replace function public.gifts_list(q text default null, state text default 'all', lim integer default 50, skip integer default 0) returns jsonb
+language sql stable security invoker set search_path = '' as $$ select private.gifts_list(q, state, lim, skip) $$;
+create or replace function public.gifts_counts() returns jsonb
+language sql stable security invoker set search_path = '' as $$ select private.gifts_counts() $$;
 
 revoke all on function
   private.gift_code(), private.gift_norm(text), private.gift_words(text, integer), private.gift_start(text, text),
   private.gift_state(private.gifts), private.my_gifts(), private.gift_peek(text), private.gift_open(text),
-  private.gift_paid(uuid, text, boolean),
-  public.gift_start(text, text), public.my_gifts(), public.gift_peek(text), public.gift_open(text)
+  private.gift_paid(uuid, text, boolean), private.gift_person(uuid), private.gifts_list(text, text, integer, integer),
+  private.gifts_counts(),
+  public.gift_start(text, text), public.my_gifts(), public.gift_peek(text), public.gift_open(text),
+  public.gifts_list(text, text, integer, integer), public.gifts_counts()
 from public, anon, authenticated;
 
 grant execute on function
   public.gift_start(text, text), public.my_gifts(), public.gift_open(text),
-  private.gift_start(text, text), private.my_gifts(), private.gift_open(text)
+  private.gift_start(text, text), private.my_gifts(), private.gift_open(text),
+  -- the admin's (each checks the caller is one)
+  public.gifts_list(text, text, integer, integer), public.gifts_counts(),
+  private.gifts_list(text, text, integer, integer), private.gifts_counts()
 to authenticated;
 
 -- A gift's link shows the gift to whoever holds it, before they sign in.
