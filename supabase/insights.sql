@@ -267,7 +267,7 @@ begin
       'phones',       (select count(*) from private.phones),
       'phones_alone', (select count(*) from private.phones p where p.who is null),
       'passes',       (select count(*) from private.passes x where x.ended_at is null),
-      'paid',         (select count(*) from private.passes x where x.ended_at is null and x.source = 'polar'),
+      'paid',         (select count(*) from private.passes x where x.ended_at is null and x.source in ('polar', 'gifted')),
       'waiting',      (select count(*) from private.passes_waiting),
       'today',        (select count(*) from ad where ad.day = today),
       'week',         (select count(distinct ad.device) from ad where ad.day > today - 7),
@@ -491,7 +491,7 @@ begin
   kinds as (select x.k, x.i from unnest(array['phone', 'mac', 'windows', 'linux']) with ordinality as x(k, i)),
   -- passes bought on the website: kept, or waiting for their buyer to sign in
   sold as (
-    select x.since from private.passes x where x.source = 'polar' and x.ended_at is null
+    select x.since from private.passes x where x.source in ('polar', 'gifted') and x.ended_at is null
     union all
     select w.since from private.passes_waiting w where coalesce(w.ref, '') <> 'gift'
   ),

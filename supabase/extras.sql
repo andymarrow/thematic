@@ -190,9 +190,16 @@ declare
   h text;
   u uuid := who;
   e text := lower(nullif(trim(coalesce(mail, '')), ''));
+  g jsonb;
 begin
   select hash into h from private.keys where name = 'hook';
   if h is null or k is null or h <> private.fingerprint(k) then raise exception 'not_allowed'; end if;
+
+  -- bought as a gift for someone else (gifts.sql): the gift is paid, or refunded; the buyer gets nothing new
+  if to_regprocedure('private.gift_paid(uuid, text, boolean)') is not null then
+    g := private.gift_paid(who, bought, give);
+    if g is not null then return g; end if;
+  end if;
 
   if u is not null and not exists (select 1 from auth.users where id = u) then u := null; end if;
   if u is null and e is not null then

@@ -284,6 +284,21 @@ up a big bill. Gemini Live costs about $0.02 a minute of talking on a paid key. 
 
 After an update of `people.sql`, run the whole file again: the key and who may talk stay as they are.
 
+## Giving Floofs as a gift
+
+Run `supabase/gifts.sql` in the SQL Editor (after `extras.sql`). Running it again is harmless. Don't run `extras.sql`
+again on its own afterwards: run `notes_pics.sql` and `gifts.sql` after it, in that order.
+
+Nothing to change in Polar or Vercel: a gift is paid at the same checkout as the pass, with the gift as the payment's
+reference, and the payment hook tells the database, which marks the gift paid instead of giving the buyer the pass.
+
+- Giving: floofs-world.miheretab.space/gift. Sign in, write who it's for and a short note (both optional), pay $4.99.
+  The giver gets a link to send any way they like; their gifts and links stay on that page.
+- Opening: the friend opens the link, signs in, and has everything on every device they sign in to. Someone who has
+  the pass already is told to pass the link on (the gift stays unopened).
+- A refund on Polar ends the gift, and the pass it gave if it was opened.
+- In the admin's numbers, an opened gift counts as a paid pass.
+
 ## Instagram and Facebook
 
 - **Instagram sign-in isn't possible.** Meta shut down the Instagram login for apps
