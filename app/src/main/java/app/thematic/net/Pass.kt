@@ -188,6 +188,9 @@ object Pass {
         return Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/pay?u=${Uri.encode(who)}")).addCategory(Intent.CATEGORY_BROWSABLE)
     }
 
+    /** The website's page for giving the pass to someone else (they get a link). Signed in or not: it asks there. */
+    fun giftIntent(): Intent = Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/gift")).addCategory(Intent.CATEGORY_BROWSABLE)
+
     /** floofs://unlocked: the website sends people back here once they've paid. */
     fun isReturn(uri: Uri?): Boolean = uri != null && uri.scheme == "floofs" && uri.host == "unlocked"
 }

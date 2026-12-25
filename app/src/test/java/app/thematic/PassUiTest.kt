@@ -124,6 +124,10 @@ class PassUiTest {
         settle { tagged("pass-buy") }
         assertTrue(has("$4.99, once"))
         shot("pass-sheet")
+        // or for someone else: the website's gift page
+        assertTrue("a way to give it", tagged("pass-gift"))
+        tap("pass-gift")
+        assertEquals("/gift", Shadows.shadowOf(rule.activity).nextStartedActivity.data!!.path)
         tap("pass-buy")
         val went = Shadows.shadowOf(rule.activity).nextStartedActivity
         assertEquals("/pay", went.data!!.path)
@@ -135,6 +139,7 @@ class PassUiTest {
         settle { Pass.on }
         assertTrue(Pass.on)
         assertTrue(tagged("pass-on"))
+        assertTrue("theirs already: give one to someone", tagged("pass-gift"))
         shot("pass-sheet-done")
         Sheets.close(); advance(600)
         assertTrue(has("Wear this pack"))

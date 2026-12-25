@@ -43,15 +43,15 @@ val localProps = Properties().apply {
 }
 fun setting(prop: String, env: String): String =
     (System.getenv(env) ?: localProps.getProperty(prop) ?: "").trim().replace("\"", "")
-val macVersion = "1.3.0"
+val macVersion = "1.3.1"
 // the Mac app's update number: one more each release (the website's app.json "mac" line says the newest)
-val macCode = 9
+val macCode = 10
 // the same for Windows (app.json's "windows" line); the Windows app is built on Windows, the Mac app on a Mac
-val winVersion = "1.2.0"
-val winCode = 5
+val winVersion = "1.2.1"
+val winCode = 6
 // the same for Linux (app.json's "linux" line); the Linux app is built on Linux
-val linuxVersion = "1.4.0"
-val linuxCode = 7
+val linuxVersion = "1.4.1"
+val linuxCode = 8
 val onWindows = System.getProperty("os.name").lowercase().startsWith("windows")
 val onLinux = System.getProperty("os.name").lowercase().contains("linux")
 val appVersion = if (onWindows) winVersion else if (onLinux) linuxVersion else macVersion

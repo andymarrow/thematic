@@ -91,6 +91,7 @@ fun UnlockSheet() {
             Text(hd("Everything's yours"), style = Type.h2, color = Ink.ink, textAlign = TextAlign.Center, modifier = Modifier.testTag("pass-on"))
             SpacerH(14.dp)
             ToyButton("Yay", Modifier.fillMaxWidth()) { Sheets.close() }
+            GiveLink { runCatching { ctx.startActivity(Pass.giftIntent()) } }
             return@BottomPanel
         }
         Text(hd("Unlock everything"), style = Type.h2, color = Ink.ink, textAlign = TextAlign.Center)
@@ -123,6 +124,18 @@ fun UnlockSheet() {
                     modifier = Modifier.weight(1f).clip(Shapes.pill).squishy { scope.launch { look() } }.padding(12.dp),
                 )
             }
-        }
+        } else GiveLink { runCatching { ctx.startActivity(Pass.giftIntent()) } }
+    }
+}
+
+/** Buying it for someone else instead: the website's gift page, where they get a link to send. */
+@Composable
+private fun GiveLink(onClick: () -> Unit) {
+    SpacerH(4.dp)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Give it to someone", style = Type.small, color = Ink.accentText, textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f).clip(Shapes.pill).squishy(onClick = onClick).padding(12.dp).testTag("pass-gift"),
+        )
     }
 }
